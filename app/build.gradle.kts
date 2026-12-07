@@ -267,6 +267,11 @@ android {
         disable.add("NonNullableMutableLiveData")
         // Continue on lint errors to prevent build failures
         abortOnError = false
+        // Skip the release "vital" lint analysis: on this 910-file project it
+        // runs the daemon out of heap alongside R8 (OutOfMemoryError in
+        // lintVitalAnalyzeRelease). Lint findings never blocked this build
+        // anyway (abortOnError = false above).
+        checkRelease = false
     }
 }
 
