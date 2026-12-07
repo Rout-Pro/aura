@@ -1,12 +1,9 @@
-name: Build Aura APK
+name: Build Aura APK (slim)
 
-# Builds the AURA Android app on GitHub's servers (Phase A: original source,
-# debug APK — proves the untouched upstream source compiles before the
-# iOS 27 liquid glass restyle in Phase B).
-#
-# How to use: upload this whole source folder to the repo, then
-# Actions -> "Build Aura APK" -> Run workflow. The APK appears under
-# Artifacts as Aura-v1.0.535-debug-apk.
+# Slim release build of the ORIGINAL (unstyled) AURA app — R8 minify +
+# shrinkResources + per-ABI splits, debug-signed so it installs without a
+# release keystore. Produces the arm64-v8a release APK for a permanent
+# download link (the 242 MB universal debug APK is too big to host).
 #
 # Notes:
 # - The project ships without using its Gradle wrapper scripts
@@ -16,12 +13,14 @@ name: Build Aura APK
 #   gradle/actions/setup-gradle instead.
 # - google-services.json is a PLACEHOLDER copied from the project's own
 #   app/google-services.example.json (fake project id / api key).
-#   No real Firebase credentials exist in this repo; Crashlytics and
-#   Remote Config simply have nothing real to talk to in this build.
+#   No real Firebase credentials exist in this repo.
 # - The 28 MB sherpa-onnx wake-word AAR is fetched at configuration
 #   time from its pinned GitHub release by app/build.gradle.kts.
 # - Version code is aura.versionBase (534) + git commit count;
 #   a shallow CI checkout yields 1, so this build is 1.0.535.
+# - ABI splits are arm64-v8a + armeabi-v7a (the project's release
+#   abiFilters). x86_64 is debug-only in this project by design and
+#   has no native libs in release, so no split is built for it.
 
 on:
   workflow_dispatch:
@@ -50,12 +49,15 @@ jobs:
         with:
           gradle-version: "8.13"
 
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --stacktrace
+
+      - name: Build slim release APK
+        run: gradle assembleRelease --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Aura-v1.0.535-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Aura-v1.0.535-slim-apk
+          path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
           if-no-files-found: error
