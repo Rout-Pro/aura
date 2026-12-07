@@ -93,9 +93,8 @@ android {
         versionName = "1.0.${auraVersionCode()}"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // Strip translations shipped by libraries; the app itself only has
-        // default (English) resources.
-        resConfigs("en")
+        // Language resource filtering lives in the androidResources block
+        // below (localeFilters) — resConfigs() is deprecated in AGP 8.9.
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -259,6 +258,9 @@ android {
     androidResources {
         @Suppress("UnstableApiUsage")
         noCompress.add("onnx")
+        // Strip translations shipped by libraries; the app itself only has
+        // default (English) resources. (Replaces the deprecated resConfigs.)
+        localeFilters += "en"
     }
     lint {
         // Disable problematic lint detector that has compatibility issues with Kotlin 2.0.21
@@ -267,11 +269,10 @@ android {
         disable.add("NonNullableMutableLiveData")
         // Continue on lint errors to prevent build failures
         abortOnError = false
-        // Skip the release "vital" lint analysis: on this 910-file project it
-        // runs the daemon out of heap alongside R8 (OutOfMemoryError in
-        // lintVitalAnalyzeRelease). Lint findings never blocked this build
-        // anyway (abortOnError = false above).
-        checkRelease = false
+        // NOTE: no checkRelease here — AGP 8.9.1's lint DSL has no such
+        // property (unresolved reference). The release vital lint analysis
+        // is skipped from the workflow instead (-x lintVitalAnalyzeRelease:
+        // it OOMs the daemon alongside R8 on this 910-file project).
     }
 }
 
