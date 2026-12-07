@@ -18,9 +18,11 @@ name: Build Aura APK (slim)
 #   time from its pinned GitHub release by app/build.gradle.kts.
 # - Version code is aura.versionBase (534) + git commit count;
 #   a shallow CI checkout yields 1, so this build is 1.0.535.
-# - ABI splits are arm64-v8a + armeabi-v7a (the project's release
-#   abiFilters). x86_64 is debug-only in this project by design and
-#   has no native libs in release, so no split is built for it.
+# - ABI splits are arm64-v8a + armeabi-v7a + x86_64. x86_64 keeps emulators
+#   working in debug; the release workflow only uploads the arm64 split.
+#   ndk.abiFilters were removed because AGP forbids abiFilters + splits
+#   together ("Conflicting configuration ... cannot be present when
+#   splits abi filters are set").
 
 on:
   workflow_dispatch:
