@@ -92,3 +92,18 @@
 
 # --- Lottie (com.airbnb.android:lottie:6.1.0) ---
 -keep class com.airbnb.lottie.** { *; }
+
+# --- Ktor server JDK-only references (run 47809653277: R8 failed on
+# "Missing class" errors for these three) ---
+# Ktor's server code references desktop-JDK classes that do not exist on
+# Android and are never executed on-device:
+#   * com.sun.nio.file.SensitivityWatchEventModifier — referenced from
+#     io.ktor.server.http.content.ReloadingZipFileSystem (static-content
+#     hot reload; desktop file watching only, unused on Android).
+#   * java.lang.management.ManagementFactory / RuntimeMXBean — referenced
+#     from io.ktor.util.debug.IntellijIdeaDebugDetector (IDE-debugger
+#     detection; never runs on a phone).
+# -dontwarn only silences R8's missing-class error for these; it changes
+# no runtime behaviour and keeps nothing extra.
+-dontwarn com.sun.nio.file.**
+-dontwarn java.lang.management.**
