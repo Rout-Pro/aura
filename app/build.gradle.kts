@@ -93,6 +93,9 @@ android {
         versionName = "1.0.${auraVersionCode()}"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Strip translations shipped by libraries; the app itself only has
+        // default (English) resources.
+        resConfigs("en")
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -158,8 +161,11 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.findByName("release")
-            isMinifyEnabled = false
+            // Debug signing when no release keystore is configured (CI), so
+            // the slim APK stays installable without a release keystore.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -184,6 +190,18 @@ android {
                 // largest ABI in the APK and no physical phone can run it.
                 abiFilters += "x86_64"
             }
+        }
+    }
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            // Release ships arm64-v8a + armeabi-v7a per ndk.abiFilters above.
+            // x86_64 is debug-only in this project by design (largest ABI, no
+            // physical phone runs it) and has no native libs in release, so a
+            // split for it would be broken. arm64-v8a is the deliverable.
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
         }
     }
     compileOptions {
