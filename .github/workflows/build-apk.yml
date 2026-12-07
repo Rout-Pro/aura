@@ -51,6 +51,18 @@ jobs:
         with:
           gradle-version: "8.13"
 
+      - name: Stage monorepo skill doc for tests
+        run: |
+          # SkillToolNamesTest (mcp-server) reads
+          # ../../aura-mcp-connect/skills/aura-phone/SKILL.md — a path that
+          # only exists in the upstream monorepo, where aura-android/ and
+          # aura-mcp-connect/ are siblings. This repo holds the Android
+          # project at its root, so stage the real upstream file one level
+          # above the checkout where the test resolves it. No test code is
+          # changed; the file is the untouched upstream SKILL.md.
+          cp -r aura-mcp-connect ../aura-mcp-connect
+          ls ../aura-mcp-connect/skills/aura-phone/SKILL.md
+
       - name: Run unit tests
         run: gradle testDebugUnitTest --stacktrace
 
