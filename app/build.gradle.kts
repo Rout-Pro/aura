@@ -100,22 +100,18 @@ android {
             useSupportLibrary = true
         }
         ndk {
+            // ABI selection lives in the `splits.abi` block below, NOT here:
+            // AGP errors out when ndk abiFilters and splits abi filters are
+            // both set ("Conflicting configuration ... cannot be present
+            // when splits abi filters are set"). The splits list is
+            // arm64-v8a + armeabi-v7a + x86_64: release users get the arm64
+            // split, emulators keep working via the debug x86_64 split.
             // sherpa-onnx wake-word ships a self-contained libsherpa-onnx-jni.so
             // (ONNX Runtime statically linked) for these ABIs — no separate
             // libonnxruntime.so, so it never collides with OmniParser's
             // onnxruntime-android. Legacy 32-bit x86 is intentionally excluded: it
             // is the ONE ABI where the static AAR still bundles a stray
             // libonnxruntime.so.
-            //
-            // x86_64 is NOT here — it is added in the debug build type below, so
-            // emulators keep working while release users stop downloading 64 MB of
-            // native code no physical phone can execute. It was measured as the
-            // LARGEST ABI in the v1.0.291 APK (64.5 MB of a 221 MB download).
-            //
-            // Build-type `abiFilters` UNION with this list rather than replacing it,
-            // so an ABI can only be added per-variant, never subtracted. That is why
-            // the emulator ABI lives in `debug` instead of being excluded in `release`.
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
         // Legacy Python backend endpoint. EMPTY by default — the on-device MCP
         // server is canonical and the legacy WebSocket path is opt-in
@@ -185,22 +181,22 @@ android {
             isDebuggable = true
             // Stamp the exact commit onto debug builds so a running APK is traceable.
             versionNameSuffix = "-${gitShortSha()}"
-            ndk {
-                // Emulator ABI, debug only. Kept out of release because it is the
-                // largest ABI in the APK and no physical phone can run it.
-                abiFilters += "x86_64"
-            }
+            // Emulator ABI (x86_64) comes from the `splits.abi` list, not
+            // abiFilters — AGP forbids both at once. See the splits block.
         }
     }
     splits {
         abi {
             isEnable = true
             reset()
-            // Release ships arm64-v8a + armeabi-v7a per ndk.abiFilters above.
-            // x86_64 is debug-only in this project by design (largest ABI, no
-            // physical phone runs it) and has no native libs in release, so a
-            // split for it would be broken. arm64-v8a is the deliverable.
-            include("arm64-v8a", "armeabi-v7a")
+            // Per-ABI APKs, no universal. arm64-v8a is the deliverable;
+            // armeabi-v7a covers older 32-bit phones; x86_64 keeps emulators
+            // working in debug (it was the largest ABI in the old universal
+            // APK — 64.5 MB — and no physical phone runs it, so the release
+            // workflow only ever uploads the arm64 split).
+            // NOTE: this replaces ndk.abiFilters entirely — AGP errors when
+            // both are set. Do not re-add abiFilters.
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
             isUniversalApk = false
         }
     }
