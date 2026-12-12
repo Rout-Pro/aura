@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.screens
 
+import com.aura.aura_ui.presentation.components.liquidGlass
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,7 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.aura.aura_ui.presentation.components.AuraSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -93,7 +95,7 @@ fun MemoryScreen(
 
             ProfileCard(profile = state.profile, vm = vm)
 
-            Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
+            Surface(shape = RoundedCornerShape(26.dp), color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp))) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -106,7 +108,7 @@ fun MemoryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = state.learningsEnabled, onCheckedChange = { vm.setLearningsEnabled(it) })
+                    AuraSwitch(checked = state.learningsEnabled, onCheckedChange = { vm.setLearningsEnabled(it) }, showStateLabel = true)
                 }
             }
 
@@ -114,7 +116,7 @@ fun MemoryScreen(
             // the companion kept reminding, nor stop it. Pending ones get a Done control.
             if (state.commitments.isNotEmpty()) {
                 Text("REMINDERS", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-                Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
+                Surface(shape = RoundedCornerShape(26.dp), color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp))) {
                     Column {
                         state.commitments.forEachIndexed { index, c ->
                             CommitmentRowItem(c, onDone = { vm.dismissCommitment(c.id) })
@@ -168,7 +170,7 @@ fun MemoryScreen(
 @Composable
 private fun AppLessonsCard(app: AppLessonsUi, vm: MemoryViewModel) {
     var expanded by rememberSaveable(app.appPackage) { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
+    Surface(shape = RoundedCornerShape(26.dp), color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp))) {
         Column {
             Row(
                 modifier = Modifier
@@ -292,7 +294,7 @@ private fun ProfileCard(profile: UserProfile, vm: MemoryViewModel) {
     val dirty = name != profile.name.orEmpty() || languages != profile.languages.joinToString(", ")
 
     Text("YOU", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-    Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
+    Surface(shape = RoundedCornerShape(26.dp), color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp))) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -334,7 +336,7 @@ private fun ProfileCard(profile: UserProfile, vm: MemoryViewModel) {
 private fun MemorySection(title: String, entries: List<MemoryEntry>, vm: MemoryViewModel) {
     if (entries.isEmpty()) return
     Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-    Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
+    Surface(shape = RoundedCornerShape(26.dp), color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp))) {
         Column {
             entries.forEachIndexed { index, entry ->
                 MemoryRowItem(
