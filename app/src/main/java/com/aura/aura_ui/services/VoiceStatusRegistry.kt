@@ -22,4 +22,18 @@ object VoiceStatusRegistry {
         if (_status.value == next) return
         _status.value = next
     }
+
+    /**
+     * Live microphone level 0f..1f while listening (0 otherwise), published
+     * by the overlay service from the conversation state. Feeds the in-app
+     * Edge Light Music Sync preset with a real signal — no fake beat.
+     */
+    private val _audioLevel = MutableStateFlow(0f)
+    val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
+
+    fun setAudioLevel(level: Float) {
+        val clamped = level.coerceIn(0f, 1f)
+        if (kotlin.math.abs(_audioLevel.value - clamped) < 0.02f) return
+        _audioLevel.value = clamped
+    }
 }
