@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.aura.aura_ui.agent.conversation.CompanionConfig
 import com.aura.aura_ui.agent.conversation.LiveModelResolver
@@ -89,15 +90,19 @@ import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.ui.theme.Mono
 import com.aura.aura_ui.ui.theme.MonoScheme
+import com.aura.aura_ui.voice.ElevenLabsSettings
+import com.aura.aura_ui.voice.ElevenLabsSpeaker
 import com.aura.aura_ui.voice.LocalVoiceModels
 import com.aura.aura_ui.voice.LocalVoices
+import com.aura.aura_ui.voice.PiperSpeaker
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 
 private const val PREFS_NAME = "aura_voice_settings"
 private const val KEY_SELECTED_VOICE = "selected_voice_id"
 private const val KEY_GEMINI_LIVE_VOICE = "gemini_live_voice"
-private const val DEFAULT_GEMINI_VOICE = "Achird"
+// Matches the default profile (Female — Warm); CompanionConfig.voice() is the live read.
+private const val DEFAULT_GEMINI_VOICE = "Sulafat"
 
 /**
  * Gemini Live prebuilt voices. There is no ListVoices API — the set is a fixed enum
@@ -114,17 +119,20 @@ private val GEMINI_LIVE_VOICES = listOf(
     GeminiVoice("Gacrux", "Mature & measured"),
     GeminiVoice("Zubenelgenubi", "Relaxed & casual"),
     GeminiVoice("Aoede", "Bright & clear"),
+    GeminiVoice("Sulafat", "Warm & gentle"),
     GeminiVoice("Kore", "Firm & confident"),
     GeminiVoice("Schedar", "Even & composed"),
     GeminiVoice("Pulcherrima", "Forward & expressive"),
 ) + listOf(
     "Zephyr", "Leda", "Orus", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba",
     "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Vindemiatrix",
-    "Sadachbia", "Sadaltager", "Sulafat",
+    "Sadachbia", "Sadaltager",
 ).map { GeminiVoice(it) }
 
 /**
- * Voice settings, split by engine: on-device (Moonshine recognition + Piper voices) and Gemini Live.
+ * Voice settings, split by engine: on-device (Moonshine recognition + Piper voices), Gemini Live,
+ * and the optional ElevenLabs voice. Spoken replies follow the order shown in
+ * [VoiceOutputOrderSection]; the phone's system voice is fallback only.
  *
  * - Reads/Writes: prefs `aura_voice_settings` keys `selected_voice_id`, `gemini_live_voice`;
  *   `CompanionConfig.liveModel`.
@@ -156,6 +164,7 @@ fun VoiceSettingsScreen(modifier: Modifier = Modifier) {
             item { HandsFreeSection(scheme) }
             item { QuickPanelTileSection(scheme) }
             item { AudioOutputSection(scheme) }
+            item { VoiceOutputOrderSection(scheme) }
             item {
                 MonoSectionLabel("Engine", scheme)
                 MonoSegmented(
@@ -182,16 +191,20 @@ private fun OnDeviceTab(scheme: MonoScheme) {
     var playingId by remember { mutableStateOf<String?>(null) }
     val selected = LocalVoices.byId(selectedId)
     val selectedState by remember(selectedId) { LocalVoiceModels.state(context, selected.model) }.collectAsState()
-    // Previews go through the same engine replies use, so the user hears exactly what they will get.
-    val tts = remember { AuraTTSManager(context) }
-    DisposableEffect(Unit) { onDispose { tts.release() } }
-
+    // This preview is for one specific Piper voice, so it plays that voice directly —
+    // never ElevenLabs and never the system voice. (Reply previews follow the full
+    // voice order instead; see LanguagePersonaSection.)
     fun play(voice: LocalVoices.Voice) {
         playingId = voice.id
-        tts.speak(LocalVoices.PREVIEW_TEXT, voice.id) { if (playingId == voice.id) playingId = null }
+        ElevenLabsSpeaker.stop()
+        PiperSpeaker.speak(
+            context, LocalVoices.PREVIEW_TEXT, voice,
+            speed = VoicePreferences.effectiveRate(context),
+            onError = { if (playingId == voice.id) playingId = null },
+        ) { if (playingId == voice.id) playingId = null }
     }
     fun stop() {
-        tts.stop()
+        PiperSpeaker.stop()
         playingId = null
     }
 
@@ -204,7 +217,12 @@ private fun OnDeviceTab(scheme: MonoScheme) {
             Hint("Everything runs on this phone — nothing is sent anywhere. Download once, over Wi-Fi.", scheme)
             MonoSectionLabel("Voice", scheme)
             if (selectedState != LocalVoiceModels.State.Ready) {
-                Hint("Download ${selected.name} to hear it. Until then the phone's built-in voice speaks.", scheme)
+                Hint(
+                    "Download ${selected.name} for the on-device voice. Until a Piper voice " +
+                        "is downloaded, replies use ElevenLabs if it is switched on below, " +
+                        "otherwise the system voice (fallback only).",
+                    scheme,
+                )
             }
             MonoCardGroup(scheme) {
                 LocalVoices.all.forEachIndexed { i, voice ->
@@ -531,8 +549,8 @@ private fun LiveModelPicker(scheme: MonoScheme, cfg: CompanionConfig, modifier: 
 
 /**
  * Language + voice profile/persona, shared by both engines. Every choice persists through
- * [VoicePreferences] immediately; profile taps also move the Piper/Gemini voice selection so
- * the engines never disagree with the persona.
+ * [VoicePreferences] immediately; profile taps also move the Piper/Gemini/ElevenLabs voice
+ * selection so the engines never disagree with the persona.
  */
 @Composable
 private fun LanguagePersonaSection(scheme: MonoScheme) {
@@ -544,13 +562,18 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
     var pitch by remember { mutableStateOf(VoicePreferences.pitch(context)) }
     var intensity by remember { mutableStateOf(VoicePreferences.personaIntensity(context)) }
     var playing by remember { mutableStateOf<VoiceProfile?>(null) }
-    // Preview through the same engine replies use (system TTS for Hindi, Piper/system else).
+    // Preview through the same voice order replies use: ElevenLabs (when switched on
+    // with a key), then the profile's Piper voice, and the system voice only as the
+    // last fallback — never as the default preview voice.
     val tts = remember { AuraTTSManager(context) }
     DisposableEffect(Unit) { onDispose { tts.release() } }
 
     fun preview(p: VoiceProfile) {
         playing = p
-        tts.speak(VoicePreferences.previewText(context), p.localVoiceId) {
+        // Fetch the profile's Piper voice once, so the next preview (and replies)
+        // speak with it instead of another downloaded voice. No-op when ready.
+        LocalVoiceModels.startDownload(context, LocalVoices.byId(p.localVoiceId).model)
+        tts.speak(VoicePreferences.PROFILE_PREVIEW_TEXT, p.localVoiceId) {
             if (playing == p) playing = null
         }
     }
@@ -579,9 +602,10 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
         if (language != VoiceLanguage.ENGLISH) {
             Hint(
                 "Hindi listening uses this phone's Hindi speech recognizer (hi-IN) — the " +
-                    "downloadable Moonshine model is English-only. Hindi replies use the " +
-                    "phone's Hindi voice; if none is installed, Android falls back to its " +
-                    "default voice.",
+                    "downloadable Moonshine model is English-only. For Hindi replies, " +
+                    "ElevenLabs (below) speaks natural Hindi; Piper voices are English-only, " +
+                    "so without ElevenLabs a Devanagari reply uses the system voice " +
+                    "(fallback only). Roman Hinglish is spoken by Piper/ElevenLabs.",
                 scheme,
             )
         }
@@ -593,7 +617,7 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
                 MonoRow(
                     icon = if (p == profile) Icons.Default.CheckCircle
                     else Icons.Default.RecordVoiceOver,
-                    title = p.label,
+                    title = p.displayLabel,
                     subtitle = p.blurb,
                     onClick = {
                         haptic(AuraHapticType.LIGHT)
@@ -615,7 +639,7 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
                             Icon(
                                 imageVector = if (playing == p) Icons.Default.Stop
                                 else Icons.Default.PlayArrow,
-                                contentDescription = "Preview ${p.label} voice",
+                                contentDescription = "Preview ${p.displayLabel} voice",
                                 tint = scheme.textPrimary,
                             )
                         }
@@ -623,6 +647,13 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
                 )
             }
         }
+
+        Hint(
+            "A profile sets the Gemini Live, ElevenLabs and on-device voices together. " +
+                "Preview speaks through ElevenLabs when it is on, otherwise the on-device " +
+                "voice, which downloads once (about 64 MB) when first selected.",
+            scheme,
+        )
 
         MonoSectionLabel("Persona", scheme)
         MonoCardGroup(scheme) {
@@ -676,10 +707,223 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
             }
         }
         Hint(
-            "Speed applies to every voice. Pitch applies to the phone's built-in voice " +
-                "(Hindi replies and previews); downloaded Piper voices keep their own pitch.",
+            "Speed applies to every voice. Pitch applies only to the system voice " +
+                "(fallback only); Piper and ElevenLabs keep their own pitch.",
             scheme,
         )
+    }
+}
+
+
+/**
+ * The voice output order, plus the optional ElevenLabs voice. Gemini Live keeps its own
+ * natural voice for live conversation; everything else AURA says (replies, previews,
+ * offline lines, remote SAY) tries ElevenLabs first when switched on, then the on-device
+ * Piper voice, and the phone's system voice only when neither can speak.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VoiceOutputOrderSection(scheme: MonoScheme) {
+    val context = LocalContext.current
+    val haptic = rememberHapticFeedback()
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    var enabled by remember { mutableStateOf(ElevenLabsSettings.enabled(context)) }
+    var hasKey by remember { mutableStateOf(ElevenLabsSettings.hasKey(context)) }
+    var keyInput by remember { mutableStateOf("") }
+    var presetId by remember { mutableStateOf(ElevenLabsSettings.presetId(context)) }
+    var customId by remember { mutableStateOf(ElevenLabsSettings.customVoiceId(context)) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var testing by remember { mutableStateOf(false) }
+
+    Column {
+        MonoSectionLabel("Voice output order", scheme)
+        MonoCardGroup(scheme) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OrderLine("1", "Gemini Live", "Live conversation voice", scheme)
+                OrderLine("2", "ElevenLabs", "When switched on below", scheme)
+                OrderLine("3", "Piper", "On-device neural voice (downloaded)", scheme)
+                OrderLine("4", "System voice (fallback only)", "Only if nothing above can speak", scheme)
+            }
+        }
+
+        MonoSectionLabel("ElevenLabs voice", scheme)
+        MonoCardGroup(scheme) {
+            Column {
+                MonoRow(
+                    icon = Icons.Default.RecordVoiceOver,
+                    title = "Use ElevenLabs voice",
+                    subtitle = when {
+                        enabled && hasKey -> "On — replies speak with ElevenLabs first"
+                        enabled -> "On, but no API key saved yet"
+                        else -> "Off — Piper speaks, system voice is fallback only"
+                    },
+                    trailing = {
+                        MonoSwitch(
+                            showStateLabel = true,
+                            checked = enabled,
+                            onCheckedChange = { on ->
+                                haptic(AuraHapticType.LIGHT)
+                                enabled = on
+                                ElevenLabsSettings.setEnabled(context, on)
+                                status = if (on && !hasKey) {
+                                    "Add your ElevenLabs API key below to turn this on."
+                                } else {
+                                    null
+                                }
+                            },
+                            scheme = scheme,
+                        )
+                    },
+                )
+                MonoDivider()
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        label = { Text(if (hasKey) "API key (saved — enter to replace)" else "ElevenLabs API key") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            enabled = keyInput.isNotBlank(),
+                            onClick = {
+                                if (ElevenLabsSettings.saveKey(context, keyInput)) {
+                                    hasKey = true
+                                    keyInput = ""
+                                    status = "API key saved securely on this phone."
+                                } else {
+                                    status = "Secure storage is unavailable on this phone, " +
+                                        "so the key was not saved."
+                                }
+                            },
+                        ) { Text("Save key", color = scheme.textPrimary, fontWeight = FontWeight.SemiBold) }
+                        if (hasKey) {
+                            TextButton(onClick = {
+                                ElevenLabsSettings.clearKey(context)
+                                hasKey = false
+                                status = "API key removed. Piper speaks again."
+                            }) { Text("Remove key", color = scheme.textSecondary) }
+                        }
+                        TextButton(
+                            enabled = !testing,
+                            onClick = {
+                                testing = true
+                                status = null
+                                val started = ElevenLabsSpeaker.speak(
+                                    context,
+                                    VoicePreferences.previewText(context),
+                                    speed = VoicePreferences.effectiveRate(context),
+                                    onDone = {
+                                        mainHandler.post {
+                                            testing = false
+                                            status = "ElevenLabs voice is working."
+                                        }
+                                    },
+                                    onFailure = { reason ->
+                                        mainHandler.post {
+                                            testing = false
+                                            status = "$reason. Replies will use Piper instead."
+                                        }
+                                    },
+                                )
+                                if (!started) {
+                                    testing = false
+                                    status = "Save an API key and switch ElevenLabs on first."
+                                }
+                            },
+                        ) {
+                            Text(
+                                if (testing) "Testing…" else "Test voice",
+                                color = scheme.textPrimary,
+                            )
+                        }
+                    }
+                    status?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.textSecondary)
+                    }
+                }
+                MonoDivider()
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Voice",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.textPrimary,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ElevenLabsSettings.presets.forEach { preset ->
+                            VoiceChip(preset.name, preset.id == presetId && customId.isBlank(), scheme) {
+                                haptic(AuraHapticType.LIGHT)
+                                presetId = preset.id
+                                customId = ""
+                                ElevenLabsSettings.setPresetId(context, preset.id)
+                                ElevenLabsSettings.setCustomVoiceId(context, "")
+                            }
+                        }
+                    }
+                    Text(
+                        text = ElevenLabsSettings.presets.firstOrNull { it.id == presetId }
+                            ?.let { "${it.name} — ${it.note}" } ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.textSecondary,
+                    )
+                    OutlinedTextField(
+                        value = customId,
+                        onValueChange = { customId = it },
+                        label = { Text("Custom voice ID (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextButton(onClick = {
+                        ElevenLabsSettings.setCustomVoiceId(context, customId)
+                        status = if (customId.isBlank()) {
+                            "Using the preset voice above."
+                        } else {
+                            "Custom voice ID saved — it replaces the preset."
+                        }
+                    }) { Text("Save voice ID", color = scheme.textPrimary, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
+        Hint(
+            "ElevenLabs needs internet and uses your own ElevenLabs plan. It speaks Hindi, " +
+                "Hinglish and English. If it cannot speak (no network, quota, voice not on " +
+                "your plan), AURA falls back to the Piper voice automatically — the system " +
+                "voice is used only when neither can speak. Your key stays encrypted on " +
+                "this phone and is sent only to ElevenLabs.",
+            scheme,
+        )
+    }
+}
+
+@Composable
+private fun OrderLine(number: String, title: String, subtitle: String, scheme: MonoScheme) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = number,
+            style = MaterialTheme.typography.labelLarge,
+            color = scheme.textSecondary,
+            modifier = Modifier.width(14.dp),
+        )
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = scheme.textPrimary,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.textSecondary,
+            )
+        }
     }
 }
 
