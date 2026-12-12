@@ -274,6 +274,11 @@ class CompanionLiveController(
     private var playbackStartedAtMs = 0L
 
     private val sessionActive = AtomicBoolean(false)
+    // Call-style controls (notification Mute/Hold, via VoiceSessionControls):
+    // micMuted gates what streamMic forwards; held additionally drops model
+    // audio. Separate flags so unholding never silently unmutes.
+    @Volatile private var micMuted = false
+    @Volatile private var held = false
     private val recording = AtomicBoolean(false)
     private val driving = AtomicBoolean(false)   // drive_phone in flight → mic paused
     private var recordingJob: Job? = null
@@ -482,6 +487,8 @@ class CompanionLiveController(
             // `interrupted` arrives. Accepting them here would restart the drain and let the
             // dead turn keep talking, so drop everything inside the post-interrupt window.
             if (interruptGate.shouldDrop(System.currentTimeMillis())) return
+            // On hold the speaker stays silent; the turn's transcript still lands.
+            if (held) return
             // Audio that will actually be played is the evidence that AURA spoke this turn —
             // so a missing model transcript afterwards is a real gap, not an unused turn.
             modelSpokeThisTurn.set(true)
@@ -508,7 +515,7 @@ class CompanionLiveController(
                 // Server history keeps what was already spoken — lock the partial bubble in
                 // rather than deleting it, so chat matches what the user actually heard.
                 if (spoken.isNotBlank()) viewModel.finalizeStreamingAiMessage(spoken)
-                viewModel.updatePhase(ConversationPhase.LISTENING)
+                if (!held) viewModel.updatePhase(ConversationPhase.LISTENING)
             }
         }
         // Native-audio models signal end-of-turn with generationComplete (NOT turnComplete); finalize
@@ -616,6 +623,9 @@ class CompanionLiveController(
 
     /** Begin the continuous session: mic streams until [cancelCapture]. */
     fun startCapture() {
+        // A fresh session never inherits a stale mute/hold.
+        micMuted = false
+        held = false
         sessionActive.set(true)
         consecutiveDrops.set(0)
         // A stale drop window from a previous barge-in must never mute a fresh session's first reply.
@@ -641,6 +651,8 @@ class CompanionLiveController(
     }
 
     fun cancelCapture() {
+        micMuted = false
+        held = false
         sessionActive.set(false); driving.set(false)
         stopMic()
         synchronized(drainLock) {
@@ -651,6 +663,45 @@ class CompanionLiveController(
         clearCommRouting()
         onAmplitude(0f)
         ui { viewModel.updatePhase(ConversationPhase.IDLE); viewModel.updatePartialTranscript("") }
+    }
+
+    /**
+     * Notification Mute/Unmute. The mic keeps streaming locally (so unmute is
+     * instant and barge-in state stays warm) but [streamMic] forwards nothing
+     * while muted. Muting sends audioStreamEnd so the server flushes cached
+     * audio + VAD instead of treating the silence gap as one long turn.
+     */
+    fun setMicMuted(muted: Boolean) {
+        if (micMuted == muted) return
+        micMuted = muted
+        Log.i(TAG, "micMuted=$muted")
+        if (muted) {
+            onAmplitude(0f)
+            runCatching { session?.sendAudioStreamEnd() }
+        }
+    }
+
+    /**
+     * Notification Hold/Resume: mic gated like mute, plus the speaker is cut
+     * now and incoming model audio is dropped while held — the session (and
+     * its server-side context) stays alive for Resume.
+     */
+    fun setHeld(held: Boolean) {
+        if (this.held == held) return
+        this.held = held
+        Log.i(TAG, "held=$held")
+        if (held) {
+            onAmplitude(0f)
+            runCatching { session?.sendAudioStreamEnd() }
+            synchronized(drainLock) {
+                audioQueue.clear()
+                drainJob?.cancel(); drainJob = null
+                player.interrupt()
+            }
+            ui { viewModel.updatePhase(ConversationPhase.IDLE) }
+        } else if (sessionActive.get() && !micMuted) {
+            ui { viewModel.updatePhase(ConversationPhase.LISTENING) }
+        }
     }
 
     fun sendTextCommand(text: String) { session?.sendText(text) }
@@ -918,7 +969,7 @@ class CompanionLiveController(
             }
             record.startRecording()
             recording.set(true)
-            ui { viewModel.updatePhase(ConversationPhase.LISTENING) }
+            if (!held) ui { viewModel.updatePhase(ConversationPhase.LISTENING) }
             recordingJob = scope.launch(Dispatchers.IO) { streamMic(record, chunk) }
         } catch (e: Exception) {
             Log.e(TAG, "startMic failed: ${e.message}", e)
@@ -931,6 +982,9 @@ class CompanionLiveController(
         while (recording.get()) {
             val n = record.read(buffer, 0, buffer.size)
             if (n <= 0) continue
+            // Muted/held: the mic hardware stays warm but nothing is
+            // forwarded, metered, or treated as barge-in speech.
+            if (micMuted || held) continue
             onAmplitude(amplitude(buffer, n))
             // LV14: on-device barge-in. Google's server VAD cannot hear the user while AURA is
             // speaking (hardware AEC suppresses the mic against the far-end reference), which is
@@ -1084,7 +1138,7 @@ class CompanionLiveController(
                 }
                 player.stop()
                 onAmplitude(0f)
-                if (sessionActive.get() && !driving.get()) ui { viewModel.updatePhase(ConversationPhase.LISTENING) }
+                if (sessionActive.get() && !driving.get() && !held) ui { viewModel.updatePhase(ConversationPhase.LISTENING) }
             }
         }
     }
