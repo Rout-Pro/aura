@@ -73,6 +73,7 @@ object ThemeManager {
         _enableWakeWord.value = prefs.getBoolean("wake_word_enabled", false)
         _enableScreenCapture.value = prefs.getBoolean("screen_capture_enabled", true)
         _enableEdgeGlow.value = prefs.getBoolean("edge_glow_enabled", true)
+        _enableHapticFeedback.value = prefs.getBoolean("haptic_feedback_enabled", true)
     }
 
     // Functions to update preferences
@@ -80,8 +81,11 @@ object ThemeManager {
         _autoStartOnBoot.value = enabled
     }
 
+    /** Persisted: a haptics choice that resets on restart reads as a bug. */
     fun updateHapticFeedback(enabled: Boolean) {
         _enableHapticFeedback.value = enabled
+        appContext?.getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
+            ?.edit()?.putBoolean("haptic_feedback_enabled", enabled)?.apply()
     }
 
     fun updateVoiceActivationSensitivity(sensitivity: Float) {
