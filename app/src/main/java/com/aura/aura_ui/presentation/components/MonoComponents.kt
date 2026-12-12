@@ -65,7 +65,7 @@ fun MonoPillButton(
         modifier = modifier.auraPressScale(interaction),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         ) {
@@ -98,27 +98,22 @@ fun MonoInkCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val scheme = rememberMonoScheme()
-    val fill = if (scheme.isDark) scheme.card else Mono.Ink
-    val border = if (scheme.isDark) BorderStroke(1.dp, scheme.outline) else null
     val interaction = remember { MutableInteractionSource() }
     val scaled = modifier.auraPressScale(interaction)
     if (onClick != null) {
         Surface(
             onClick = onClick,
             shape = Mono.ShapeCard,
-            color = fill,
-            border = border,
+            color = Color.Transparent,
             interactionSource = interaction,
-            modifier = scaled,
+            modifier = scaled.liquidGlass(Mono.ShapeCard, strong = true),
             content = content,
         )
     } else {
         Surface(
             shape = Mono.ShapeCard,
-            color = fill,
-            border = border,
-            modifier = modifier,
+            color = Color.Transparent,
+            modifier = modifier.liquidGlass(Mono.ShapeCard, strong = true),
             content = content,
         )
     }
@@ -131,24 +126,22 @@ fun MonoCanvasCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val scheme = rememberMonoScheme()
     if (onClick != null) {
         val interaction = remember { MutableInteractionSource() }
         Surface(
             onClick = onClick,
             shape = Mono.ShapeCard,
-            color = scheme.card,
-            border = BorderStroke(1.dp, scheme.outline),
+            color = Color.Transparent,
             interactionSource = interaction,
-            modifier = modifier.auraPressScale(interaction, pressedScale = 0.985f),
+            modifier = modifier.auraPressScale(interaction, pressedScale = 0.985f)
+                .liquidGlass(Mono.ShapeCard),
             content = content,
         )
     } else {
         Surface(
             shape = Mono.ShapeCard,
-            color = scheme.card,
-            border = BorderStroke(1.dp, scheme.outline),
-            modifier = modifier,
+            color = Color.Transparent,
+            modifier = modifier.liquidGlass(Mono.ShapeCard),
             content = content,
         )
     }
