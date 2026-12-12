@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import com.aura.aura_ui.remote.SignInOutcome
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EditNote
@@ -37,11 +39,13 @@ import androidx.compose.material.icons.outlined.Hearing
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Screenshot
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.Icon
@@ -75,6 +79,7 @@ import com.aura.aura_ui.presentation.components.AuraWordmark
 import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.AuraSwitch
+import com.aura.aura_ui.presentation.components.LiquidGlass
 import com.aura.aura_ui.presentation.components.liquidGlass
 import com.aura.aura_ui.presentation.components.MonoCardGroup
 import com.aura.aura_ui.presentation.components.MonoDivider
@@ -91,10 +96,10 @@ import com.aura.aura_ui.ui.theme.MonoScheme
 
 // ============================================================================
 // SETTINGS — app plumbing only (spec rule: agent-behavior lives in the Agent
-// tab). Built on the shared AuraScreenScaffold + grouped Apple-style cards so
-// it is visibly the same system as every other screen. Top-to-bottom:
-//   Profile (Guest placeholder) → Access (uniform permission toggles + screen
-//   capture) → Integrations → Appearance → Preferences → Privacy & Data → About.
+// tab). Built on the shared AuraScreenScaffold + grouped frosted-glass cards
+// so it is visibly the same system as every other screen. Top-to-bottom:
+//   Profile → Access (uniform permission toggles) → Safety → Integrations →
+//   Preferences → Privacy & Data → Community → About.
 // Every permission and preference uses the single AuraSwitch.
 // ============================================================================
 
@@ -148,7 +153,7 @@ fun MonoSettingsScreen(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { refresh++ }
 
-    AuraScreenScaffold(title = "Settings", modifier = modifier) {
+    AuraScreenScaffold(title = "Settings", subtitle = "How the app behaves.", modifier = modifier) {
         // ── Profile — the real account, not a placeholder ────────────────────
         // `refresh` is already bumped on every ON_RESUME by the lifecycle observer above, so
         // returning from the account picker re-reads Firebase Auth without extra plumbing.
@@ -231,7 +236,7 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Security,
                 title = "See all permissions",
-                subtitle = "Manage everything AURA can access",
+                subtitle = "Manage everything AURA can access.",
                 onClick = onOpenPermissions,
             )
         }
@@ -242,7 +247,7 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Block,
                 title = "Restricted Apps",
-                subtitle = "Apps AURA declines to act in — banking, payments, auth",
+                subtitle = "Apps AURA declines to act in — banking, payments, auth.",
                 onClick = onOpenRestrictedApps,
             )
         }
@@ -253,14 +258,14 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Search,
                 title = "Web search (Tavily)",
-                subtitle = "API key for live web lookups",
+                subtitle = "API key for live web lookups.",
                 onClick = onOpenTavilyKey,
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Forum,
                 title = "Remote SMS",
-                subtitle = "Owner commands, SMS forwarding and auto-reply",
+                subtitle = "Owner commands, SMS forwarding and auto-reply.",
                 onClick = onOpenRemoteSms,
             )
         }
@@ -271,13 +276,14 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.EditNote,
                 title = "Quick Notes",
-                subtitle = "Type or dictate notes, stored only on this device",
+                subtitle = "Type or dictate notes, stored only on this device.",
                 onClick = onOpenNotes,
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Hearing,
                 title = "\"Wake up AURA\" wake word",
+                subtitle = "Start listening when you say the wake phrase.",
                 trailing = {
                     AuraSwitch(
                         showStateLabel = true,
@@ -297,6 +303,7 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Notifications,
                 title = "Notifications",
+                subtitle = "Alerts for finished tasks and approvals.",
                 trailing = {
                     AuraSwitch(
                         showStateLabel = true,
@@ -308,9 +315,9 @@ fun MonoSettingsScreen(
             if (android.os.Build.VERSION.SDK_INT >= 36) {
                 MonoDivider()
                 MonoRow(
-                    icon = Icons.Outlined.Notifications,
+                    icon = Icons.Outlined.NotificationsActive,
                     title = "Live Updates",
-                    subtitle = "Manage status bar chip settings",
+                    subtitle = "Manage status bar chip settings.",
                     onClick = {
                         val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                             putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -323,7 +330,7 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Vibration,
                 title = "Haptic feedback",
-                subtitle = "Light vibration on dock, mic and tap actions",
+                subtitle = "Light vibration on dock, mic and tap actions.",
                 trailing = {
                     val haptic = rememberHapticFeedback()
                     AuraSwitch(
@@ -341,14 +348,14 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.BlurOn,
                 title = "Edge Light",
-                subtitle = "Animated glow effects around the screen edges",
+                subtitle = "Animated glow effects around the screen edges.",
                 onClick = onOpenEdgeLight,
             )
             MonoDivider()
             MonoRow(
-                icon = Icons.Outlined.BlurOn,
+                icon = Icons.Outlined.AutoAwesome,
                 title = "Automation edge glow",
-                subtitle = "White glow around the screen while AURA is open or working",
+                subtitle = "White glow around the screen while AURA is open or working.",
                 trailing = {
                     AuraSwitch(
                         showStateLabel = true,
@@ -402,7 +409,7 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Forum,
                 title = "Join the AURA Discord",
-                subtitle = "Chat with us, leave a review, report bugs",
+                subtitle = "Chat with us, leave a review, report bugs.",
                 onClick = {
                     runCatching {
                         context.startActivity(
@@ -429,15 +436,16 @@ fun MonoSettingsScreen(
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(13.dp),
             ) {
                 AuraLogoBubble(size = 40.dp)
                 Column {
-                    AuraWordmark(color = scheme.textPrimary, fontSize = 22.sp)
+                    AuraWordmark(color = scheme.textPrimary, fontSize = 20.sp)
                     Text(
-                        text = "Your phone, hands-free",
+                        text = "Your phone, hands-free.",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.textSecondary,
+                        modifier = Modifier.padding(top = 1.dp),
                     )
                 }
             }
@@ -455,7 +463,7 @@ fun MonoSettingsScreen(
             )
             MonoDivider()
             MonoRow(
-                icon = Icons.Outlined.Info,
+                icon = Icons.Outlined.Build,
                 title = "Build",
                 trailing = {
                     Text(
@@ -471,7 +479,11 @@ fun MonoSettingsScreen(
     }
 }
 
-/** Apple-ID-style account card. Placeholder identity until OAuth is wired. */
+/**
+ * Account card at the top of Settings: strong frosted glass, hairline-ringed
+ * avatar well, name + account line, quiet chevron. Tap signs in (guest) or
+ * confirms the signed-in account — see the call site.
+ */
 @Composable
 private fun ProfileHeaderCard(
     scheme: MonoScheme,
@@ -487,31 +499,36 @@ private fun ProfileHeaderCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 4.dp)
-            .liquidGlass(Mono.ShapeCard),
+            .liquidGlass(Mono.ShapeCard, strong = true),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(scheme.chip),
+                    .background(scheme.chip)
+                    .border(1.dp, LiquidGlass.StrokeSoft, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = if (signedIn) Icons.Outlined.Verified else Icons.Outlined.Person,
                     contentDescription = null,
                     tint = scheme.chipContent,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = name,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.2).sp,
+                    ),
                     color = scheme.textPrimary,
                     maxLines = 1,
                 )
@@ -520,12 +537,13 @@ private fun ProfileHeaderCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.textSecondary,
                     maxLines = 1,
+                    modifier = Modifier.padding(top = 1.dp),
                 )
             }
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = scheme.textSecondary,
+                tint = LiquidGlass.InkFaint,
                 modifier = Modifier.size(20.dp),
             )
         }
