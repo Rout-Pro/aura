@@ -1,4 +1,4 @@
-name: Build Aura APK (slim)
+name: Build Aura APK (crash-fix, no R8)
 
 # Slim release build of the ORIGINAL (unstyled) AURA app — R8 minify +
 # shrinkResources + per-ABI splits, debug-signed so it installs without a
@@ -66,12 +66,15 @@ jobs:
       - name: Run unit tests
         run: gradle testDebugUnitTest --stacktrace
 
-      - name: Build slim release APK
-        run: gradle assembleRelease --stacktrace
+      - name: Build release APK (minify OFF)
+        # -x lintVitalAnalyzeRelease: the release "vital" lint analysis OOMs
+        # the daemon alongside R8 on this 910-file project; lint findings
+        # never blocked this build anyway (abortOnError = false).
+        run: gradle assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Aura-v1.0.535-slim-apk
+          name: Aura-fixed-apk
           path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
           if-no-files-found: error
