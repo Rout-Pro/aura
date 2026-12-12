@@ -361,7 +361,7 @@ class CompanionLiveController(
                 val finished = !playing && heardAnything && spoken >= full.length
                 if (finished) {
                     // AUDIO STOPPING IS NOT THE SAME AS THE TURN ENDING. The drain releases the
-                    // player after DRAIN_IDLE_GRACE_MS (300 ms) of no chunks, which a network
+                    // player after DRAIN_IDLE_GRACE_MS of no chunks, which a network
                     // hiccup can trigger mid-sentence — and the snap above makes that look
                     // exactly like a finished turn. Clearing then would wipe the caption while
                     // AURA is still talking and restart it from the top of `modelBuf` on the
@@ -397,9 +397,27 @@ class CompanionLiveController(
     // Reconnect discipline: one reconnect in flight, drop streak resets on setupComplete.
     private val reconnecting = AtomicBoolean(false)
     private val consecutiveDrops = java.util.concurrent.atomic.AtomicInteger(0)
-    // Greeting must wait for the server's SetupComplete: streaming mic audio (startCapture) or a
-    // text turn BEFORE setup completes makes Google reject the whole session with close 1007
-    // ("invalid argument"). These gate greet() so it fires exactly once, only after setup.
+    // The link is known dead (closed / GoAway / send rejected) and has not completed setup
+    // since. Set by the listener, cleared on SetupComplete. The reconnect loop waits on it,
+    // and exitTaskMode consults it: a link that dropped DURING a phone task used to stay
+    // dead forever (reconnect was skipped mid-task and nothing retried after), so AURA
+    // silently never came back once the task finished.
+    private val linkDead = AtomicBoolean(false)
+    // Mic recovery: consecutive startMic failures / unexpected streamMic exits. Reset by the
+    // first good chunk read. Bounded so a permanently busy mic cannot spin a restart loop.
+    private val micFailures = java.util.concurrent.atomic.AtomicInteger(0)
+    // When the drain last wrote audio to the speaker — barge-in is only real while audio is
+    // actually flowing (the player now stays warm between sentences; see DRAIN_IDLE_GRACE_MS).
+    @Volatile private var lastChunkWrittenMs = 0L
+    // NOTHING may be sent before the server's SetupComplete: mic audio or a text turn sent
+    // earlier makes Google reject the whole session with close 1007 ("invalid argument").
+    // setupDone therefore gates EVERY send path (mic forwarding in streamMic, text turns in
+    // sendTextWhenReady, the greeting) and is reset by connect() for each new socket. It
+    // used to be set once and never reset, and streamMic never checked it — so on every
+    // reconnect (GoAway is routine, ~every 10 min) the already-streaming mic poured audio
+    // into the fresh socket before setup, the server rejected that session too, and the
+    // reconnect loop burned its whole drop budget on self-inflicted 1007s until it gave up
+    // and cancelled capture: AURA band ho jaati thi, phir user ko dobara kholna padta tha.
     private val setupDone = AtomicBoolean(false)
     private val greetRequested = AtomicBoolean(false)
     private val greeted = AtomicBoolean(false)
@@ -536,11 +554,15 @@ class CompanionLiveController(
         // is ready for client turns, so a greeting requested during connect can safely fire.
         override fun onSetupComplete() {
             consecutiveDrops.set(0)
+            linkDead.set(false)
             setupDone.set(true)
+            Log.i(TAG, "Live setup complete — session healthy")
             if (greetRequested.get()) performGreeting()
         }
-        override fun onGoAway() { scheduleReconnect() }
-        override fun onClosed() { scheduleReconnect() }
+        // A dead link is by definition not setup-complete: clearing setupDone here is
+        // what closes the mic gate instantly and lets the reconnect loop run at all.
+        override fun onGoAway() { setupDone.set(false); linkDead.set(true); scheduleReconnect() }
+        override fun onClosed() { setupDone.set(false); linkDead.set(true); scheduleReconnect() }
     }
 
     /** Connect (mints an ephemeral token first; falls back to the raw key). Returns false if no key. */
@@ -568,6 +590,8 @@ class CompanionLiveController(
     private var firstToday: Boolean? = null
 
     suspend fun connect(): Boolean {
+        // New socket, new setup handshake: nothing may be sent until ITS SetupComplete.
+        setupDone.set(false)
         val key = cfg.byokKey() ?: return false
         // User's explicit picker choice wins if set; otherwise ask the key which Live model it
         // actually has (free tier / preview-id churn) and fall back to the configured default.
@@ -618,7 +642,37 @@ class CompanionLiveController(
             resumeHandle = resumeHandle,
         )
         session = LiveSession(connectKey, config, toolRouter, scope, listener)
-        return session?.connect() ?: false
+        // A socket factory failure must read as "not connected" (the reconnect loop retries),
+        // never as an uncaught exception that takes the process — and the overlay — down.
+        return runCatching { session?.connect() ?: false }
+            .onFailure { Log.w(TAG, "Live connect failed: ${it.message}") }
+            .getOrDefault(false)
+    }
+
+    /**
+     * Send a text turn, waiting out a reconnect's setup handshake if needed. Sending before
+     * SetupComplete rejects the session (1007), so a command typed/spoken while the link is
+     * being re-established is held for a few seconds instead of killing the new session.
+     */
+    private fun sendTextWhenReady(text: String) {
+        if (setupDone.get()) {
+            runCatching { session?.sendText(text) }
+                .onFailure { Log.w(TAG, "sendText failed: ${it.message}") }
+            return
+        }
+        scope.launch {
+            val deadline = System.currentTimeMillis() + SEND_WHEN_READY_TIMEOUT_MS
+            while (!setupDone.get() && System.currentTimeMillis() < deadline) {
+                if (!sessionActive.get()) return@launch
+                delay(SEND_WHEN_READY_POLL_MS)
+            }
+            if (setupDone.get() && sessionActive.get()) {
+                runCatching { session?.sendText(text) }
+                    .onFailure { Log.w(TAG, "sendText (deferred) failed: ${it.message}") }
+            } else {
+                Log.w(TAG, "sendText dropped — session never became ready")
+            }
+        }
     }
 
     /** Begin the continuous session: mic streams until [cancelCapture]. */
@@ -627,6 +681,7 @@ class CompanionLiveController(
         micMuted = false
         held = false
         sessionActive.set(true)
+        pauseWakeWordForSession()
         consecutiveDrops.set(0)
         // A stale drop window from a previous barge-in must never mute a fresh session's first reply.
         interruptGate.reset()
@@ -636,6 +691,10 @@ class CompanionLiveController(
         conversationLog.startSession(modelLabel = "Gemini Live")
         transcript.note(speaker = "system", text = "Live session started", kind = "lifecycle")
         transcript.reset()
+        // Restarting after a cancel that landed mid-reconnect: the socket is still dead
+        // and setupDone still false, so without this the mic would stream into the
+        // setup gate forever and AURA would never answer.
+        if (linkDead.get() && !setupDone.get()) scheduleReconnect()
         summarized.set(false)
         savedFacts.clear()
         lastCheckpointTurn.set(0)
@@ -646,13 +705,14 @@ class CompanionLiveController(
         stopMic()
         // Mic pausing >1 s while the session stays up requires audioStreamEnd so the server
         // flushes cached audio + VAD state (else the next turn misbehaves).
-        session?.sendAudioStreamEnd()
+        if (setupDone.get()) session?.sendAudioStreamEnd()
         ui { viewModel.updatePhase(ConversationPhase.THINKING) }
     }
 
     fun cancelCapture() {
         micMuted = false
         held = false
+        micFailures.set(0) // next session gets a fresh mic-restart budget
         sessionActive.set(false); driving.set(false)
         stopMic()
         synchronized(drainLock) {
@@ -677,7 +737,7 @@ class CompanionLiveController(
         Log.i(TAG, "micMuted=$muted")
         if (muted) {
             onAmplitude(0f)
-            runCatching { session?.sendAudioStreamEnd() }
+            runCatching { if (setupDone.get()) session?.sendAudioStreamEnd() }
         }
     }
 
@@ -692,7 +752,7 @@ class CompanionLiveController(
         Log.i(TAG, "held=$held")
         if (held) {
             onAmplitude(0f)
-            runCatching { session?.sendAudioStreamEnd() }
+            runCatching { if (setupDone.get()) session?.sendAudioStreamEnd() }
             synchronized(drainLock) {
                 audioQueue.clear()
                 drainJob?.cancel(); drainJob = null
@@ -704,7 +764,7 @@ class CompanionLiveController(
         }
     }
 
-    fun sendTextCommand(text: String) { session?.sendText(text) }
+    fun sendTextCommand(text: String) { sendTextWhenReady(text) }
 
     /**
      * Have the Live model ask the user a question the AGENT needs answered, in its own voice.
@@ -721,8 +781,7 @@ class CompanionLiveController(
      */
     fun askUserAloud(question: String) {
         startCapture()
-        runCatching { session?.sendText(Persona.ASK_USER_TRIGGER + question) }
-            .onFailure { Log.w(TAG, "ask_user relay failed: ${it.message}") }
+        sendTextWhenReady(Persona.ASK_USER_TRIGGER + question)
     }
 
     /**
@@ -909,18 +968,31 @@ class CompanionLiveController(
      * Single-flight, backed-off reconnect (field incident 2026-07-15: overlapping reconnects
      * closed each other's fresh sessions → ~9 sessions/sec storm; user speech arrived 30-40 s
      * late). Only ONE reconnect runs at a time; the first drop retries immediately (server
-     * resets are routine, resumption handle keeps context), repeated drops back off; a dead
-     * link gives up with a visible error instead of storming.
+     * resets are routine, resumption handle keeps context), repeated drops back off.
+     *
+     * The session is NEVER torn down from here. The old code gave up after
+     * [ReconnectPolicy.MAX_CONSECUTIVE_DROPS] and called cancelCapture() — phase to IDLE,
+     * routing cleared, conversation over — which is exactly "AURA beech baat mein band ho
+     * jaati hai". A network hiccup is not the user ending the conversation: we keep
+     * retrying at the capped delay for as long as the session is active, surface the
+     * trouble once, and the overlay/phase/mic never move, so when the link lands the
+     * conversation simply continues where it was. Each attempt waits for SetupComplete
+     * (or a fresh death) before judging success — connect() returning true only means a
+     * socket object exists, and the old code counted that as recovery and stopped, leaving
+     * a stillborn session streaming into the void.
      */
     private fun scheduleReconnect() {
         if (!sessionActive.get()) return
         if (driving.get()) {
             // A reconnect mid-task cannot deliver the pending functionResponse for the call the
-            // task belongs to, so we deliberately do not attempt one. But since the mic now streams
-            // continuously through a task, the user is likely mid-sentence — and silence would read
-            // as "the mid-task listening feature is broken" rather than "the link dropped". Say so
-            // on the pill, which is the surface they are actually looking at while minimized.
-            Log.w(TAG, "live link dropped during a task — not reconnecting; task continues")
+            // task belongs to, so we deliberately do not attempt one YET. linkDead stays set
+            // and exitTaskMode re-enters here the moment the task ends — previously nothing
+            // ever retried, so a mid-task drop silenced AURA for the rest of the session.
+            // Since the mic now streams continuously through a task, the user is likely
+            // mid-sentence — and silence would read as "the mid-task listening feature is
+            // broken" rather than "the link dropped". Say so on the pill, which is the
+            // surface they are actually looking at while minimized.
+            Log.w(TAG, "live link dropped during a task — will reconnect when the task ends")
             ui {
                 AuraOverlayService.getInstance()
                     ?.updateLiveNotification("AURA", "Lost the voice connection — still working on your task")
@@ -930,20 +1002,70 @@ class CompanionLiveController(
         if (!reconnecting.compareAndSet(false, true)) return
         scope.launch {
             try {
-                val drops = consecutiveDrops.incrementAndGet()
-                if (ReconnectPolicy.shouldGiveUp(drops)) {
-                    Log.w(TAG, "live link dropped $drops times in a row — giving up")
-                    summarizeSession()   // a dropped-out session must still persist its memory
-                    cancelCapture()
-                    ui { viewModel.setError("I keep losing the connection. Check the internet and tap the mic to retry.") }
-                    return@launch
+                var errorSurfaced = false
+                while (sessionActive.get() && !setupDone.get()) {
+                    if (driving.get()) {
+                        // A task started while we were backing off: same rule as above —
+                        // exitTaskMode will re-enter scheduleReconnect when it finishes.
+                        Log.w(TAG, "reconnect deferred — phone task started")
+                        return@launch
+                    }
+                    val drops = consecutiveDrops.incrementAndGet()
+                    if (ReconnectPolicy.shouldGiveUp(drops) && !errorSurfaced) {
+                        // Surface ONCE, but keep retrying: the user may just be in a lift.
+                        errorSurfaced = true
+                        Log.w(TAG, "live link dropped $drops times in a row — still retrying")
+                        ui {
+                            viewModel.setError(
+                                "Connection is struggling — I am still trying. " +
+                                    "Check the internet if this keeps happening.",
+                            )
+                        }
+                    }
+                    delay(ReconnectPolicy.delayForMs(drops - 1))
+                    if (!sessionActive.get() || setupDone.get()) break
+                    if (driving.get()) continue
+                    Log.i(TAG, "reconnect attempt (drop streak $drops)")
+                    session?.close(); session = null
+                    linkDead.set(false)
+                    val opened = runCatching { connect() }
+                        .onFailure { Log.w(TAG, "reconnect connect() threw: ${it.message}") }
+                        .getOrDefault(false)
+                    if (!opened) {
+                        // No key / socket refused: no onClosed will ever fire for this
+                        // attempt, so the loop itself must schedule the next one.
+                        linkDead.set(true)
+                        continue
+                    }
+                    startMic()
+                    // Judge the attempt by SetupComplete, not by socket creation.
+                    val deadline = System.currentTimeMillis() + RECONNECT_SETUP_TIMEOUT_MS
+                    while (sessionActive.get() && !setupDone.get() && !linkDead.get() &&
+                        System.currentTimeMillis() < deadline
+                    ) {
+                        delay(RECONNECT_SETUP_POLL_MS)
+                    }
+                    if (setupDone.get()) {
+                        Log.i(TAG, "reconnected — conversation continues")
+                        break
+                    }
+                    Log.w(TAG, "reconnect attempt did not reach setup — retrying")
                 }
-                delay(ReconnectPolicy.delayForMs(drops - 1))
-                if (!sessionActive.get()) return@launch
-                session?.close(); session = null
-                if (connect()) startMic() else Log.w(TAG, "reconnect attempt failed (drop streak $drops)")
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                // A reconnect must never crash the process (overlay gayab, sticky restart,
+                // fresh greeting — the other "chali jaati hai, wapas aati hai"). Log and let
+                // the next drop / task-end re-enter; session state stays exactly as it was.
+                Log.e(TAG, "reconnect loop failed: ${t.message}", t)
             } finally {
                 reconnecting.set(false)
+                // If we bailed for a phone task that has ALREADY ended (exitTaskMode raced
+                // this finally and its scheduleReconnect bounced off the single-flight
+                // guard), re-enter now so the retry is never simply lost.
+                if (sessionActive.get() && linkDead.get() && !setupDone.get() && !driving.get()) {
+                    scheduleReconnect()
+                }
             }
         }
     }
@@ -963,6 +1085,9 @@ class CompanionLiveController(
             val record = AudioRecord(
                 MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE, CHANNEL, FORMAT, bufferSize,
             )
+            check(record.state == AudioRecord.STATE_INITIALIZED) {
+                "AudioRecord not initialized (mic busy?)"
+            }
             val sid = record.audioSessionId
             if (sid != AudioManager.ERROR && AcousticEchoCanceler.isAvailable()) {
                 AcousticEchoCanceler.create(sid)?.enabled = true
@@ -972,48 +1097,97 @@ class CompanionLiveController(
             if (!held) ui { viewModel.updatePhase(ConversationPhase.LISTENING) }
             recordingJob = scope.launch(Dispatchers.IO) { streamMic(record, chunk) }
         } catch (e: Exception) {
+            // Mic busy (wake-word detector still holding it, another app, SCO renegotiating)
+            // used to end here: sessionActive true, recording false, nobody retries — AURA
+            // present but deaf until the user restarted her. Retry a bounded number of
+            // times; pauseWakeWordForSession removes the usual contender.
             Log.e(TAG, "startMic failed: ${e.message}", e)
+            scheduleMicRestart()
+        }
+    }
+
+    /** Bounded mic restart after a start failure / unexpected stream death. */
+    private fun scheduleMicRestart() {
+        if (!sessionActive.get() || recording.get()) return
+        val failures = micFailures.incrementAndGet()
+        if (failures > MIC_MAX_RESTARTS) {
+            Log.e(TAG, "mic failed $failures times — not restarting again this session")
+            ui { viewModel.setError("I cannot reach the microphone. Tap the mic to retry.") }
+            return
+        }
+        scope.launch {
+            delay(MIC_RESTART_DELAY_MS)
+            if (sessionActive.get() && !recording.get() && session != null) {
+                Log.i(TAG, "restarting mic (attempt $failures)")
+                startMic()
+            }
         }
     }
 
     private suspend fun streamMic(record: AudioRecord, chunk: Int) {
         val buffer = ByteArray(chunk)
         segmenter.reset()
-        while (recording.get()) {
-            val n = record.read(buffer, 0, buffer.size)
-            if (n <= 0) continue
-            // Muted/held: the mic hardware stays warm but nothing is
-            // forwarded, metered, or treated as barge-in speech.
-            if (micMuted || held) continue
-            onAmplitude(amplitude(buffer, n))
-            // LV14: on-device barge-in. Google's server VAD cannot hear the user while AURA is
-            // speaking (hardware AEC suppresses the mic against the far-end reference), which is
-            // why a real session logs `int=false` on every frame and the model talks straight
-            // through an interruption. The cascade voice path already proved Silero DOES hear the
-            // user through playback, so detect the barge-in here and cut the speaker locally.
-            val events = segmenter.acceptPcm(buffer, n)
-            val chunk = buffer.copyOf(n)
-            if (driving.get()) {
-                // Mid-task: the phone is being driven, so the mic is hearing app sounds, keyboard
-                // clicks and notification chimes as well as the user. Forward speech only — see
-                // [TaskAudioGate]. Outside a task everything goes, unchanged: the server's own VAD
-                // owns turn-taking and second-guessing it would only add latency.
-                //
-                // Order matters: the gate runs BEFORE the barge-in decision so both come from the
-                // SAME judgement about what is speech. Previously barge-in read the raw segmenter
-                // events directly, so mid-task we gated what reached the server but not what cut
-                // AURA off — a video the agent had just started could keep killing the speaker
-                // while none of that audio was being forwarded. One decision, used twice.
-                taskGate.accept(chunk, events).forEach { session?.sendAudio(it) }
-                if (taskGate.isOpen && events.any { it is SpeechEvent.SpeechStart }) onLocalSpeechStart()
-            } else {
-                for (event in events) {
-                    if (event is SpeechEvent.SpeechStart) onLocalSpeechStart()
+        val streamStartedMs = System.currentTimeMillis()
+        var exitedUnexpectedly = false
+        try {
+            while (recording.get()) {
+                val n = record.read(buffer, 0, buffer.size)
+                if (n <= 0) continue
+                // Muted/held: the mic hardware stays warm but nothing is
+                // forwarded, metered, or treated as barge-in speech.
+                if (micMuted || held) continue
+                onAmplitude(amplitude(buffer, n))
+                // Reconnect handshake in flight: keep metering locally, forward NOTHING.
+                // Audio sent before SetupComplete makes the server reject the fresh
+                // session (1007) — this gate is what stops every routine GoAway from
+                // turning into a reconnect loop that ends with the session cancelled.
+                if (!setupDone.get()) continue
+                // LV14: on-device barge-in. Google's server VAD cannot hear the user while AURA is
+                // speaking (hardware AEC suppresses the mic against the far-end reference), which is
+                // why a real session logs `int=false` on every frame and the model talks straight
+                // through an interruption. The cascade voice path already proved Silero DOES hear the
+                // user through playback, so detect the barge-in here and cut the speaker locally.
+                val events = segmenter.acceptPcm(buffer, n)
+                val pcm = buffer.copyOf(n)
+                if (driving.get()) {
+                    // Mid-task: the phone is being driven, so the mic is hearing app sounds, keyboard
+                    // clicks and notification chimes as well as the user. Forward speech only — see
+                    // [TaskAudioGate]. Outside a task everything goes, unchanged: the server's own VAD
+                    // owns turn-taking and second-guessing it would only add latency.
+                    //
+                    // Order matters: the gate runs BEFORE the barge-in decision so both come from the
+                    // SAME judgement about what is speech. Previously barge-in read the raw segmenter
+                    // events directly, so mid-task we gated what reached the server but not what cut
+                    // AURA off — a video the agent had just started could keep killing the speaker
+                    // while none of that audio was being forwarded. One decision, used twice.
+                    taskGate.accept(pcm, events).forEach { session?.sendAudio(it) }
+                    if (taskGate.isOpen && events.any { it is SpeechEvent.SpeechStart }) onLocalSpeechStart()
+                } else {
+                    for (event in events) {
+                        if (event is SpeechEvent.SpeechStart) onLocalSpeechStart()
+                    }
+                    session?.sendAudio(pcm)
                 }
-                session?.sendAudio(chunk)
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            // AudioRecord.read / the VAD throwing must not kill the process or silently end
+            // listening: recording stayed true on the old code, so startMic's guard then
+            // refused every restart and AURA went deaf for the rest of the session.
+            exitedUnexpectedly = true
+            Log.e(TAG, "streamMic died: ${t.message}", t)
+        } finally {
+            runCatching { record.stop(); record.release() }
+            if (exitedUnexpectedly && recording.getAndSet(false) && sessionActive.get()) {
+                // A stream that lived a while was healthy; only rapid-fire deaths count
+                // against the restart budget, else one glitch an hour would exhaust it.
+                if (System.currentTimeMillis() - streamStartedMs > MIC_HEALTHY_MS) {
+                    micFailures.set(0)
+                }
+                scheduleMicRestart()
             }
         }
-        runCatching { record.stop(); record.release() }
     }
 
     /**
@@ -1025,6 +1199,13 @@ class CompanionLiveController(
         // is what makes a later empty transcription a genuine gap rather than a non-turn.
         userSpokeThisTurn.set(true)
         if (!player.isPlaying) return
+        // The player stays warm between sentences now (DRAIN_IDLE_GRACE_MS), so "track
+        // exists" no longer means "AURA is speaking". Speech onset while the track idles
+        // is the user starting a normal turn — treating it as barge-in would clear the
+        // queue and arm the interrupt gate against the NEXT reply.
+        val audioFlowing = audioQueue.isNotEmpty() ||
+            System.currentTimeMillis() - lastChunkWrittenMs < BARGE_IN_FLOW_WINDOW_MS
+        if (!audioFlowing) return
         val now = System.currentTimeMillis()
         // Hardware AEC needs a moment to converge after playback starts; onsets inside that window
         // are residual echo of AURA's own first syllable, not the user (ported from the cascade path).
@@ -1096,6 +1277,13 @@ class CompanionLiveController(
         taskGate.reset()
         ui { AuraOverlayService.restore(context); viewModel.updatePhase(ConversationPhase.LISTENING) }
         if (sessionActive.get() && !recording.get()) startMic()
+        // The link may have dropped while the task ran (reconnect is deferred mid-task).
+        // Now that the task is over, actually re-establish it — without this the session
+        // stayed active-but-dead and AURA never spoke again until manually restarted.
+        if (sessionActive.get() && linkDead.get() && !setupDone.get()) {
+            Log.i(TAG, "task ended with a dead link — reconnecting now")
+            scheduleReconnect()
+        }
     }
 
     /** Single-consumer drain: only one coroutine ever writes to PcmStreamPlayer. */
@@ -1119,6 +1307,14 @@ class CompanionLiveController(
                     val c = audioQueue.poll()
                     if (c != null) {
                         starvedMs = 0L
+                        // A burst after a real gap is a new utterance for AEC purposes:
+                        // re-arm the convergence window so AURA's own first syllable is
+                        // not read as a barge-in just because the track stayed warm.
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - lastChunkWrittenMs > AEC_REARM_GAP_MS) {
+                            playbackStartedAtMs = nowMs
+                        }
+                        lastChunkWrittenMs = nowMs
                         // Drive the chat waveform with the MODEL's voice too — the same
                         // amplitude channel the mic uses, so speaking animates the wave.
                         onAmplitude(amplitude(c, c.size))
@@ -1157,6 +1353,26 @@ class CompanionLiveController(
     private fun ensureCommRouting() {
         AudioOutputRouter.applyCommRouting(context)
         AudioOutputRouter.startWatching(context)
+    }
+
+    /**
+     * The wake-word detector and the Live mic must never hold the microphone at once
+     * (ListeningModeController's own critical rule) — but nothing enforced it when the
+     * overlay was opened manually: the detector stayed in PASSIVE with its own MIC-source
+     * AudioRecord for the whole conversation. On many phones the second record then gets
+     * silence, or the detector hearing "Aura" mid-conversation yanked the mode around —
+     * either way the session stuttered. Entering a session now moves PASSIVE → ACTIVE
+     * (which stops the detector); OFF is left alone so a user who disabled wake word does
+     * not get it re-armed by the dismiss path's transitionToPassive.
+     */
+    private fun pauseWakeWordForSession() {
+        runCatching {
+            val modes = com.aura.aura_ui.voice.ListeningModeController.getInstance(context)
+            if (modes.currentMode.value == com.aura.aura_ui.voice.ListeningMode.PASSIVE) {
+                Log.i(TAG, "pausing wake-word detector for the Live session")
+                modes.transitionToActive()
+            }
+        }.onFailure { Log.w(TAG, "wake-word pause failed: ${it.message}") }
     }
 
     private fun clearCommRouting() {
@@ -1219,7 +1435,12 @@ class CompanionLiveController(
          * exceed normal inter-chunk network jitter, or the track is destroyed and rebuilt
          * mid-sentence (chopped speech + allocation latency on every rebuild).
          */
-        const val DRAIN_IDLE_GRACE_MS = 300L
+        // 300 ms was shorter than ordinary inter-sentence / network gaps, so the
+        // AudioTrack was destroyed and rebuilt between sentences; over Bluetooth SCO each
+        // rebuild can renegotiate the link, heard as the voice cutting out and returning.
+        // Keeping the track warm ~1.2 s costs nothing (barge-in pause+flushes it, and the
+        // barge-in gate now checks actual audio flow, not mere track existence).
+        const val DRAIN_IDLE_GRACE_MS = 1_200L
         /**
          * Hardware AEC convergence window after playback starts. Speech onsets inside it are
          * residual echo of AURA's own voice, not the user — same guard the cascade path uses.
@@ -1233,5 +1454,24 @@ class CompanionLiveController(
          */
         const val END_FAREWELL_TIMEOUT_MS = 8_000L
         const val END_FAREWELL_POLL_MS = 100L
+
+        /** How long one reconnect attempt may take to reach SetupComplete before retrying. */
+        const val RECONNECT_SETUP_TIMEOUT_MS = 12_000L
+        const val RECONNECT_SETUP_POLL_MS = 100L
+
+        /** How long a text turn waits for a reconnect's setup handshake before dropping. */
+        const val SEND_WHEN_READY_TIMEOUT_MS = 15_000L
+        const val SEND_WHEN_READY_POLL_MS = 100L
+
+        /** Bounded mic restarts after start failure / stream death. */
+        const val MIC_MAX_RESTARTS = 5
+        const val MIC_RESTART_DELAY_MS = 700L
+        const val MIC_HEALTHY_MS = 10_000L
+
+        /** Audio written this recently (or still queued) counts as "AURA is speaking". */
+        const val BARGE_IN_FLOW_WINDOW_MS = 500L
+
+        /** Silence longer than this makes the next burst a new utterance for AEC purposes. */
+        const val AEC_REARM_GAP_MS = 1_000L
     }
 }
