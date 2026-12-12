@@ -96,6 +96,7 @@ import com.aura.aura_ui.presentation.components.auraPressScale
 import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
+import com.aura.aura_ui.presentation.components.ambientGlow
 import com.aura.aura_ui.presentation.components.liquidGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -258,9 +259,9 @@ fun AuraAppShell(
                     navController.navigate(route) { launchSingleTop = true }
                 }
             }
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().ambientGlow()) {
     Scaffold(
-        containerColor = Color(0xFF050507),
+        containerColor = Color.Transparent,
         bottomBar = {
             // The capsule is the app's ONE navigation element: tab icons on
             // top-level screens, ‹ back · title on subpages (Capsule design).
@@ -537,8 +538,8 @@ private fun MonoBottomBar(
     ) {
         Surface(
             shape = RoundedCornerShape(percent = 50),
-            color = capsule.capsule,
-            shadowElevation = 12.dp,
+            color = capsule.capsule.copy(alpha = 0.38f),
+            shadowElevation = 0.dp,
             modifier = Modifier.fillMaxWidth()
                 .liquidGlass(RoundedCornerShape(percent = 50), strong = true),
         ) {
