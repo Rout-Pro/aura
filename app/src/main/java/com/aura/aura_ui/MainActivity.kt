@@ -499,8 +499,8 @@ class MainActivity : FragmentActivity() {
      * capability card). Home-first UX: this is the ONLY path that shows the overlay;
      * the activity stays alive behind it (no finish()) so returning is instant.
      *
-     * [seedCommand] is reserved for pre-filling the chat with a capability-card
-     * example; the overlay does not support seeding yet.
+     * [seedCommand] (Home's quick-command chips) opens the overlay and runs
+     * the command exactly as if the user had typed it.
      */
     private fun openChatOverlay(seedCommand: String? = null) {
         if (!Settings.canDrawOverlays(this)) {
@@ -512,7 +512,7 @@ class MainActivity : FragmentActivity() {
         // this, a touch that starts during the transition can remain targeted
         // at Aura even after the underlying app (for example Swiggy) is shown.
         setMainWindowTouchPassthrough(true)
-        com.aura.aura_ui.overlay.AuraOverlayService.show(this)
+        com.aura.aura_ui.overlay.AuraOverlayService.show(this, seedCommand = seedCommand)
 
         // Only start wake word service if user has previously enabled it
         val prefs = getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
