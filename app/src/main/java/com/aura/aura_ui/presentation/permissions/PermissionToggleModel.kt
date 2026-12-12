@@ -37,3 +37,38 @@ fun toggleAction(p: AuraPermission, granted: Boolean, desired: Boolean): ToggleA
     !granted && desired -> ToggleAction.REQUEST_RUNTIME
     else -> ToggleAction.NONE
 }
+
+/** The four states a permission row can honestly be in. */
+enum class PermissionStatus { GRANTED, NOT_GRANTED, PERMANENTLY_DENIED, OPENS_SETTINGS }
+
+/**
+ * True when a runtime permission was denied in a way Android will no longer
+ * show a dialog for ("Don't ask again" / repeated denial). The only honest
+ * next step then is the app's system permission page — re-requesting would
+ * silently do nothing and reads as a frozen button.
+ */
+fun isPermanentlyDenied(
+    granted: Boolean,
+    hasRequestedBefore: Boolean,
+    shouldShowRationale: Boolean,
+): Boolean = !granted && hasRequestedBefore && !shouldShowRationale
+
+/** Status for [p]; [permanentlyDenied] only applies to runtime permissions. */
+fun permissionStatus(
+    p: AuraPermission,
+    granted: Boolean,
+    permanentlyDenied: Boolean = false,
+): PermissionStatus = when {
+    granted -> PermissionStatus.GRANTED
+    p.kind == PermissionKind.SPECIAL -> PermissionStatus.OPENS_SETTINGS
+    permanentlyDenied -> PermissionStatus.PERMANENTLY_DENIED
+    else -> PermissionStatus.NOT_GRANTED
+}
+
+/** One professional status line shown under the permission's reason. */
+fun permissionStatusLine(status: PermissionStatus): String = when (status) {
+    PermissionStatus.GRANTED -> "Allowed"
+    PermissionStatus.NOT_GRANTED -> "Not allowed yet. Tap to allow."
+    PermissionStatus.PERMANENTLY_DENIED -> "Blocked in Android settings. Tap to open settings."
+    PermissionStatus.OPENS_SETTINGS -> "Not allowed yet. Tap to open Android settings."
+}
