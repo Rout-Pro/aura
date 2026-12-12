@@ -1,6 +1,7 @@
 package com.aura.aura_ui.presentation.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.AcUnit
@@ -59,6 +61,7 @@ import com.aura.aura_ui.presentation.components.MonoCardGroup
 import com.aura.aura_ui.presentation.components.MonoDivider
 import com.aura.aura_ui.presentation.components.MonoRow
 import com.aura.aura_ui.presentation.components.MonoSectionLabel
+import com.aura.aura_ui.presentation.components.liquidGlass
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
 import com.aura.aura_ui.presentation.components.swatchColor
 import com.aura.aura_ui.presentation.components.swatchColors
@@ -138,9 +141,7 @@ fun EdgeLightSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(190.dp)
-                .clip(Mono.ShapeCard)
-                .background(Color.Black)
-                .border(1.dp, scheme.divider, Mono.ShapeCard),
+                .liquidGlass(Mono.ShapeCard),
         ) {
             Column(
                 modifier = Modifier
@@ -187,6 +188,7 @@ fun EdgeLightSettingsScreen(
                 subtitle = "Glow around the edges while you are in the app",
                 trailing = {
                     AuraSwitch(
+                        showStateLabel = true,
                         checked = settings.enabled,
                         onCheckedChange = { EdgeLightPrefs.setEnabled(context, it) },
                     )
@@ -200,6 +202,7 @@ fun EdgeLightSettingsScreen(
                     "Picking a preset below turns this off.",
                 trailing = {
                     AuraSwitch(
+                        showStateLabel = true,
                         checked = settings.autoMode,
                         onCheckedChange = { EdgeLightPrefs.setAutoMode(context, it) },
                     )
@@ -233,42 +236,79 @@ fun EdgeLightSettingsScreen(
             }
         }
 
-        // ── Presets ─────────────────────────────────────────────────────
+        // ── Presets — preview 2-column glass grid with gradient swatches ──
         MonoSectionLabel("Presets", scheme)
-        MonoCardGroup(scheme) {
-            EdgeLightPreset.entries.forEachIndexed { index, preset ->
-                if (index > 0) MonoDivider()
-                val selected = !settings.autoMode && settings.preset == preset
-                MonoRow(
-                    icon = presetIcon(preset),
-                    title = preset.displayName,
-                    subtitle = preset.description,
-                    onClick = {
-                        EdgeLightPrefs.setPreset(context, preset)
-                        if (settings.autoMode) EdgeLightPrefs.setAutoMode(context, false)
-                    },
-                    trailing = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            EdgeLightPreset.entries.chunked(2).forEach { rowPresets ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                ) {
+                    rowPresets.forEach { preset ->
+                        val selected = !settings.autoMode && settings.preset == preset
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .liquidGlass(RoundedCornerShape(26.dp), strong = selected)
+                                .then(
+                                    if (selected) {
+                                        Modifier.border(
+                                            1.5.dp,
+                                            Color.White.copy(alpha = 0.45f),
+                                            RoundedCornerShape(26.dp),
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable {
+                                    EdgeLightPrefs.setPreset(context, preset)
+                                    if (settings.autoMode) {
+                                        EdgeLightPrefs.setAutoMode(context, false)
+                                    }
+                                }
+                                .padding(13.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.sweepGradient(preset.swatchColors)),
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(Brush.linearGradient(preset.swatchColors)),
                             )
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Filled.Check,
-                                    contentDescription = "Selected",
-                                    tint = scheme.textPrimary,
-                                    modifier = Modifier.size(20.dp),
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = preset.displayName,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                    color = scheme.textPrimary,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = "Selected",
+                                        tint = Color(0xFF5DF08C),
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
                             }
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = preset.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.textSecondary,
+                            )
                         }
-                    },
-                )
+                    }
+                    if (rowPresets.size == 1) Spacer(Modifier.weight(1f))
+                }
             }
         }
 
@@ -285,7 +325,7 @@ fun EdgeLightSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Speed",
+                        text = "Glow speed",
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontWeight = FontWeight.Medium,
                         ),
@@ -313,7 +353,7 @@ fun EdgeLightSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Intensity",
+                        text = "Glow intensity",
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontWeight = FontWeight.Medium,
                         ),
