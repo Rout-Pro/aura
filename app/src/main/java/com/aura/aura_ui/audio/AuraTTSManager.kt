@@ -86,6 +86,7 @@ class AuraTTSManager(context: Context) {
                 onStart = onStart,
             ) { onComplete?.invoke() }
         ) return
+        applyAudioRouting()
         // System TTS starts within a few ms of the request, so "started" is signalled up front.
         onStart()
         if (!isReady || tts == null) {
@@ -104,11 +105,17 @@ class AuraTTSManager(context: Context) {
         tts!!.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
     }
 
-    /** Play as media: speaker output, media volume, full-band audio. Must match `PiperSpeaker`. */
+    /**
+     * Play as media: speaker output, media volume, full-band audio. Must match `PiperSpeaker`.
+     * During a Live comm session, speak as voice-communication instead (see
+     * [AudioOutputRouter.speechUsage]): media audio would take the A2DP route and force
+     * the earbuds to switch profiles away from the session's SCO link mid-conversation.
+     * Re-applied per utterance because a session can start/end between sentences.
+     */
     private fun applyAudioRouting() {
         tts?.setAudioAttributes(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setUsage(AudioOutputRouter.speechUsage())
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build(),
         )
