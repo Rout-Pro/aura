@@ -317,7 +317,7 @@ private fun Table(table: Block.Table) {
     val cols = (table.header.takeIf { it.isNotEmpty() } ?: table.rows.firstOrNull()).orEmpty().size
     if (cols == 0) return
     val fixed = cols > 3
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(26.dp)
     Box(
         Modifier
             .fillMaxWidth()
