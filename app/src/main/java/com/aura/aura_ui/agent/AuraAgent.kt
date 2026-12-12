@@ -445,8 +445,29 @@ class AuraAgent(private val context: Context) {
             // what the model loads. The rest are menu lines in the inventory below.
             val deferred = DeferredTools(attachedRegistry.tools.map { it.name } + LoadToolsKoogTool.NAME)
             // The goal's app and its catalog links, known before turn 1 (see AppLinksPreamble).
-            // Installed apps are read once here and handed to research below.
-            val installedApps = com.aura.aura_ui.agent.research.TaskResearch.launcherApps(context)
+            // Installed apps come from the capability registry's cache (scanned
+            // off the main thread, shared with the command layer) and are handed
+            // to research below. The direct launcher scan remains as fallback if
+            // the registry came back empty.
+            val registryApps = try {
+                com.aura.aura_ui.automation.registry.AppCapabilityRegistry.shared(context).apps()
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Log.w(TAG, "App registry unavailable, falling back to launcher scan: ${t.message}")
+                emptyList()
+            }
+            val installedApps = if (registryApps.isNotEmpty()) {
+                registryApps.map {
+                    com.aura.aura_ui.agent.research.InstalledApp(it.label, it.packageName, it.versionName)
+                }
+            } else {
+                com.aura.aura_ui.agent.research.TaskResearch.launcherApps(context)
+            }
+            // Which apps exist at all, before turn 1 (see AppRegistryPreamble).
+            // Labels are attacker-influenced, so this rides the USER channel
+            // next to the goal like the foreground/links notes, never system.
+            val registryNote = runCatching { AppRegistryPreamble.forApps(registryApps) }.getOrNull()
             val goalApp = runCatching { com.aura.aura_ui.agent.research.ResearchText.matchApp(goal, installedApps) }.getOrNull()
             val appLinksNote = goalApp?.let { app ->
                 runCatching {
@@ -513,7 +534,8 @@ class AuraAgent(private val context: Context) {
             // explicit untrusted fence - never the system prompt, exactly like hints (M1).
             val memoryBlock = agentMemoryBlockOrNull(memory)
             val withLinks = appLinksNote?.let { "$it\n\n$withBrowser" } ?: withBrowser
-            val withMemory = memoryBlock?.let { "$withLinks\n\n$it" } ?: withLinks
+            val withRegistry = registryNote?.let { "$it\n\n$withLinks" } ?: withLinks
+            val withMemory = memoryBlock?.let { "$withRegistry\n\n$it" } ?: withRegistry
             // On resume, lead with the preamble so the model re-verifies the live screen before
             // trusting the ledger's prior-step effects (the ledger itself is injected per-turn).
             val runInput = resumePreamble?.let { "$it\n\n$withMemory" } ?: withMemory
@@ -897,6 +919,19 @@ class AuraAgent(private val context: Context) {
             Log.w(TAG, "⛔ Refusing bulk-destructive goal before dispatch: $goal")
             onEvent(AgentStreamEvent.Finished(DestructiveGoal.REFUSAL))
             return DestructiveGoal.REFUSAL
+        }
+        // Natural-language fast-path (v6): the repeatable commands — "Instagram
+        // kholo", "agli reel", "isko like kar do", "screen lock karo" — execute
+        // deterministically on the existing accessibility engine, verified step
+        // by step, with no LLM round trip (and no API key needed). The parser
+        // only claims utterances it fully understands; anything else returns
+        // null here and reaches the model exactly as before. Hard-limit
+        // requests (capture, background reading) are refused inside the layer
+        // so they cannot be re-routed to the agent as a workaround.
+        com.aura.aura_ui.agent.commands.NaturalCommandExecutor.tryHandle(context, goal)?.let { reply ->
+            Log.i(TAG, "▶ natural command handled locally: $goal")
+            onEvent(AgentStreamEvent.Finished(reply))
+            return reply
         }
         val saved = savedCredentials()
         Log.i(TAG, "▶ runFromSavedSettings: ${saved.endpoint.id} / ${saved.modelId}")
