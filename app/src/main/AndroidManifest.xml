@@ -78,6 +78,12 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
+    <!-- Daily Briefing screen-time row (UsageStats). Special access: declaring
+         it is not enough — the user must also grant usage access in system
+         settings, and the card says so until they do. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
     <!-- Read external storage: lets AURA reuse models already downloaded by Google Edge AI Gallery
          on Android 10 and below. On Android 11+ this is ignored for other apps' Android/data dirs. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
