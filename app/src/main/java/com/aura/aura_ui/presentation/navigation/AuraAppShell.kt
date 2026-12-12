@@ -1,14 +1,11 @@
 package com.aura.aura_ui.presentation.navigation
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -285,39 +282,17 @@ fun AuraAppShell(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            // Tab↔tab is near-instant: the incoming screen is readable on the
-            // first frame (40% alpha floor) and the outgoing one leaves
-            // composition in 60ms, so two heavy screens never compose/draw
-            // together for a whole fade — that overlap was the visible lag.
-            // Subpage push/pop keeps a directional slide + fade.
-            enterTransition = {
-                if (initialState.destination.route in tabRoutes &&
-                    targetState.destination.route in tabRoutes
-                ) {
-                    fadeIn(tween(140), initialAlpha = 0.4f)
-                } else {
-                    slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 6 } +
-                        fadeIn(tween(200), initialAlpha = 0.5f)
-                }
-            },
-            exitTransition = {
-                if (initialState.destination.route in tabRoutes &&
-                    targetState.destination.route in tabRoutes
-                ) {
-                    fadeOut(tween(60))
-                } else {
-                    slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 8 } +
-                        fadeOut(tween(160))
-                }
-            },
-            popEnterTransition = {
-                slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 6 } +
-                    fadeIn(tween(200), initialAlpha = 0.5f)
-            },
-            popExitTransition = {
-                slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 6 } +
-                    fadeOut(tween(160))
-            },
+            // INSTANT transitions, no crossfade/slide: screens sit on a
+            // transparent canvas (glass cards over the scaffold), so any
+            // fade/slide keeps the outgoing screen composed and drawing
+            // under the incoming one — text-over-text ghosting on every
+            // tab switch (user screen recording, 2026-12-12). Instant swap
+            // = one screen on screen, readable on the first frame, zero
+            // overlap. The dock pill spring still animates the switch.
+            enterTransition = { EnterTransition.None },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ExitTransition.None },
         ) {
             // ── Top level ──────────────────────────────────────────────
             composable(AuraRoutes.HOME) {
@@ -534,7 +509,7 @@ private fun MonoBottomBar(
         ) {
             androidx.compose.animation.AnimatedContent(
                 targetState = isTabLevel,
-                transitionSpec = { fadeIn(tween(Mono.MotionNormal)) togetherWith fadeOut(tween(Mono.MotionFast)) },
+                transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
                 label = "capsuleMode",
             ) { tabLevel ->
                 if (tabLevel) {
