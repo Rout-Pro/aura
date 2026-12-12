@@ -584,6 +584,9 @@ class CompanionLiveController(
                 languages = runCatching {
                     com.aura.aura_ui.agent.memory.UserProfileStore(context).load().languages
                 }.getOrDefault(emptyList()),
+                voiceInstruction = runCatching {
+                    com.aura.aura_ui.data.preferences.VoicePreferences.promptInstruction(context)
+                }.getOrDefault(""),
             ).assemble(
                 System.currentTimeMillis(),
                 // Build 3: surface any interrupted run so the model can proactively offer to resume.
