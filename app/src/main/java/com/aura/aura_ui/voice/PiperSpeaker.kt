@@ -30,7 +30,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * - Threading: the engine is created, used and released only on the [synth] thread. Releasing it
  *   from anywhere else while a `generate` runs crashes in native code.
  * - Fails: [speak] returns false when the voice isn't downloaded; a load or synthesis error ends
- *   the utterance early (logged) and `onDone` does not fire. An unreadable cache file is re-synthesized.
+ *   the utterance early (logged), `onDone` does not fire, and `onError` fires instead so the
+ *   caller can fall back to the next voice. An unreadable cache file is re-synthesized.
  * - Reads: the voice's `LocalVoiceModels.piper` files. Reads/Writes: `filesDir/tts-cache/` when `cache` is set.
  * - Why Piper: on phone CPUs it synthesizes at roughly 0.1–0.2× real time, so it keeps ahead of
  *   playback even on low-end chips; larger neural voices (82M-param Kokoro) run slower than real time there.
@@ -80,7 +81,11 @@ object PiperSpeaker {
         cache: Boolean = false,
         /** Speaking-rate multiplier (profile pace × user speed slider); 1.0 = model default. */
         speed: Float = 1.0f,
+        /** Alarm-stream playback for the remote SAY command; normal replies play as media. */
+        loud: Boolean = false,
         onStart: () -> Unit = {},
+        /** Fires instead of [onDone] when synthesis/playback failed before finishing. */
+        onError: () -> Unit = {},
         onDone: () -> Unit,
     ): Boolean {
         if (!isAvailable(context, voice)) return false
@@ -109,10 +114,12 @@ object PiperSpeaker {
             }
         }
         player.execute {
-            val finished = runCatching { play(app, queue, gen, full, offsets, onStart) }
+            val finished = runCatching { play(app, queue, gen, full, offsets, loud, onStart) }
                 .onFailure { Log.e(TAG, "Piper playback failed: ${it.message}", it) }
                 .getOrDefault(false)
-            if (finished && gen == generation.get()) onDone()
+            if (gen == generation.get()) {
+                if (finished) onDone() else onError()
+            }
         }
         return true
     }
@@ -129,6 +136,7 @@ object PiperSpeaker {
         gen: Int,
         full: String,
         offsets: IntArray,
+        loud: Boolean,
         onStart: () -> Unit,
     ): Boolean {
         var out: AudioTrack? = null
@@ -149,7 +157,7 @@ object PiperSpeaker {
                     if (gen == generation.get()) publish(CaptionReveal.sentence(full, full.length))
                     break
                 }
-                val t = out ?: newTrack(context, chunk.sampleRate).also { out = it; track = it; it.play(); onStart() }
+                val t = out ?: newTrack(context, chunk.sampleRate, loud).also { out = it; track = it; it.play(); onStart() }
                 segments += PlaybackCaption.Segment(written, chunk.samples.size, offsets[segments.size], chunk.text.length)
                 val slice = chunk.sampleRate * SLICE_MS / 1000
                 var offset = 0
@@ -266,7 +274,7 @@ object PiperSpeaker {
         }
     }
 
-    private fun newTrack(context: Context, sampleRate: Int): AudioTrack {
+    private fun newTrack(context: Context, sampleRate: Int, loud: Boolean = false): AudioTrack {
         val minBuf = AudioTrack.getMinBufferSize(
             sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT,
         )
@@ -276,7 +284,10 @@ object PiperSpeaker {
                     // Media normally; voice-communication while a Live session owns the
                     // route, so this line rides the session's SCO device instead of
                     // forcing an A2DP profile switch on the earbuds mid-conversation.
-                    .setUsage(com.aura.aura_ui.audio.AudioOutputRouter.speechUsage())
+                    .setUsage(
+                        if (loud) AudioAttributes.USAGE_ALARM
+                        else com.aura.aura_ui.audio.AudioOutputRouter.speechUsage()
+                    )
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build(),
             )
@@ -292,7 +303,7 @@ object PiperSpeaker {
             .build()
         // USAGE_MEDIA already follows the media route (Bluetooth A2DP when connected), which
         // is what Auto wants. Only an explicit Phone-speaker choice pins the loudspeaker.
-        if (!com.aura.aura_ui.audio.AudioOutputRouter.isCommSessionActive() &&
+        if (!loud && !com.aura.aura_ui.audio.AudioOutputRouter.isCommSessionActive() &&
             com.aura.aura_ui.data.preferences.VoicePreferences.audioOutputMode(context) ==
             com.aura.aura_ui.data.preferences.AudioOutputMode.PHONE_SPEAKER
         ) {
