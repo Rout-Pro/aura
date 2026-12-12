@@ -61,23 +61,23 @@ val Typography = Typography(
     // ── Display ── large hero text, screen titles
     displayLarge = TextStyle(
         fontFamily = AuraDisplayFamily,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 54.sp,
-        lineHeight = 60.sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 40.sp,
+        lineHeight = 44.sp,
         letterSpacing = (-1.4).sp,
     ),
     displayMedium = TextStyle(
         fontFamily = AuraDisplayFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 42.sp,
-        lineHeight = 48.sp,
+        fontSize = 34.sp,
+        lineHeight = 38.sp,
         letterSpacing = (-1.0).sp,
     ),
     displaySmall = TextStyle(
         fontFamily = AuraDisplayFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 34.sp,
-        lineHeight = 40.sp,
+        fontSize = 31.sp,
+        lineHeight = 36.sp,
         letterSpacing = (-0.8).sp,
     ),
 
@@ -85,22 +85,22 @@ val Typography = Typography(
     headlineLarge = TextStyle(
         fontFamily = AuraDisplayFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
+        fontSize = 27.sp,
+        lineHeight = 32.sp,
         letterSpacing = (-0.6).sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = AuraDisplayFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
+        fontSize = 24.sp,
+        lineHeight = 29.sp,
         letterSpacing = (-0.4).sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = AuraDisplayFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
+        fontSize = 20.sp,
+        lineHeight = 25.sp,
         letterSpacing = (-0.2).sp,
     ),
 
@@ -108,22 +108,22 @@ val Typography = Typography(
     titleLarge = TextStyle(
         fontFamily = AuraBodyFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
+        fontSize = 17.sp,
+        lineHeight = 22.sp,
         letterSpacing = (-0.2).sp,
     ),
     titleMedium = TextStyle(
         fontFamily = AuraBodyFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
         letterSpacing = (-0.1).sp,
     ),
     titleSmall = TextStyle(
         fontFamily = AuraBodyFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
+        lineHeight = 19.sp,
         letterSpacing = 0.sp,
     ),
 
@@ -131,8 +131,8 @@ val Typography = Typography(
     bodyLarge = TextStyle(
         fontFamily = AuraBodyFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
         letterSpacing = 0.sp,
     ),
     bodyMedium = TextStyle(
