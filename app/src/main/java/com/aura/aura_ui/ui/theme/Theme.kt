@@ -18,20 +18,20 @@ private val AppleDarkColorScheme = darkColorScheme(
     // Primary — White on black
     primary = Color.White,
     onPrimary = Color.Black,
-    primaryContainer = Color(0xFF2A2A2A),
+    primaryContainer = Color(0xFF1C1C20),
     onPrimaryContainer = Color.White,
     
     // Secondary — Silver
-    secondary = Color(0xFFA0A0A0),
+    secondary = Color(0xFF98989F),
     onSecondary = Color.Black,
-    secondaryContainer = Color(0xFF2A2A2A),
-    onSecondaryContainer = Color(0xFFBBBBBB),
+    secondaryContainer = Color(0xFF1C1C20),
+    onSecondaryContainer = Color(0xFFF5F5F7),
     
     // Tertiary — Medium gray
-    tertiary = Color(0xFF808080),
+    tertiary = Color(0xFF5C5C63),
     onTertiary = Color.Black,
-    tertiaryContainer = Color(0xFF2A2A2A),
-    onTertiaryContainer = Color(0xFF909090),
+    tertiaryContainer = Color(0xFF141416),
+    onTertiaryContainer = Color(0xFF98989F),
     
     // Surfaces — True black with subtle elevations
     surface = AppleColors.Dark.Surface,
@@ -53,16 +53,16 @@ private val AppleDarkColorScheme = darkColorScheme(
     inversePrimary = Color(0xFF404040),
     
     // Error states — Dark gray
-    error = Color(0xFF606060),
+    error = Color(0xFFFF453A),
     onError = Color.White,
-    errorContainer = Color(0xFF3A3A3A),
-    onErrorContainer = Color(0xFF909090),
+    errorContainer = Color(0xFF3A1414),
+    onErrorContainer = Color(0xFFFFB3AE),
     
     // Scrim for overlays
     scrim = Color.Black.copy(alpha = 0.6f),
     
     // Surface tint
-    surfaceTint = Color(0xFF808080),
+    surfaceTint = Color.Transparent,
 )
 
 /**
@@ -126,13 +126,13 @@ fun AuraUITheme(
     // light. The overlay is the ONE exception: it passes darkTheme = true to
     // render permanently on the app's charcoal palette. So this honors its
     // parameter directly instead of reading a (now-removed) global theme mode.
-    darkTheme: Boolean = false,
+    darkTheme: Boolean = true,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val useDarkTheme = darkTheme
+    val useDarkTheme = true // Black minimal glass is the app theme (approved preview)
 
-    val colorScheme = if (useDarkTheme) AppleDarkColorScheme else AppleLightColorScheme
+    val colorScheme = AppleDarkColorScheme
 
     val view = LocalView.current
     if (!view.isInEditMode) {
