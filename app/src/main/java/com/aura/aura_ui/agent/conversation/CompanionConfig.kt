@@ -2,6 +2,8 @@ package com.aura.aura_ui.agent.conversation
 
 import android.content.Context
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
+import com.aura.aura_ui.data.preferences.VoicePreferences
+import com.aura.aura_ui.data.preferences.VoiceProfile
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 
 /**
@@ -36,6 +38,20 @@ class CompanionConfig(context: Context) {
         set(v) { settingsPrefs.edit().putBoolean(KEY_USE_GEMINI_LIVE, v).apply() }
 
     fun voice(): String = voicePrefs.getString("gemini_live_voice", "Achird") ?: "Achird"
+
+    /**
+     * The companion character chosen in Settings → Voice, as a [PersonaMode]. The mode's
+     * instruction text itself is [Persona.modeInstruction]; in the current wiring it reaches
+     * the model through VoicePreferences.promptInstruction, so callers must not inject both.
+     */
+    fun personaMode(): PersonaMode = when (VoicePreferences.profile(app)) {
+        VoiceProfile.FEMALE -> PersonaMode.FEMALE
+        VoiceProfile.MALE -> PersonaMode.MALE
+        VoiceProfile.NEUTRAL -> PersonaMode.NEUTRAL
+    }
+
+    /** Persona intensity 0 (plain) .. 1 (very warm), as set in Settings → Voice. */
+    fun personaIntensity(): Float = VoicePreferences.personaIntensity(app)
 
     /**
      * User's explicit Live model choice (Settings -> Voice -> Gemini Live model), or null to let
