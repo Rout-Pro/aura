@@ -20,7 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Quick Settings tile: "Aura — Baat karo".
+ * Quick Settings tile: "Aura — Talk".
  *
  * Tap behaviour is a plain toggle, like every other QS tile:
  * - No session running → start one. The tap goes through [AssistActivity]
@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
  *
  * State comes from [VoiceStatusRegistry.status]: anything but Idle renders
  * STATE_ACTIVE with the phase as the subtitle, Idle renders STATE_INACTIVE
- * with "Baat karo". [VoiceStatusRegistry] calls [requestUpdate] on every
+ * with "Tap to talk". [VoiceStatusRegistry] calls [requestUpdate] on every
  * phase change, and while the panel is open (onStartListening..
  * onStopListening) the tile also collects the flow directly, so it never
  * shows a stale phase.
@@ -135,20 +135,20 @@ class AuraTileService : TileService() {
         tile.label = "Aura"
         tile.icon = Icon.createWithResource(this, R.drawable.ic_qs_aura)
         val subtitle = when (status) {
-            AuraStatus.Idle -> "Baat karo"
-            AuraStatus.Listening -> "Sun rahi hai"
-            AuraStatus.Thinking -> "Soch rahi hai"
-            AuraStatus.Speaking -> "Bol rahi hai"
-            AuraStatus.Acting -> "Kaam kar rahi hai"
-            AuraStatus.Verifying -> "Check kar rahi hai"
+            AuraStatus.Idle -> "Tap to talk"
+            AuraStatus.Listening -> "Listening"
+            AuraStatus.Thinking -> "Thinking"
+            AuraStatus.Speaking -> "Speaking"
+            AuraStatus.Acting -> "Working"
+            AuraStatus.Verifying -> "Verifying"
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = subtitle
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             tile.contentDescription =
-                if (active) "Aura, $subtitle. Tap karke band karo"
-                else "Aura, baat karo"
+                if (active) "Aura, $subtitle. Tap to end the session"
+                else "Aura, tap to talk"
             tile.stateDescription = subtitle
         }
         tile.updateTile()
