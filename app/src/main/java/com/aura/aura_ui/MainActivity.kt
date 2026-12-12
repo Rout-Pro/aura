@@ -339,6 +339,11 @@ class MainActivity : FragmentActivity() {
             return
         }
 
+        // Launcher long-press shortcuts (res/xml/shortcuts.xml): Remote SMS /
+        // Settings. Like NAVIGATE_TO_SETTINGS above, these name a destination
+        // explicitly, so they open it directly instead of onboarding/Home.
+        if (handleShortcut(intent)) return
+
         // First launch: onboarding wizard (welcome → disclosure → core permissions).
         if (!OnboardingPreferences.isOnboardingCompleted()) {
             showOnboarding()
@@ -552,7 +557,10 @@ class MainActivity : FragmentActivity() {
      * The single-activity app shell (Home · Agent · Activity · Settings) that replaced
      * both the auto-overlay entry and the old hand-rolled settings state machine.
      */
-    private fun showAppShell(startDestination: String = AuraRoutes.HOME) {
+    private fun showAppShell(
+        startDestination: String = AuraRoutes.HOME,
+        deepRoute: String? = null,
+    ) {
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
@@ -569,6 +577,7 @@ class MainActivity : FragmentActivity() {
                             requestScreenCapturePermission()
                         },
                         startDestination = startDestination,
+                        deepRoute = deepRoute,
                     )
                 }
             }
@@ -597,6 +606,38 @@ class MainActivity : FragmentActivity() {
     private fun showSettingsUI() {
         com.aura.aura_ui.overlay.AuraOverlayService.temporarilyHide(this)
         showAppShell(startDestination = AuraRoutes.SETTINGS)
+    }
+
+    /**
+     * Launcher long-press shortcuts (res/xml/shortcuts.xml) that land here:
+     * "settings" and "remote_sms" ("Baat karo" goes to AssistActivity and
+     * never reaches this). Returns true when the intent named a shortcut.
+     *
+     * Remote SMS opens on the Settings tab with the Remote SMS page pushed on
+     * top, so the capsule back button returns to Settings — where the page
+     * actually lives — instead of stranding the user on a subpage with no
+     * back stack.
+     */
+    private fun handleShortcut(intent: Intent?): Boolean {
+        return when (intent?.getStringExtra("shortcut")) {
+            "settings" -> {
+                Log.d(TAG, "Settings shortcut")
+                showingSettings = true
+                showSettingsUI()
+                true
+            }
+            "remote_sms" -> {
+                Log.d(TAG, "Remote SMS shortcut")
+                showingSettings = true
+                com.aura.aura_ui.overlay.AuraOverlayService.temporarilyHide(this)
+                showAppShell(
+                    startDestination = AuraRoutes.SETTINGS,
+                    deepRoute = AuraRoutes.SETTINGS_REMOTE_SMS,
+                )
+                true
+            }
+            else -> false
+        }
     }
 
 
@@ -656,6 +697,9 @@ class MainActivity : FragmentActivity() {
             showSettingsUI()
             return
         }
+        // Launcher long-press shortcut while the app is already alive
+        // (singleTask, so it arrives here rather than in onCreate).
+        if (handleShortcut(intent)) return
 
         // Plain relaunch (no recognized extra) — e.g. the user tapped the Live Alert
         // pill. If we were left flagged as "in settings" (user opened Settings then
