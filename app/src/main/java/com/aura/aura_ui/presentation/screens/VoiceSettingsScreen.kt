@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.screens
 
+import com.aura.aura_ui.presentation.components.ambientGlow
+
 import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Context
@@ -140,7 +142,7 @@ fun VoiceSettingsScreen(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(scheme.canvas),
+            .ambientGlow(),
     ) {
         MonoTopBar(
             title = "Voice",
@@ -697,6 +699,7 @@ private fun HandsFreeSection(scheme: MonoScheme) {
                 subtitle = "Always listening for the wake phrase",
                 trailing = {
                     MonoSwitch(
+                        showStateLabel = true,
                         checked = wakeWordEnabled,
                         onCheckedChange = { enabled ->
                             ThemeManager.updateWakeWord(enabled)
@@ -714,6 +717,7 @@ private fun HandsFreeSection(scheme: MonoScheme) {
                 subtitle = "Mic re-opens after every reply and stays open",
                 trailing = {
                     MonoSwitch(
+                        showStateLabel = true,
                         checked = continuous,
                         onCheckedChange = { enabled ->
                             continuous = enabled
@@ -734,7 +738,7 @@ private fun HandsFreeSection(scheme: MonoScheme) {
 }
 
 /**
- * Quick Settings tile: "Aura — Baat karo" in the pull-down panel. Tap starts
+ * Quick Settings tile: "Aura — Talk" in the pull-down panel. Tap starts
  * a voice session, tap again while active ends it (see AuraTileService).
  * Android 13+ can prompt to add the tile from here via
  * StatusBarManager.requestAddTileService; older versions only allow the
@@ -743,17 +747,17 @@ private fun HandsFreeSection(scheme: MonoScheme) {
 @Composable
 private fun QuickPanelTileSection(scheme: MonoScheme) {
     val context = LocalContext.current
-    val manualHint = "Upar se quick panel kholo, pencil (edit) dabao aur " +
-        "\"Aura\" tile ko upar wale hisse mein kheench lo. Phir tile tap " +
-        "karte hi baat shuru ho jayegi."
+    val manualHint = "Open the quick panel, tap the pencil (edit) icon and " +
+        "drag the \"Aura\" tile into the panel. Then tap the tile to start " +
+        "talking."
     var hint by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                "Button dabao, system puchega — \"Add\" kar do. Phir upar se " +
-                    "quick panel khol ke Aura tile tap karo, baat shuru. " +
-                    "Session chalte hue tile dobara tap karne se band ho jayega."
+                "Tap the button and choose \"Add\" when the system asks. Then open " +
+                    "the quick panel and tap the Aura tile to start talking. " +
+                    "Tap it again during a session to end it."
             } else {
-                "Is Android version par tile khud add karna padega. $manualHint"
+                "On this Android version the tile must be added manually. $manualHint"
             },
         )
     }
@@ -763,8 +767,8 @@ private fun QuickPanelTileSection(scheme: MonoScheme) {
         MonoCardGroup(scheme) {
             MonoRow(
                 icon = Icons.Default.GridView,
-                title = "Quick panel mein Aura tile add karo",
-                subtitle = "Ek tap mein Aura se baat — panel se shuru, panel se band",
+                title = "Add the Aura tile to your quick panel",
+                subtitle = "Talk to Aura in one tap — start and stop from the panel",
                 onClick = {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                         hint = manualHint
@@ -784,23 +788,23 @@ private fun QuickPanelTileSection(scheme: MonoScheme) {
                                 java.util.function.Consumer { result: Int ->
                                     hint = when (result) {
                                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
-                                            "Ho gaya! Aura tile quick panel mein add ho gaya — " +
-                                                "upar se panel khol ke tap karo, baat shuru."
+                                            "Done! The Aura tile is in your quick panel — " +
+                                                "open the panel and tap it to start talking."
                                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-                                            "Aura tile pehle se quick panel mein hai — upar se " +
-                                                "panel khol ke tap karo, baat shuru."
+                                            "The Aura tile is already in your quick panel — " +
+                                                "open the panel and tap it to start talking."
                                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED ->
-                                            "Tile add nahi hua. Dobara try karo, ya khud add " +
-                                                "kar lo: $manualHint"
+                                            "The tile was not added. Try again, or add it " +
+                                                "manually: $manualHint"
                                         StatusBarManager.TILE_ADD_REQUEST_ERROR_REQUEST_IN_PROGRESS ->
-                                            "Ek request pehle se chal rahi hai — system ka " +
-                                                "prompt dekho, wahan \"Add\" kar do."
-                                        else -> "Tile add nahi ho paya. Khud add kar lo: $manualHint"
+                                            "A request is already in progress — check the " +
+                                                "system prompt and choose \"Add\" there."
+                                        else -> "The tile could not be added. Add it manually: $manualHint"
                                 }
                                 },
                                 )
                         }.onFailure {
-                            hint = "Tile add nahi ho paya. Khud add kar lo: $manualHint"
+                            hint = "The tile could not be added. Add it manually: $manualHint"
                         }
                     }
                 },
