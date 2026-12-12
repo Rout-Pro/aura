@@ -95,6 +95,12 @@ data class MemoryUiState(
     val appLessons: List<AppLessonsUi> = emptyList(),
     val commitments: List<Commitment> = emptyList(),
     val learningsEnabled: Boolean = true,
+    /** False = saving new conversation memory is paused (existing entries stay). */
+    val memoryEnabled: Boolean = true,
+    /** Current search text; assistant groups above are already filtered by it. */
+    val searchQuery: String = "",
+    /** Total assistant memories before search filtering, for the screen's summary line. */
+    val totalMemories: Int = 0,
     /** Name + languages. Not memory entries — see [UserProfile] for why they are kept apart. */
     val profile: UserProfile = UserProfile(),
     /**
@@ -106,8 +112,11 @@ data class MemoryUiState(
 )
 
 /**
- * Memory inspector: read-only over what the agent authored (V.7 — no hand-adding memories), plus
- * the one hand-authored part, the [UserProfile] card (name + languages).
+ * Memory inspector and control surface: search, edit, pin, mark sensitive and delete what the
+ * agent authored; add a user-approved long-term memory (fact or preference, pinned on save);
+ * pause saving new conversation memory; plus the [UserProfile] card (name + languages).
+ * Episodes and task logs stay system-written records — they can be deleted here, never
+ * hand-authored, so history cannot be fabricated from this screen either.
  */
 class MemoryViewModel(context: Context) : ViewModel() {
     private val appContext = context.applicationContext
@@ -121,11 +130,20 @@ class MemoryViewModel(context: Context) : ViewModel() {
     private val _state = MutableStateFlow(MemoryUiState())
     val state: StateFlow<MemoryUiState> = _state.asStateFlow()
 
+    private var searchQuery: String = ""
+
     init { refresh() }
 
     fun refresh() {
+        val all = memory.allEntries()
         _state.value = MemoryUiState(
-            assistant = groupAssistantMemory(memory.allEntries()),
+            // Search filters the assistant groups only; profile, reminders and learned
+            // paths stay visible so searching can never hide a privacy control.
+            assistant = groupAssistantMemory(
+                if (searchQuery.isBlank()) all else memory.search(searchQuery),
+            ),
+            totalMemories = all.size,
+            searchQuery = searchQuery,
             appLessons = groupLessons(learnings.lessonsByApp()) { pkg ->
                 runCatching {
                     appContext.packageManager.getApplicationLabel(
@@ -137,6 +155,7 @@ class MemoryViewModel(context: Context) : ViewModel() {
             // (or stop) why the companion kept reminding.
             commitments = memory.allCommitments(),
             learningsEnabled = prefs.learningsEnabled,
+            memoryEnabled = prefs.memoryEnabled,
             profile = profileStore.load(),
             memoryEncrypted = memoryPrefsStore.isEncrypted,
         )
@@ -149,6 +168,38 @@ class MemoryViewModel(context: Context) : ViewModel() {
     fun setLanguages(raw: String) { profileStore.setLanguages(parseLanguages(raw)); refresh() }
 
     fun setLearningsEnabled(enabled: Boolean) { prefs.learningsEnabled = enabled; refresh() }
+
+    /** Pause/resume saving new conversation memory. Existing entries are untouched. */
+    fun setMemoryEnabled(enabled: Boolean) { prefs.memoryEnabled = enabled; refresh() }
+
+    fun setSearchQuery(query: String) { searchQuery = query; refresh() }
+
+    /**
+     * A long-term memory the user wrote themselves. [preference] files it under how AURA
+     * should behave; otherwise it is a fact about the user. Pinned on save (see
+     * [EncryptedMemoryService.addUserMemory]).
+     */
+    fun addMemory(text: String, preference: Boolean) {
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            memory.addUserMemory(
+                text,
+                if (preference) MemoryType.FEEDBACK else MemoryType.USER,
+            )
+            refresh()
+        }
+    }
+
+    /** Correct one memory's wording; blank text is ignored rather than deleting by stealth. */
+    fun editMemory(id: String, text: String) {
+        if (text.isBlank()) return
+        viewModelScope.launch { memory.edit(id, text); refresh() }
+    }
+
+    /** Sensitive memories are never surfaced unprompted; only explicit recall reaches them. */
+    fun setMemorySensitive(id: String, sensitive: Boolean) {
+        viewModelScope.launch { memory.setSensitive(id, sensitive); refresh() }
+    }
 
     fun deletePath(appPackage: String, goalType: String, steps: List<String>) {
         viewModelScope.launch { learnings.deletePath(appPackage, goalType, steps); refresh() }
