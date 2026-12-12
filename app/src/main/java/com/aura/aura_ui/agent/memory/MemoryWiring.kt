@@ -21,6 +21,9 @@ fun memoryService(context: Context): EncryptedMemoryService =
         val app = context.applicationContext
         svc.onRemind = { ReminderScheduler.schedule(app, it) }
         svc.embedder = GeminiEmbedder({ ProviderKeyStore(app).getKey(LlmEndpointCatalog.GEMINI_ID) })
+        // Settings → Memory pause switch, read live on every save so toggling it applies
+        // to the next write without restarting anything.
+        svc.savingGate = { MemoryPrefs(app).memoryEnabled }
     }
 
 /**
