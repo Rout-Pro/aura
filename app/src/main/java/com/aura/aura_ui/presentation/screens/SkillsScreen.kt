@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.screens
 
+import com.aura.aura_ui.presentation.components.liquidGlass
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -138,6 +140,7 @@ fun SkillsScreen(
                         onClick = { vm.clearError(); sheet = SkillSheet.Edit(skill) },
                         trailing = {
                             MonoSwitch(
+                                showStateLabel = true,
                                 checked = skill.id in state.enabledIds,
                                 onCheckedChange = { vm.toggle(skill.id, it) },
                                 scheme = scheme,
@@ -249,7 +252,7 @@ private fun SkillPlaybook(skill: Skill, cs: com.aura.aura_ui.ui.theme.CapsuleSch
             color = cs.sub,
         )
         Spacer(Modifier.height(6.dp))
-        Surface(shape = Capsule.ShapeCard, color = cs.cardSoft, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = Capsule.ShapeCard, color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(Capsule.ShapeCard)) {
             Text(
                 skill.body.ifBlank { "(no steps)" },
                 style = MaterialTheme.typography.bodyMedium,
