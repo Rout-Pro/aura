@@ -1,6 +1,5 @@
 package com.aura.aura_ui.presentation.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -12,10 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,13 +42,14 @@ fun AuraScreenScaffold(
 ) {
     val scheme = rememberMonoScheme()
     val scroll = rememberScrollState()
+    androidx.compose.foundation.layout.Box(modifier = modifier.fillMaxSize()) {
+        // Static ambient glows behind the glass (drawn once, never animated):
+        // the frosted cards above them read as liquid glass without a blur
+        // pass or any per-frame cost while scrolling.
+        AuraAmbientBackground(modifier = Modifier.fillMaxSize())
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
-            // Static brush (see CanvasBrush below): building a radial gradient
-            // inside composition recreated it on every recompose and kept the
-            // full-screen background redrawing under the scrolling content.
-            .background(CanvasBrush)
             .statusBarsPadding(),
     ) {
         // Capsule design (2026-07-10): back lives in the bottom capsule strip
@@ -63,9 +60,10 @@ fun AuraScreenScaffold(
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = Mono.ScreenH)) {
             Text(
                 title,
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.2).sp,
                 ),
                 color = scheme.textPrimary,
             )
@@ -83,13 +81,5 @@ fun AuraScreenScaffold(
         }
         Column(modifier = bodyModifier, content = content)
     }
+    }
 }
-
-/** The black-glass canvas glow, built once for the process. */
-private val CanvasBrush = androidx.compose.ui.graphics.Brush.radialGradient(
-    colors = listOf(
-        androidx.compose.ui.graphics.Color(0xFF17141F),
-        androidx.compose.ui.graphics.Color(0xFF000000),
-    ),
-    radius = 1400f,
-)
