@@ -44,22 +44,52 @@ internal object VoiceControl {
          * from a state that would otherwise need a force-quit.
          */
         DROP,
+
+        /** Open AURA's own settings (voice/language live there). Navigation, not a task. */
+        OPEN_SETTINGS,
     }
 
     /** Stripped before matching so "ok stop" and "please pause" still register. */
-    private val FILLER = setOf("ok", "okay", "hey", "aura", "please", "now", "just", "can", "you")
+    private val FILLER = setOf(
+        "ok", "okay", "hey", "aura", "please", "now", "just", "can", "you",
+        // Hinglish politeness: "zara ruko", "band karo na".
+        "zara", "na",
+    )
 
-    private val PAUSE_WORDS = setOf("pause", "hold on", "wait")
-    private val STOP_WORDS = setOf("stop", "cancel", "abort", "halt")
-    private val RESUME_WORDS = setOf("continue", "resume", "carry on", "go on", "go ahead", "keep going")
-    private val DROP_WORDS = setOf("drop it", "forget it", "cancel that", "never mind", "nevermind", "drop that")
+    private val PAUSE_WORDS = setOf(
+        "pause", "hold on", "wait",
+        "ruko", "ruk jao", "thahro", "रुको", "रुक जाओ", "ठहरो",
+    )
+    private val STOP_WORDS = setOf(
+        "stop", "cancel", "abort", "halt",
+        "band karo", "band kar do", "roko", "rok do", "bas karo",
+        "बंद करो", "बंद कर दो", "रोको", "रोक दो", "बस करो",
+    )
+    private val RESUME_WORDS = setOf(
+        "continue", "resume", "carry on", "go on", "go ahead", "keep going",
+        "continue karo", "chalu karo", "aage badho", "jaari rakho",
+        "चालू करो", "आगे बढ़ो", "जारी रखो",
+    )
+    private val DROP_WORDS = setOf(
+        "drop it", "forget it", "cancel that", "never mind", "nevermind", "drop that",
+        "chhodo", "jaane do", "rehne do", "छोड़ो", "जाने दो", "रहने दो",
+    )
+    private val SETTINGS_WORDS = setOf(
+        "open settings", "settings kholo", "setting kholo",
+        "settings खोलो", "सेटिंग खोलो", "सेटिंग्स खोलो",
+    )
 
     fun parse(transcript: String): Command? {
         val cleaned = transcript
             .lowercase()
             // Real STT output arrives capitalised, padded and punctuated; a rule this
-            // small is worthless if "Pause." misses.
-            .filter { it.isLetterOrDigit() || it.isWhitespace() }
+            // small is worthless if "Pause." misses. Combining marks must survive:
+            // Devanagari vowel signs (ु ो ं) are not letters, and stripping them turns
+            // "रुको" into "रक", which would never match the word sets above.
+            .filter {
+                it.isLetterOrDigit() || it.isWhitespace() ||
+                    Character.getType(it) in MARK_TYPES
+            }
             .split(Regex("\\s+"))
             .filter { it.isNotBlank() && it !in FILLER }
             .joinToString(" ")
@@ -71,8 +101,16 @@ internal object VoiceControl {
             in STOP_WORDS -> Command.STOP
             in RESUME_WORDS -> Command.RESUME
             in DROP_WORDS -> Command.DROP
+            in SETTINGS_WORDS -> Command.OPEN_SETTINGS
             // Anything left over is an object ("pause the video"), which makes it a task.
             else -> null
         }
     }
+
+    /** Unicode mark categories (Mn/Mc/Me) — Devanagari matras and virama live here. */
+    private val MARK_TYPES = setOf(
+        Character.NON_SPACING_MARK.toInt(),
+        Character.COMBINING_SPACING_MARK.toInt(),
+        Character.ENCLOSING_MARK.toInt(),
+    )
 }
