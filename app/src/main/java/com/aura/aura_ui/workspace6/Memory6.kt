@@ -65,7 +65,7 @@ object SecretGuard {
         val assignment = ASSIGNMENT.find(text)
         if (assignment != null) {
             // "password is wrong / expired / changed" is talk, not a secret value.
-            val tail = text.substring(assignment.range.first).lowercase()
+            val tail = text.lowercase()
             val innocent = listOf(
                 "is wrong", "is expired", "is changed", "is forgotten", "is not",
                 "reset", "change", "forgot", "manager",
