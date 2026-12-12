@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.screens
 
+import com.aura.aura_ui.presentation.components.ambientGlow
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,7 +52,7 @@ fun McpLogRetentionScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(scheme.canvas)
+            .ambientGlow()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
