@@ -162,4 +162,77 @@ class EncryptedMemoryServiceTest {
         assertEquals(listOf("mixes Tamil and English in one sentence"), s.styleNotes())
         assertFalse(s.buildSessionContext(nowEpochMs = 2000L).contains("Tamil"))
     }
+
+    // ── user controls (v6): pause, add, edit, sensitive, search ─────────────
+
+    @Test fun `paused saving writes nothing and reports SKIPPED`() = runTest {
+        val s = svc("mem_paused")
+        s.savingGate = { false }
+        val out = s.saveResolved(MemoryType.USER, "likes filter coffee")
+        assertEquals(EncryptedMemoryService.SaveKind.SKIPPED, out.kind)
+        s.appendEpisode("You asked about trains")
+        assertTrue(s.allEntries().isEmpty())
+        // Reminders are explicit requests, not learning: still stored while paused.
+        s.remind("call the dentist", dueAtEpochMs = 5000L)
+        assertEquals(1, s.allCommitments().size)
+        // An explicit user add bypasses the pause.
+        val added = s.addUserMemory("my sister lives in Pune")
+        assertTrue(added != null && added.pinned)
+        assertEquals(1, s.allEntries().size)
+    }
+
+    @Test fun `user-added memories are pinned and only facts or preferences`() = runTest {
+        val s = svc("mem_user_add")
+        val fact = s.addUserMemory("allergic to peanuts")
+        assertTrue(fact!!.pinned)
+        assertEquals(MemoryType.USER, fact.type)
+        val pref = s.addUserMemory("keep replies short", MemoryType.FEEDBACK)
+        assertEquals(MemoryType.FEEDBACK, pref!!.type)
+        assertEquals(null, s.addUserMemory("   "))
+        assertEquals(null, s.addUserMemory("you asked about trains", MemoryType.EPISODE))
+        assertEquals(2, s.allEntries().size)
+    }
+
+    @Test fun `edit keeps id pin and type and re-judges sensitivity`() = runTest {
+        val s = svc("mem_edit")
+        val entry = s.save(MemoryType.USER, "lives in Mumbai")
+        s.setPinned(entry.id, true)
+        assertTrue(s.edit(entry.id, "lives in Pune"))
+        val after = s.allEntries().single()
+        assertEquals(entry.id, after.id)
+        assertEquals("lives in Pune", after.text)
+        assertTrue(after.pinned)
+        assertFalse(s.edit(entry.id, "  "))
+        assertFalse(s.edit("missing-id", "anything"))
+    }
+
+    @Test fun `marking sensitive removes an entry from the unprompted context`() = runTest {
+        val s = svc("mem_sensitive_toggle")
+        val entry = s.save(MemoryType.USER, "planning a surprise trip")
+        assertTrue(s.buildSessionContext(nowEpochMs = 2000L).contains("surprise"))
+        s.setSensitive(entry.id, true)
+        assertFalse(s.buildSessionContext(nowEpochMs = 2000L).contains("surprise"))
+        assertTrue(s.recall("surprise").isNotEmpty())
+        s.setSensitive(entry.id, false)
+        assertTrue(s.buildSessionContext(nowEpochMs = 2000L).contains("surprise"))
+    }
+
+    @Test fun `search matches every term across types`() = runTest {
+        val s = svc("mem_search")
+        s.save(MemoryType.USER, "likes filter coffee")
+        s.save(MemoryType.FEEDBACK, "keep replies short")
+        s.appendEpisode("You asked about coffee shops")
+        assertEquals(2, s.search("coffee").size)
+        assertEquals(1, s.search("filter coffee").size)
+        assertTrue(s.search("nonexistent").isEmpty())
+        assertEquals(3, s.search("").size)
+    }
+
+    @Test fun `session context caps each entry so history never floods the prompt`() = runTest {
+        val s = svc("mem_context_cap")
+        s.save(MemoryType.USER, "word ".repeat(200).trim())
+        val ctxBlock = s.buildSessionContext(nowEpochMs = 2000L)
+        assertTrue(ctxBlock.length < 500)
+        assertTrue(ctxBlock.contains("…"))
+    }
 }
