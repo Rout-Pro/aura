@@ -2,6 +2,7 @@ package com.aura.aura_ui.presentation.screens
 
 import androidx.compose.foundation.layout.fillMaxWidth
 
+import com.aura.aura_ui.presentation.components.AuraSwitch
 import com.aura.aura_ui.presentation.components.liquidGlass
 
 import androidx.compose.foundation.background
