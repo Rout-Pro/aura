@@ -219,7 +219,6 @@ fun ColumnScopeMarker.MonoRow(
             onClick = onClick,
             color = Color.Transparent,
             interactionSource = interaction,
-            indication = ripple(color = Color.White.copy(alpha = 0.18f)),
             modifier = modifier.fillMaxWidth().auraPressScale(interaction, pressedScale = 0.985f),
         ) {
             rowContent()
