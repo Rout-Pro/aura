@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.aura_ui.presentation.components.AuraScreenScaffold
 import com.aura.aura_ui.presentation.components.AuraSwitch
+import com.aura.aura_ui.presentation.components.liquidGlass
 import com.aura.aura_ui.presentation.components.CharcoalCard
 import com.aura.aura_ui.data.preferences.DeveloperModeStore
 import com.aura.aura_ui.mcp.McpConnectionRegistry
@@ -176,9 +177,9 @@ fun McpCenterScreen(
 
             SectionHeader("MORE")
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 1.dp,
+                shape = RoundedCornerShape(26.dp),
+                color = androidx.compose.ui.graphics.Color.Transparent,
+                modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
             ) {
                 Column {
                     NavRow(
@@ -315,9 +316,9 @@ private fun ServerCard(
     val context = LocalContext.current
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(26.dp),
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
@@ -593,9 +594,9 @@ private fun copyToClipboard(context: android.content.Context, label: String, tex
 @Composable
 private fun KeepAliveCard(enabled: Boolean, onToggle: (Boolean) -> Unit) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(26.dp),
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
     ) {
         Row(
             modifier = Modifier
@@ -619,7 +620,7 @@ private fun KeepAliveCard(enabled: Boolean, onToggle: (Boolean) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            AuraSwitch(checked = enabled, onCheckedChange = onToggle)
+            AuraSwitch(checked = enabled, onCheckedChange = onToggle, showStateLabel = true)
         }
     }
 }
@@ -633,9 +634,9 @@ private fun KeepAliveCard(enabled: Boolean, onToggle: (Boolean) -> Unit) {
 @Composable
 private fun DeveloperModeCard(enabled: Boolean, onToggle: (Boolean) -> Unit) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(26.dp),
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
     ) {
         Row(
             modifier = Modifier
@@ -659,7 +660,7 @@ private fun DeveloperModeCard(enabled: Boolean, onToggle: (Boolean) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            AuraSwitch(checked = enabled, onCheckedChange = onToggle)
+            AuraSwitch(checked = enabled, onCheckedChange = onToggle, showStateLabel = true)
         }
     }
 }
@@ -672,9 +673,9 @@ private fun DeveloperModeCard(enabled: Boolean, onToggle: (Boolean) -> Unit) {
 @Composable
 private fun AdbToolCard(cs: CapsuleScheme) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(26.dp),
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -748,9 +749,9 @@ private fun ConnectedClientsSection(
 ) {
     SectionHeader("CONNECTED · ${clients.size}")
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(26.dp),
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
     ) {
         if (clients.isEmpty()) {
             Row(
