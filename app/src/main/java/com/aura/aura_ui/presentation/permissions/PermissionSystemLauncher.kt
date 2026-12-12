@@ -1,5 +1,6 @@
 package com.aura.aura_ui.presentation.permissions
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -14,6 +15,11 @@ import com.aura.aura_ui.compat.OemCompat
 // each screen's own ActivityResult launcher, not here.
 //
 // Shared by Settings and Permissions Health so the routing lives in one place.
+//
+// Every route has a fallback: several OEM skins refuse or lack the specific
+// settings intent, and a tap that silently does nothing reads as a frozen
+// app. If the specific page cannot open, the app's own system page opens
+// instead — the user always lands somewhere they can act.
 // ============================================================================
 
 /** Open the system page that grants [permission]. Screen-capture defers to [onScreenCapture]. */
@@ -58,11 +64,33 @@ fun openPermissionSystemPage(
         // special id appears.
         else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
     }
-    intent?.let {
-        try {
-            context.startActivity(it)
-        } catch (e: Exception) {
-            android.util.Log.e("PermissionSystem", "Failed to open settings for ${permission.id}", e)
-        }
+    if (intent != null && !launchSettings(context, intent)) {
+        android.util.Log.w(
+            "PermissionSystem",
+            "Specific settings page unavailable for ${permission.id}; opening app page",
+        )
+        launchSettings(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
     }
+}
+
+/**
+ * Open AURA's own system page (App info → Permissions). This is the correct
+ * destination for a permanently denied runtime permission, where Android
+ * will no longer show the in-app dialog.
+ */
+fun openAppPermissionSettings(context: Context) {
+    val pkg = Uri.parse("package:${context.packageName}")
+    launchSettings(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
+}
+
+/** Start a settings intent; false instead of a crash when the OEM has no such page. */
+private fun launchSettings(context: Context, intent: Intent): Boolean = try {
+    // Service/application contexts cannot start an activity without this flag;
+    // an Activity context keeps its own task behaviour.
+    if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(intent)
+    true
+} catch (e: Exception) {
+    android.util.Log.e("PermissionSystem", "Failed to open settings page", e)
+    false
 }
