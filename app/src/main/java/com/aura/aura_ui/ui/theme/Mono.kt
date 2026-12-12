@@ -17,11 +17,11 @@ import androidx.compose.ui.unit.dp
 
 object Mono {
     // --- Canvas (white world) ---
-    val Canvas = Color(0xFF000000)          // preview: pure black canvas
+    val Canvas = Color(0xFF050507)          // preview --bg
     val CanvasHigh = Color(0xFF141416)      // elevated glass surface
     val Outline = Color(0x24FFFFFF)         // preview hairline: white 14%
-    val TextPrimary = Color(0xFFF5F5F7)     // preview ink
-    val TextSecondary = Color(0xFF98989F)   // preview dim
+    val TextPrimary = Color(0xFFF4F4F6)     // preview --ink
+    val TextSecondary = Color(0xFF9E9EA6)   // preview --ink-dim (62%)
 
     // --- Ink (black world) ---
     val Ink = Color(0xFF1C1C20)             // dark glass cards/pills on black
@@ -39,12 +39,14 @@ object Mono {
     // --- Toggle green (the ONE sanctioned color exception) ---
     // iOS system green for the "on" state of switches, per the Settings-screen brief.
     // Used ONLY as a switch checked-track fill — never as content, canvas, or accent.
-    val ToggleGreen = Color(0xFF30D158)
-    val ToggleTrackOff = Color(0x29FFFFFF)      // white 16% off track
-    val ToggleTrackOffDark = Color(0x29FFFFFF)  // white 16% off track
+    val ToggleGreen = Color(0xFF22C55E)         // preview ON track (green gradient mid)
+    // OFF track is an OPAQUE dark grey (preview #33333a): a translucent white
+    // track + white thumb vanished on light strips and washed out on glass.
+    val ToggleTrackOff = Color(0xFF33333A)
+    val ToggleTrackOffDark = Color(0xFF33333A)
 
     // --- Spacing scale (one rhythm app-wide) ---
-    val ScreenH = 20.dp                     // standard horizontal screen padding
+    val ScreenH = 18.dp                     // preview screen padding                     // standard horizontal screen padding
 
     object Space {
         val xs = 4.dp
@@ -56,9 +58,9 @@ object Mono {
     }
 
     // --- Shape system (one radius language app-wide) ---
-    val ShapeCard = RoundedCornerShape(20.dp) // refined card radius (was 26, read oversized)
-    val ShapeCardSmall = RoundedCornerShape(20.dp)
-    val ShapeChip = RoundedCornerShape(12.dp)
+    val ShapeCard = RoundedCornerShape(30.dp)      // preview --radius
+    val ShapeCardSmall = RoundedCornerShape(26.dp) // preview preset/notif radius
+    val ShapeChip = RoundedCornerShape(13.dp)      // preview row icon well
     val ShapePill = RoundedCornerShape(percent = 50)
 
     // --- Motion (ms) ---
@@ -92,26 +94,26 @@ data class MonoScheme(
 // greige/charcoal Capsule palette. Mono.Ink/Blood constants are unchanged —
 // the overlay (frozen) keeps its exact colors.
 private val LightScheme = MonoScheme(
-    canvas = Color(0xFF000000),
-    card = Color(0x12FFFFFF),
-    chip = Color(0x1CFFFFFF),
+    canvas = Color(0xFF050507),
+    card = Color(0x12FFFFFF),          // white 7% glass fill
+    chip = Color(0x17FFFFFF),          // white 9% icon well
     chipContent = Color(0xFFF5F5F7),
     textPrimary = Color(0xFFF5F5F7),
     textSecondary = Color(0xFF98989F),
-    divider = Color(0x12FFFFFF),
+    divider = Color(0x0FFFFFFF),       // white 6% row divider
     outline = Color(0x24FFFFFF),
     bloodContainer = Color(0x24FF453A),
     isDark = true,
 )
 
 private val DarkScheme = MonoScheme(
-    canvas = Color(0xFF000000),
-    card = Color(0x12FFFFFF),
-    chip = Color(0x1CFFFFFF),
+    canvas = Color(0xFF050507),
+    card = Color(0x12FFFFFF),          // white 7% glass fill
+    chip = Color(0x17FFFFFF),          // white 9% icon well
     chipContent = Color(0xFFF5F5F7),
     textPrimary = Color(0xFFF5F5F7),
     textSecondary = Color(0xFF98989F),
-    divider = Color(0x12FFFFFF),
+    divider = Color(0x0FFFFFFF),       // white 6% row divider
     outline = Color(0x24FFFFFF),
     bloodContainer = Color(0x24FF453A),
     isDark = true,
