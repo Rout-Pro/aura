@@ -69,6 +69,14 @@ class VoiceCaptureController(
     private var audioRecord: AudioRecord? = null
     private var recordingJob: Job? = null
     private val isRecording = AtomicBoolean(false)
+
+    /**
+     * The user/session still wants the mic. Continuous-mode re-listen checks this: the
+     * recognizer finishing (isRecording=false) and the 600 ms restart landing used to race
+     * a dismiss — cancelCapture early-returned because nothing was recording, then the
+     * restart reopened the mic behind a hidden overlay, fighting the re-armed wake word.
+     */
+    private val captureWanted = AtomicBoolean(false)
     private var sessionId: String? = null
     private val ttsManager = AuraTTSManager(context)
     private var offlineSpeechRecognizer: SpeechRecognizer? = null
@@ -202,9 +210,17 @@ class VoiceCaptureController(
             return
         }
         Log.i(TAG, "🎤 START CAPTURE CALLED")
+        captureWanted.set(true)
         if (isRecording.get()) {
             Log.w(TAG, "Already recording")
             return
+        }
+        // Wake word and STT must never hold the mic at once (this class's own rule), but
+        // opening the overlay manually left the detector in PASSIVE with its own
+        // AudioRecord for the whole conversation. Pause it for the session; OFF (wake
+        // word disabled by the user) is left untouched.
+        if (listeningModeController.currentMode.value == ListeningMode.PASSIVE) {
+            listeningModeController.transitionToActive()
         }
 
         // Stop any ongoing TTS playback before recording
@@ -410,7 +426,9 @@ class VoiceCaptureController(
         }
         scope.launch {
             delay(600)
-            if (!isRecording.get()) startOfflineSpeechRecognition()
+            // Only re-open if the session still wants the mic — a dismiss/cancel inside
+            // the 600 ms window must win over the restart.
+            if (captureWanted.get() && !isRecording.get()) startOfflineSpeechRecognition()
         }
         return true
     }
@@ -419,6 +437,7 @@ class VoiceCaptureController(
      * Stop voice capture
      */
     fun stopCapture() {
+        captureWanted.set(false)
         if (!isRecording.get()) return
 
         isRecording.set(false)
@@ -450,7 +469,15 @@ class VoiceCaptureController(
      * Used when user presses cancel/close button
      */
     fun cancelCapture() {
-        if (!isRecording.get()) return
+        // Clear the want FIRST and never early-return past it: a pending continuous
+        // restart must see the cancel even when the recognizer already finished.
+        captureWanted.set(false)
+        if (!isRecording.get()) {
+            offlineSpeechRecognizer?.cancel()
+            offlineSpeechRecognizer?.destroy()
+            offlineSpeechRecognizer = null
+            return
+        }
 
         Log.d(TAG, "🚫 Voice capture cancelled by user")
         
@@ -1543,6 +1570,7 @@ class VoiceCaptureController(
      * Cleanup resources
      */
     fun cleanup() {
+        captureWanted.set(false)
         isRecording.set(false)
         recordingJob?.cancel()
         recordingJob = null
