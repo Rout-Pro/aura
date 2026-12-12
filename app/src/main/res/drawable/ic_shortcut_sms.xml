@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Launcher shortcut icon: black-glass field, white chat bubble. -->
+    <path
+        android:fillColor="#141417"
+        android:pathData="M0,0h108v108h-108z" />
+    <path
+        android:fillColor="#F5F5F7"
+        android:pathData="M36,28h36a10,10 0 0,1 10,10v24a10,10 0 0,1 -10,10H54L38,88v-16h-2a10,10 0 0,1 -10,-10V38a10,10 0 0,1 10,-10z" />
+    <path
+        android:fillColor="#141417"
+        android:pathData="M42,50m-3.5,0a3.5,3.5 0 1,0 7,0a3.5,3.5 0 1,0 -7,0M54,50m-3.5,0a3.5,3.5 0 1,0 7,0a3.5,3.5 0 1,0 -7,0M66,50m-3.5,0a3.5,3.5 0 1,0 7,0a3.5,3.5 0 1,0 -7,0" />
+</vector>
