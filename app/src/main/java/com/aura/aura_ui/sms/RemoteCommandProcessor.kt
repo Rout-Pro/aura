@@ -31,8 +31,6 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.AlarmClock
 import android.provider.Settings
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.telephony.TelephonyManager
 import android.util.Log
 import android.view.KeyEvent
@@ -696,11 +694,11 @@ object RemoteCommandProcessor {
     // ------------------------------------------------ voice / clock / call
 
     /**
-     * Speaks [rest] loudly via a one-shot TextToSpeech on the alarm stream
-     * (so a silent ringer does not swallow it; total-silence DND still can).
-     * Devanagari text uses hi-IN, everything else en-IN with en-US fallback.
-     * The engine is always shut down when the utterance ends, errors, or
-     * after a 30s timeout — it never stays bound.
+     * Speaks [rest] loudly on the alarm stream (so a silent ringer does not swallow it;
+     * total-silence DND still can), through the same voice order as every other reply:
+     * ElevenLabs when switched on, then the on-device Piper voice, and the phone's system
+     * voice only as the last fallback. The reply names the engine that actually spoke —
+     * or honestly says nothing could.
      */
     private fun handleSay(context: Context, rest: String) {
         val text = rest.trim()
@@ -714,66 +712,35 @@ object RemoteCommandProcessor {
         }
         val app = context.applicationContext
         val main = Handler(Looper.getMainLooper())
-        main.post {
-            var tts: TextToSpeech? = null
-            val finished = AtomicBoolean(false)
-            fun finish(message: String) {
-                if (!finished.compareAndSet(false, true)) return
-                try { tts?.stop() } catch (_: Throwable) { }
-                try { tts?.shutdown() } catch (_: Throwable) { }
-                reply(app, message)
-            }
-            try {
-                tts = TextToSpeech(app) init@{ status ->
-                    if (status != TextToSpeech.SUCCESS) {
-                        finish("SAY failed: the TTS engine did not start (status $status)")
-                        return@init
-                    }
-                    try {
-                        val engine = tts ?: return@init
-                        val hindi = text.any { it in '\u0900'..'\u097F' }
-                        val wanted = if (hindi) Locale("hi", "IN") else Locale("en", "IN")
-                        var langResult = engine.setLanguage(wanted)
-                        if (langResult == TextToSpeech.LANG_MISSING_DATA ||
-                            langResult == TextToSpeech.LANG_NOT_SUPPORTED
-                        ) {
-                            langResult = engine.setLanguage(Locale.US)
-                        }
-                        if (langResult == TextToSpeech.LANG_MISSING_DATA ||
-                            langResult == TextToSpeech.LANG_NOT_SUPPORTED
-                        ) {
-                            finish("SAY failed: no ${if (hindi) "Hindi" else "English"} TTS voice on this phone")
-                            return@init
-                        }
-                        engine.setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_ALARM)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build()
-                        )
-                        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                            override fun onStart(utteranceId: String?) { }
-                            override fun onDone(utteranceId: String?) =
-                                finish("Bol diya: $text")
-                            @Deprecated("Deprecated in API level 21")
-                            override fun onError(utteranceId: String?) =
-                                finish("SAY failed: TTS error while speaking")
-                            override fun onError(utteranceId: String?, errorCode: Int) =
-                                finish("SAY failed: TTS error while speaking (code $errorCode)")
-                        })
-                        val spoken = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "remote-say")
-                        if (spoken != TextToSpeech.SUCCESS) {
-                            finish("SAY failed: TTS rejected the utterance")
-                            return@init
-                        }
-                        main.postDelayed({ finish("SAY timeout: speaking did not finish within 30s; TTS stopped") }, 30_000L)
-                    } catch (t: Throwable) {
-                        finish("SAY failed: ${t.message ?: t.javaClass.simpleName}")
-                    }
+        val voiceId = app.getSharedPreferences("aura_voice_settings", Context.MODE_PRIVATE)
+            .getString("selected_voice_id", null)
+            ?: com.aura.aura_ui.voice.LocalVoices.DEFAULT_ID
+        val manager = com.aura.aura_ui.audio.AuraTTSManager(app)
+        val finished = AtomicBoolean(false)
+        fun finish(message: String) {
+            if (!finished.compareAndSet(false, true)) return
+            try { manager.release() } catch (_: Throwable) { }
+            reply(app, message)
+        }
+        try {
+            manager.speak(
+                text, voiceId, loud = true,
+                onOutcome = { spoken, engine ->
+                    if (spoken) finish("Bol diya ($engine): $text")
+                    else finish(
+                        "SAY failed: no voice could speak it " +
+                            "(ElevenLabs/Piper unavailable, system voice fallback failed)"
+                    )
+                },
+            )
+            main.postDelayed({
+                if (!finished.get()) {
+                    try { manager.stop() } catch (_: Throwable) { }
+                    finish("SAY timeout: speaking did not finish within 60s; stopped")
                 }
-            } catch (t: Throwable) {
-                finish("SAY failed: ${t.message ?: t.javaClass.simpleName}")
-            }
+            }, 60_000L)
+        } catch (t: Throwable) {
+            finish("SAY failed: ${t.message ?: t.javaClass.simpleName}")
         }
     }
 
