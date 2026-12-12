@@ -82,6 +82,7 @@ import com.aura.aura_ui.presentation.screens.McpSessionLogScreen
 import com.aura.aura_ui.presentation.screens.TrustedDevicesScreen
 import com.aura.aura_ui.presentation.screens.MemoryScreen
 import com.aura.aura_ui.presentation.screens.ProviderSettingsScreen
+import com.aura.aura_ui.presentation.screens.QuickNotesScreen
 import com.aura.aura_ui.presentation.screens.SkillsScreen
 import com.aura.aura_ui.presentation.screens.TavilyKeyScreen
 import com.aura.aura_ui.presentation.screens.VoiceSettingsScreen
@@ -93,6 +94,7 @@ import com.aura.aura_ui.presentation.components.auraPressScale
 import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
+import com.aura.aura_ui.presentation.components.liquidGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.aura.aura_ui.presentation.screens.home.AuraHomeScreen
@@ -143,6 +145,7 @@ object AuraRoutes {
     const val SETTINGS_PERMISSIONS = "settings/permissions"
     const val SETTINGS_EDGE_LIGHT = "settings/edge_light"
     const val SETTINGS_REMOTE_SMS = "settings/remote_sms"
+    const val NOTES = "notes"
     const val SETTINGS_PRIVACY = "settings/privacy"
     const val SETTINGS_TERMS = "settings/terms"
     const val SETTINGS_LICENSES = "settings/licenses"
@@ -255,7 +258,7 @@ fun AuraAppShell(
             }
     Box(Modifier.fillMaxSize()) {
     Scaffold(
-        containerColor = warm.canvasBottom,
+        containerColor = Color(0xFF050507),
         bottomBar = {
             // The capsule is the app's ONE navigation element: tab icons on
             // top-level screens, ‹ back · title on subpages (Capsule design).
@@ -320,6 +323,7 @@ fun AuraAppShell(
                     onOpenActivity = { navController.navigate(AuraRoutes.ACTIVITY) },
                     onOpenBrowser = onOpenBrowser,
                     onFixHealth = { navController.navigate(AuraRoutes.SETTINGS_PERMISSIONS) },
+                    onOpenNotes = { navController.navigate(AuraRoutes.NOTES) },
                 )
             }
             composable(AuraRoutes.AGENT) {
@@ -351,6 +355,7 @@ fun AuraAppShell(
                     onOpenRestrictedApps = { navController.navigate(AuraRoutes.SETTINGS_RESTRICTED_APPS) },
                     onOpenEdgeLight = { navController.navigate(AuraRoutes.SETTINGS_EDGE_LIGHT) },
                     onOpenRemoteSms = { navController.navigate(AuraRoutes.SETTINGS_REMOTE_SMS) },
+                    onOpenNotes = { navController.navigate(AuraRoutes.NOTES) },
                     onOpenEvalSuite = if (BuildConfig.DEBUG) {
                         { navController.navigate(AuraRoutes.EVAL_SUITE) }
                     } else {
@@ -437,6 +442,9 @@ fun AuraAppShell(
             composable(AuraRoutes.SETTINGS_REMOTE_SMS) {
                 RemoteSmsSettingsScreen(onNavigateBack = { navController.navigateUp() })
             }
+            composable(AuraRoutes.NOTES) {
+                QuickNotesScreen(onNavigateBack = { navController.navigateUp() })
+            }
             composable(AuraRoutes.SETTINGS_TRUSTED_DEVICES) {
                 TrustedDevicesScreen(onNavigateBack = { navController.navigateUp() })
             }
@@ -490,6 +498,7 @@ private val routeTitles = mapOf(
     AuraRoutes.SETTINGS_PERMISSIONS to "Permissions",
     AuraRoutes.SETTINGS_EDGE_LIGHT to "Edge Light",
     AuraRoutes.SETTINGS_REMOTE_SMS to "Remote SMS",
+    AuraRoutes.NOTES to "Quick Notes",
     AuraRoutes.SETTINGS_PRIVACY to "Privacy",
     AuraRoutes.SETTINGS_TERMS to "Terms",
     AuraRoutes.SETTINGS_LICENSES to "Licences",
@@ -521,15 +530,15 @@ private fun MonoBottomBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp)
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp),
     ) {
         Surface(
             shape = RoundedCornerShape(percent = 50),
             color = capsule.capsule,
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-            shadowElevation = 8.dp,
-            modifier = Modifier.fillMaxWidth(),
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth()
+                .liquidGlass(RoundedCornerShape(percent = 50), strong = true),
         ) {
             androidx.compose.animation.AnimatedContent(
                 targetState = isTabLevel,
@@ -557,7 +566,7 @@ private fun CapsuleContext(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .height(70.dp)
             .padding(horizontal = 7.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -611,29 +620,38 @@ private fun CapsuleTabs(
     // composition and rebuilt the whole capsule every frame).
     val highlightIndex by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+        // Preview spring: cubic-bezier(.34,1.45,.44,1) — a gentle overshoot.
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 320f),
         label = "navHighlight",
     )
     val density = LocalDensity.current
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .height(70.dp)
             .padding(horizontal = 7.dp, vertical = 7.dp),
     ) {
         val itemWidthPx = constraints.maxWidth / bottomTabs.size.toFloat()
-        val highlightWidthPx = with(density) { 64.dp.toPx() }
+        val highlightWidthDp = with(density) { itemWidthPx.toDp() }
 
-        // Soft highlight round sliding under the active icon.
+        // Active pill fills the whole tab slot and springs between tabs
+        // (preview .dock-pill). Read in graphicsLayer only — no recomposition
+        // of the tab row per spring frame.
         Box(
             modifier = Modifier
-                .graphicsLayer {
-                    translationX =
-                        highlightIndex * itemWidthPx + (itemWidthPx - highlightWidthPx) / 2f
-                }
-                .size(width = 64.dp, height = 44.dp)
+                .graphicsLayer { translationX = highlightIndex * itemWidthPx }
+                .size(width = highlightWidthDp, height = 56.dp)
                 .clip(Mono.ShapePill)
-                .background(Color.White.copy(alpha = 0.14f)),
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.12f)),
+                    ),
+                )
+                .androidx.compose.foundation.border(
+                    1.dp,
+                    Color.White.copy(alpha = 0.22f),
+                    Mono.ShapePill,
+                ),
         )
 
         Row(modifier = Modifier.fillMaxSize()) {
