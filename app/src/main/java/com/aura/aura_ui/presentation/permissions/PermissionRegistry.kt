@@ -248,8 +248,20 @@ object PermissionRegistry {
 
     fun byId(id: String): AuraPermission? = all.firstOrNull { it.id == id }
 
+    /**
+     * Granted check that can never crash the caller. The underlying checks are
+     * binder/provider IPC (Settings.canDrawOverlays, Settings.Secure reads,
+     * notification-listener parse); on some OEM builds a provider can throw
+     * (dead binder, restricted profile) and an uncaught throw inside
+     * composition / ON_RESUME took the whole app down mid-permission-flow.
+     * A failed check reads as "not granted" — the user can retry the step,
+     * which is always recoverable, unlike a crash.
+     */
+    fun isGrantedSafe(permission: AuraPermission, context: Context): Boolean =
+        runCatching { permission.isGranted(context) }.getOrDefault(false)
+
     /** True when every Tier-1 permission is granted (the Home banner's condition). */
-    fun coreHealthy(context: Context): Boolean = tier1.all { it.isGranted(context) }
+    fun coreHealthy(context: Context): Boolean = tier1.all { isGrantedSafe(it, context) }
 
     /**
      * Granted state for every permission, keyed by id. For callers refreshing a
@@ -257,7 +269,7 @@ object PermissionRegistry {
      * exactly once per refresh instead of once per recomposition.
      */
     fun grantedSnapshot(context: Context): Map<String, Boolean> =
-        all.associate { it.id to it.isGranted(context) }
+        all.associate { it.id to isGrantedSafe(it, context) }
 
     private fun Context.has(permission: String): Boolean =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
