@@ -22,6 +22,21 @@ class AuraApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // Record the last uncaught crash to a local file before delegating
+        // to the default handler, so a device crash (e.g. mid-permission-
+        // flow) leaves diagnosable evidence instead of a silent exit.
+        runCatching {
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                runCatching {
+                    java.io.File(filesDir, "last_crash.log").writeText(
+                        "thread=" + thread.name + "\n" +
+                            android.util.Log.getStackTraceString(error),
+                    )
+                }
+                previous?.uncaughtException(thread, error)
+            }
+        }
         // Every non-essential launch init below is runCatching-guarded: a failure in
         // diagnostics/gate/voice hydration (e.g. Firebase not initialising under a
         // placeholder google-services.json) must never crash the process at launch.
@@ -90,10 +105,10 @@ class AuraApplication : Application() {
         // First remote-gate fetch at process start; the foreground service keeps it
         // fresh on a 15-min ticker. refresh() never throws.
         appScope.launch {
-            remoteGateManager.refresh()
+            runCatching { remoteGateManager.refresh() }
         }
         appScope.launch {
-            deviceRegistry.reportLaunch()
+            runCatching { deviceRegistry.reportLaunch() }
         }
         // Firebase's own anonymous per-install ID, attached as a custom key so it's
         // easy to eyeball alongside Analytics data. No new identifier is invented —
