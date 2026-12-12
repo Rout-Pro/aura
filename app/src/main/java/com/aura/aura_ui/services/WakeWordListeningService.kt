@@ -62,6 +62,11 @@ class WakeWordListeningService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     
     private var wakeWordDetector: WakeWordDetector? = null
+
+    // True while the detector is being built off the main thread (below), so
+    // repeated ACTION_START deliveries cannot build it twice.
+    @Volatile
+    private var detectorCreating = false
     private var listeningModeController: ListeningModeController? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -312,23 +317,14 @@ class WakeWordListeningService : Service() {
         }
         
         Log.i(TAG, "🎤 Enabling wake word detection...")
-        
-        // Initialize detector if needed
-        if (wakeWordDetector == null) {
-            Log.i(TAG, "Creating wake word detector...")
-            wakeWordDetector = WakeWordDetector.create(this)
-            
-            // Check if we got a real detector or stub
-            val detectorType = wakeWordDetector?.javaClass?.simpleName ?: "null"
-            Log.i(TAG, "Wake word detector created: $detectorType")
-            
-            if (wakeWordDetector is StubWakeWordDetector) {
-                Log.w(TAG, "⚠️ Using stub detector - wake word will not work! The sherpa-onnx engine failed to load.")
-            }
-            
-            setupWakeWordDetector()
-        }
-        
+
+        // Build the detector off the main thread: WakeWordDetector.create()
+        // loads the sherpa-onnx engine + keyword model (asset IO + native
+        // init) and used to block onStartCommand — i.e. the UI thread — on
+        // every cold start with the wake word on. Flags/notification/setting
+        // below apply immediately; detection starts when creation finishes.
+        ensureDetectorAsync()
+
         isWakeWordEnabled = true
         acquireWakeLock()
         startWatchdog()
@@ -350,18 +346,52 @@ class WakeWordListeningService : Service() {
     }
     
     /**
+     * Create the wake-word detector on a background dispatcher, then wire and
+     * start it on the main thread if the wake word is still enabled. A disable
+     * (or service teardown) during creation releases the fresh detector
+     * instead of leaving the microphone open.
+     */
+    private fun ensureDetectorAsync() {
+        if (wakeWordDetector != null || detectorCreating) return
+        detectorCreating = true
+        serviceScope.launch(Dispatchers.Default) {
+            val created = runCatching { WakeWordDetector.create(this@WakeWordListeningService) }
+                .onFailure { Log.w(TAG, "Wake word detector creation failed", it) }
+                .getOrNull()
+            launch(Dispatchers.Main) {
+                detectorCreating = false
+                if (created == null) return@launch
+                if (!isWakeWordEnabled) {
+                    created.release()
+                    return@launch
+                }
+                if (wakeWordDetector != null) {
+                    created.release()
+                    return@launch
+                }
+                wakeWordDetector = created
+                Log.i(TAG, "Wake word detector created: ${created.javaClass.simpleName}")
+                if (created is StubWakeWordDetector) {
+                    Log.w(TAG, "⚠️ Using stub detector - wake word will not work! The sherpa-onnx engine failed to load.")
+                }
+                setupWakeWordDetector()
+                if (listeningModeController?.currentMode?.value == ListeningMode.PASSIVE) {
+                    startWakeWordDetection()
+                }
+            }
+        }
+    }
+
+    /**
      * Ensures wake word detection is running if it should be.
      * Called when service is already enabled but detection might have stopped.
      */
     private fun ensureWakeWordDetectionRunning() {
         if (wakeWordDetector == null) {
             Log.w(TAG, "⚠️ Wake word detector is null - recreating...")
-            wakeWordDetector = WakeWordDetector.create(this)
-            val detectorType = wakeWordDetector?.javaClass?.simpleName ?: "null"
-            Log.i(TAG, "Wake word detector recreated: $detectorType")
-            setupWakeWordDetector()
+            ensureDetectorAsync()
         }
-        
+
         val isListening = wakeWordDetector?.isListening?.value ?: false
         val currentMode = listeningModeController?.currentMode?.value
         
