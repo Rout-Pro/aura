@@ -19,6 +19,8 @@ class CompanionPromptAssembler(
     private val ownerName: String? = null,
     /** Languages the user listed in Settings; empty falls back to pure mirroring. */
     private val languages: List<String> = emptyList(),
+    /** Reply-language rule + voice persona from Settings → Voice; empty = unchanged prompt. */
+    private val voiceInstruction: String = "",
 ) {
     /**
      * @param pendingResume Build 3: the [ResumeOffer.voicePrompt] for an interrupted run, if one
@@ -48,6 +50,7 @@ class CompanionPromptAssembler(
         val style = runCatching { memory.styleNotes() }.getOrDefault(emptyList())
         return buildString {
             append(Persona.text(ownerName, style, languages))
+            if (voiceInstruction.isNotBlank()) append("\n\n").append(voiceInstruction)
             if (tail.isNotBlank()) append("\n\n# Context I remember\n").append(tail)
             if (!briefing.isNullOrBlank()) append("\n\n").append(briefing)
             if (!pendingResume.isNullOrBlank()) {
