@@ -171,11 +171,15 @@ fun AuraAppShell(
     val analyticsContext = LocalContext.current
     LaunchedEffect(currentRoute) {
         val route = currentRoute ?: return@LaunchedEffect
-        FirebaseAnalytics.getInstance(analyticsContext).logEvent(
-            FirebaseAnalytics.Event.SCREEN_VIEW,
-            Bundle().apply { putString(FirebaseAnalytics.Param.SCREEN_NAME, route) },
-        )
-        FirebaseCrashlytics.getInstance().log("nav: $route")
+        // Guarded: analytics must never crash navigation when Firebase failed to
+        // initialise (placeholder google-services.json).
+        runCatching {
+            FirebaseAnalytics.getInstance(analyticsContext).logEvent(
+                FirebaseAnalytics.Event.SCREEN_VIEW,
+                Bundle().apply { putString(FirebaseAnalytics.Param.SCREEN_NAME, route) },
+            )
+        }
+        runCatching { FirebaseCrashlytics.getInstance().log("nav: $route") }
     }
     val scheme = rememberMonoScheme()
     val warm = com.aura.aura_ui.ui.theme.rememberWarmScheme()
