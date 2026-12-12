@@ -1,5 +1,6 @@
 package com.aura.aura_ui.overlay
 
+import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
@@ -52,6 +53,23 @@ internal class EdgeGlow(private val fallbackContext: Context) {
 
     val isShowing: Boolean get() = view != null
 
+    /**
+     * Glow colour for the current agent state (listening green, thinking
+     * purple-pink, speaking orange, acting blue, idle white). Remembered
+     * across show()/hide() so a glow that attaches mid-session is already
+     * the right colour, and animated on change so states cross-fade
+     * instead of snapping. User report 2026-12-12: white rim while
+     * listening — the glow was hard-coded white.
+     */
+    @Volatile
+    private var stateColor: Int = Color.WHITE
+
+    fun setStateColor(argb: Int) {
+        if (stateColor == argb) return
+        stateColor = argb
+        (view as? GlowView)?.animateColorTo(argb)
+    }
+
     /** Attach the glow. No-op when already showing. */
     fun show() {
         if (view != null) return
@@ -92,7 +110,7 @@ internal class EdgeGlow(private val fallbackContext: Context) {
             x = 0; y = 0
         }
 
-        val glow = GlowView(host)
+        val glow = GlowView(host, stateColor)
         try {
             wm.addView(glow, params)
             view = glow
@@ -118,7 +136,22 @@ internal class EdgeGlow(private val fallbackContext: Context) {
      * No Compose, no theme, no Material surface — only pixels we paint.
      * A ValueAnimator drives the breathing alpha (0.28 ↔ 0.72, 2.2 s).
      */
-    private class GlowView(context: Context) : View(context) {
+    private class GlowView(context: Context, initialColor: Int) : View(context) {
+
+        private var currentColor: Int = initialColor
+        private var colorAnimator: ValueAnimator? = null
+
+        fun animateColorTo(target: Int) {
+            colorAnimator?.cancel()
+            colorAnimator = ValueAnimator.ofObject(ArgbEvaluator(), currentColor, target).apply {
+                duration = 350
+                addUpdateListener {
+                    currentColor = it.animatedValue as Int
+                    invalidate()
+                }
+                start()
+            }
+        }
 
         private val animator = ValueAnimator.ofFloat(0.28f, 0.72f).apply {
             duration = 2200
@@ -142,6 +175,7 @@ internal class EdgeGlow(private val fallbackContext: Context) {
 
         override fun onDetachedFromWindow() {
             animator.cancel()
+            colorAnimator?.cancel()
             super.onDetachedFromWindow()
         }
 
@@ -151,8 +185,10 @@ internal class EdgeGlow(private val fallbackContext: Context) {
             val w = width.toFloat()
             val h = height.toFloat()
 
-            fun white(a: Float) =
-                Color.argb((255 * a * alpha).toInt().coerceIn(0, 255), 255, 255, 255)
+            fun white(a: Float) = Color.argb(
+                (255 * a * alpha).toInt().coerceIn(0, 255),
+                Color.red(currentColor), Color.green(currentColor), Color.blue(currentColor),
+            )
             val clear = Color.TRANSPARENT
 
             // Top — bright at 0px, fades to clear at 32dp
