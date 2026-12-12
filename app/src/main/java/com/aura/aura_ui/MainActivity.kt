@@ -273,11 +273,13 @@ class MainActivity : FragmentActivity() {
 
         Log.d(TAG, "onCreate: Starting AURA UI")
         
-        // Initialize ThemeManager with saved preferences
-        ThemeManager.initialize(this)
-        
+        // Initialize ThemeManager with saved preferences. Guarded: a prefs
+        // failure on a cold start (e.g. process recreated while returning
+        // from a system permission screen) must not crash before the UI.
+        runCatching { ThemeManager.initialize(this) }
+
         // Initialize onboarding preferences
-        OnboardingPreferences.init(this)
+        runCatching { OnboardingPreferences.init(this) }
 
         // Visual-feedback overlay + MCP foreground service: started staggered
         // and AFTER the first frame by DeferredServiceStarter, and not at all
@@ -378,6 +380,10 @@ class MainActivity : FragmentActivity() {
             AuraUITheme {
                 OnboardingScreen(
                     onDone = {
+                        runCatching {
+                            getSharedPreferences("aura_onboarding", MODE_PRIVATE)
+                                .edit().remove("step").apply()
+                        }
                         OnboardingPreferences.completeOnboarding()
                         showAppShell()
                         // Onboarding held the services back (see onCreate);
