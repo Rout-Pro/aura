@@ -269,7 +269,8 @@ private fun AuraBrowserButton(cs: CapsuleScheme, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = Capsule.ShapePill,
-        color = cs.capsule,
+        color = cs.cardSoft,
+        border = androidx.compose.foundation.BorderStroke(1.dp, cs.line),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
@@ -280,7 +281,7 @@ private fun AuraBrowserButton(cs: CapsuleScheme, onClick: () -> Unit) {
             Text(
                 text = "Browser",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = cs.onCapsule,
+                color = cs.ink,
             )
         }
     }
@@ -296,7 +297,8 @@ private fun CircleIconButton(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = cs.card,
+        color = cs.cardSoft,
+        border = androidx.compose.foundation.BorderStroke(1.dp, cs.line),
         modifier = Modifier.size(42.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -316,7 +318,7 @@ private fun HeroCard(
     runActive: Boolean,
     fit: Float,
 ) {
-    Surface(shape = Capsule.ShapeHero, color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = Capsule.ShapeHero, color = androidx.compose.ui.graphics.Color.Transparent, border = androidx.compose.foundation.BorderStroke(1.dp, cs.line), modifier = Modifier.fillMaxWidth()) {
         Box(modifier = Modifier.background(cs.heroBrush())) {
             HeroDoodles(cs)
             Column(
@@ -387,23 +389,23 @@ private fun TalkPill(cs: CapsuleScheme, fit: Float, onClick: () -> Unit) {
             onClick = onClick,
             shape = Capsule.ShapePill,
             color = cs.capsule,
-            modifier = Modifier.wrapContentWidth(),
+            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 22.dp, vertical = 15.dp * fit),
-                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier.size(26.dp).clip(CircleShape).background(cs.accent),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Default.Mic, contentDescription = null, tint = cs.onAccent, modifier = Modifier.size(15.dp)) }
-                Spacer(Modifier.size(9.dp))
                 Text(
-                    "Talk to AURA",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = cs.onCapsule,
+                    "Talk to AURA…",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = cs.sub,
+                    modifier = Modifier.weight(1f),
                 )
+                Box(
+                    modifier = Modifier.size(44.dp).clip(CircleShape).background(cs.accent),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Default.Mic, contentDescription = null, tint = cs.onAccent, modifier = Modifier.size(20.dp)) }
             }
         }
     }
@@ -415,11 +417,11 @@ private fun HealthBanner(cs: CapsuleScheme, issue: String, onFix: () -> Unit) {
         onClick = onFix,
         shape = Capsule.ShapeCard,
         color = cs.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, cs.accent.copy(alpha = 0.45f)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, cs.line),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 17.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -427,10 +429,10 @@ private fun HealthBanner(cs: CapsuleScheme, issue: String, onFix: () -> Unit) {
             Text(
                 issue,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = cs.accent,
+                color = cs.ink,
                 modifier = Modifier.weight(1f),
             )
-            Text("Fix", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = cs.accent)
+            Text("Fix", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = cs.ink)
         }
     }
 }
