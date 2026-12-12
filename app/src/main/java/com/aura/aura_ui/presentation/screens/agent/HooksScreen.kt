@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.screens.agent
 
+import com.aura.aura_ui.presentation.components.ambientGlow
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -66,7 +68,7 @@ fun HooksScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(scheme.canvas)
+            .ambientGlow()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
