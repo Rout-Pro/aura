@@ -1299,10 +1299,12 @@ private fun InputBar(
     // window focusable and set inputActive, but the focusRequester it targets lives inside the
     // TextField branch, which was never composed. There was literally nothing on screen to type
     // into, deterministically, in exactly the situation where the answer is needed most.
+    // Thinking shows the waveform too (animated, see below): a silent text field while
+    // the agent works reads as "stuck", especially hands-free when there is nothing to tap.
     val showWave = !questionPending &&
         (
-            state.isListening ||
-                (state.isGeminiLiveSession && (state.isProcessing || state.isResponding))
+            state.isListening || state.isProcessing ||
+                (state.isGeminiLiveSession && state.isResponding)
             )
 
     Surface(
@@ -1349,6 +1351,9 @@ private fun InputBar(
                     VoiceWaveformVisualizer(
                         // The user's voice only: AURA's playback must not move it.
                         amplitude = if (state.isListening) state.audioAmplitude else 0f,
+                        // While thinking there is no mic level; a gentle synthetic wave
+                        // shows the agent is working instead of a flat, frozen trace.
+                        thinking = state.isProcessing && !state.isListening,
                         colors = colors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1508,18 +1513,33 @@ private fun VoiceWaveformVisualizer(
     amplitude: Float,
     colors: OverlayColorScheme,
     modifier: Modifier = Modifier,
+    /** Agent is thinking: animate a soft synthetic wave instead of the mic trace. */
+    thinking: Boolean = false,
 ) {
     val levels = remember { mutableStateListOf<Float>().apply { repeat(WAVE_BARS) { add(0f) } } }
     val latest by rememberUpdatedState(amplitude)
+    val isThinking by rememberUpdatedState(thinking)
 
     LaunchedEffect(Unit) {
+        var tick = 0
         while (true) {
-            // Silent and already flat: park until the voice comes back, so nothing redraws.
-            if (waveLevel(latest) == 0f && levels.all { it == 0f }) {
-                snapshotFlow { waveLevel(latest) }.first { it > 0f }
+            // Silent, not thinking and already flat: park until the voice comes back,
+            // so nothing redraws.
+            if (!isThinking && waveLevel(latest) == 0f && levels.all { it == 0f }) {
+                snapshotFlow { waveLevel(latest) > 0f || isThinking }.first { it }
             }
             levels.removeAt(0)
-            levels.add(waveLevel(latest))
+            levels.add(
+                if (isThinking) {
+                    // Two slow sines beating against each other: alive, never frantic.
+                    val t = tick * 0.35f
+                    (0.32f + 0.24f * kotlin.math.sin(t) +
+                        0.14f * kotlin.math.sin(t * 2.7f + 1.3f)).coerceIn(0.06f, 0.85f)
+                } else {
+                    waveLevel(latest)
+                },
+            )
+            tick++
             kotlinx.coroutines.delay(WAVE_SAMPLE_MS)
         }
     }
