@@ -52,7 +52,15 @@ fun AuraScreenScaffold(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(warm.canvasBrush())
+            .background(
+                androidx.compose.ui.graphics.Brush.radialGradient(
+                    colors = listOf(
+                        androidx.compose.ui.graphics.Color(0xFF17141F),
+                        androidx.compose.ui.graphics.Color(0xFF000000),
+                    ),
+                    radius = 1400f,
+                ),
+            )
             .statusBarsPadding(),
     ) {
         // Capsule design (2026-07-10): back lives in the bottom capsule strip
@@ -63,9 +71,9 @@ fun AuraScreenScaffold(
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = Mono.ScreenH)) {
             Text(
                 title,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.8).sp,
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp,
                 ),
                 color = scheme.textPrimary,
             )
