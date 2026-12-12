@@ -1,4 +1,12 @@
 <resources>
     <string name="app_name">AURA Assistant</string>
     <string name="accessibility_service_description">AURA Accessibility Service enables voice-controlled automation of your device. It can read screen content, capture UI structure, and perform actions like clicking and swiping to execute your voice commands. This service requires accessibility permissions to function properly.</string>
+
+    <!-- Launcher long-press shortcuts (res/xml/shortcuts.xml) -->
+    <string name="shortcut_talk_short">Baat karo</string>
+    <string name="shortcut_talk_long">Aura se baat karo</string>
+    <string name="shortcut_remote_sms_short">Remote SMS</string>
+    <string name="shortcut_remote_sms_long">Remote SMS settings</string>
+    <string name="shortcut_settings_short">Settings</string>
+    <string name="shortcut_settings_long">Aura settings kholo</string>
 </resources>
