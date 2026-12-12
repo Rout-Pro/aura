@@ -23,13 +23,18 @@ class BackendCommunicator(
 ) {
     private val backendUrl = AtomicReference(initialBackendUrl.trimEnd('/'))
 
-    private val httpClient =
+    // Lazy: this class is constructed on the main thread in
+    // AuraAccessibilityService.onServiceConnected (the permission-grant
+    // moment), but the client is first used on Dispatchers.IO in
+    // registerDevice — building it there keeps OkHttp init off the UI thread.
+    private val httpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)   // UI tree + screenshot can be large
             .writeTimeout(60, TimeUnit.SECONDS)  // Registration payload includes all installed apps
             .retryOnConnectionFailure(true)
             .build()
+    }
 
     fun updateBackendUrl(url: String) {
         val normalizedUrl = url.trimEnd('/')
