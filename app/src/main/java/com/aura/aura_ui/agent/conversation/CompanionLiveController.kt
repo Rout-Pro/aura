@@ -15,6 +15,7 @@ import com.aura.aura_ui.agent.memory.EncryptedMemoryService
 import com.aura.aura_ui.agent.memory.MemoryType
 import com.aura.aura_ui.agent.voice.vad.SpeechDetectorFactory
 import com.aura.aura_ui.agent.voice.vad.SpeechEvent
+import com.aura.aura_ui.audio.AudioOutputRouter
 import com.aura.aura_ui.audio.PcmStreamPlayer
 import com.aura.aura_ui.conversation.ConversationPhase
 import com.aura.aura_ui.conversation.ConversationViewModel
@@ -259,7 +260,6 @@ class CompanionLiveController(
     private val lastCheckpointTurn = java.util.concurrent.atomic.AtomicInteger(0)
     private val checkpointing = AtomicBoolean(false)
 
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val player = PcmStreamPlayer()
     private val audioQueue = ConcurrentLinkedQueue<ByteArray>()
     // Drops the cancelled turn's audio after a barge-in — server-signalled (LV11) or local (LV14).
@@ -1090,36 +1090,23 @@ class CompanionLiveController(
     }
 
     /**
-     * Comm-mode + loudspeaker routing for the Live voice loop. MODE_IN_COMMUNICATION arms the
-     * platform echo path; with the player on USAGE_VOICE_COMMUNICATION the hardware AEC gets the
-     * model's voice as far-end reference (the whole point — barge-in needs the user's speech to
-     * survive over the speaker output). Loudspeaker is forced explicitly because comm usage would
-     * otherwise default to the earpiece; isSpeakerphoneOn is deprecated + a silent no-op on S+.
+     * Comm-mode routing for the Live voice loop. MODE_IN_COMMUNICATION arms the platform echo
+     * path; with the player on USAGE_VOICE_COMMUNICATION the hardware AEC gets the model's
+     * voice as far-end reference (the whole point — barge-in needs the user's speech to
+     * survive over the output). The output device itself is AudioOutputRouter's call:
+     * Bluetooth headset first in Auto (voice + mic move to the earbuds), loudspeaker only
+     * when nothing is connected or the user chose Phone speaker in Settings. The old code
+     * forced the built-in speaker here, which is why connected earbuds stayed silent.
+     * Watching for device changes keeps routing correct if earbuds connect/disconnect
+     * mid-conversation.
      */
     private fun ensureCommRouting() {
-        if (audioManager.mode != AudioManager.MODE_IN_COMMUNICATION) {
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            val speaker = audioManager.availableCommunicationDevices
-                .firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-            if (speaker != null && audioManager.communicationDevice?.id != speaker.id) {
-                audioManager.setCommunicationDevice(speaker)
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            if (!audioManager.isSpeakerphoneOn) audioManager.isSpeakerphoneOn = true
-        }
+        AudioOutputRouter.applyCommRouting(context)
+        AudioOutputRouter.startWatching(context)
     }
 
     private fun clearCommRouting() {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            audioManager.clearCommunicationDevice()
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.isSpeakerphoneOn = false
-        }
-        audioManager.mode = AudioManager.MODE_NORMAL
+        AudioOutputRouter.clearCommRouting(context)
     }
 
     private fun ui(block: () -> Unit) { scope.launch(Dispatchers.Main) { block() } }
