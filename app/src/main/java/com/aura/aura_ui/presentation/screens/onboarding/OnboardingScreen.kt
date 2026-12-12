@@ -14,7 +14,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -168,8 +167,10 @@ import com.aura.aura_ui.utils.isLaunchable
 import com.aura.aura_ui.presentation.utils.HapticUtils
 import com.aura.mcp.bridge.RestrictedAppEntry
 import com.aura.mcp.bridge.RestrictedTier
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // ============================================================================
 // ONBOARDING — 10-step wizard with Natural Water Droplet Ripples & Crimson Canvas:
@@ -246,8 +247,13 @@ fun OnboardingScreen(
     ) { results ->
         refreshPermissions.intValue++
         val activity = context.findActivity()
-        permanentlyDenied = PermissionRegistry.all
-            .filter { it.runtimePermissions.isNotEmpty() }
+        // Only the permissions this dialog actually asked about can have
+        // changed denial state. Scanning the whole registry (plus a
+        // SharedPreferences read per entry) on the main thread, in the same
+        // frame the dialog dismisses, was wasted work on the return path.
+        val asked = PermissionRegistry.all
+            .filter { perm -> perm.runtimePermissions.any { it in results } }
+        val newlyDenied = asked
             .filter { perm ->
                 val granted = perm.runtimePermissions.all { results[it] == true }
                 !granted && activity != null && perm.runtimePermissions.any { runtime ->
@@ -261,6 +267,13 @@ fun OnboardingScreen(
             }
             .map { it.id }
             .toSet()
+        // Keep earlier denials this dialog did not ask about; drop any the
+        // user just granted.
+        val justGranted = asked
+            .filter { perm -> perm.runtimePermissions.all { results[it] == true } }
+            .map { it.id }
+            .toSet()
+        permanentlyDenied = (permanentlyDenied - justGranted) + newlyDenied
     }
 
     // Ask for a runtime permission, or — when Android has stopped showing the
@@ -343,21 +356,16 @@ fun OnboardingScreen(
                     horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // Static pills, deliberately unanimated: per-pill width/
+                    // color animations relayout this Row every frame during
+                    // the page transition — exactly when frames are scarcest.
                     repeat(STEP_COUNT) { i ->
-                        val width by animateDpAsState(
-                            targetValue = if (i == step) 18.dp else 5.dp,
-                            label = "step_width",
-                        )
-                        val color by androidx.compose.animation.animateColorAsState(
-                            targetValue = if (i == step) buttonBg else scheme.outline.copy(alpha = 0.5f),
-                            label = "step_color",
-                        )
                         Surface(
                             shape = CircleShape,
-                            color = color,
+                            color = if (i == step) buttonBg else scheme.outline.copy(alpha = 0.5f),
                             modifier = Modifier
                                 .height(4.dp)
-                                .width(width),
+                                .width(if (i == step) 18.dp else 5.dp),
                         ) {}
                     }
                 }
@@ -371,10 +379,21 @@ fun OnboardingScreen(
         AnimatedContent(
             targetState = step,
             transitionSpec = {
-                if (targetState > initialState) {
-                    (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut())
+                // Permission steps (4..7) each carry a full-size hardware-layer
+                // WebView animation. Sliding keeps BOTH steps' WebViews alive
+                // and compositing while they move — the visible freeze when
+                // returning from "Display over other apps" and auto-advancing.
+                // A short fade shows the next page immediately; its WebView is
+                // created only after the fade settles (see
+                // OnboardingAnimationCard's deferral).
+                if (targetState in 4..7 || initialState in 4..7) {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                } else if (targetState > initialState) {
+                    (slideInHorizontally(tween(200)) { it / 4 } + fadeIn(tween(200))) togetherWith
+                        (slideOutHorizontally(tween(200)) { -it / 4 } + fadeOut(tween(160)))
                 } else {
-                    (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
+                    (slideInHorizontally(tween(200)) { -it / 4 } + fadeIn(tween(200))) togetherWith
+                        (slideOutHorizontally(tween(200)) { it / 4 } + fadeOut(tween(160)))
                 }
             },
             label = "onboardingStep",
@@ -536,68 +555,143 @@ fun OnboardingScreen(
     }
 }
 
-/** Standardized Embedded HTML Animation Card */
+/**
+ * Granted state for one onboarding permission.
+ *
+ * The first value is read once when the step enters composition so the switch
+ * never flashes the wrong state. Every later refresh — i.e. returning from a
+ * system settings page — is checked on a background dispatcher:
+ * `Settings.canDrawOverlays`, the `Settings.Secure` reads behind the
+ * accessibility/keyboard checks and the notification-listener parse are all
+ * binder/provider IPC, and running them in composition put them on the main
+ * thread in the exact frame the return transition was trying to draw. There
+ * is no polling: one check per resume, nothing on a timer.
+ */
+@Composable
+private fun rememberPermissionGranted(
+    perm: AuraPermission,
+    refreshTrigger: State<Int>,
+): Boolean {
+    val context = LocalContext.current
+    var granted by remember(perm.id) { mutableStateOf(perm.isGranted(context)) }
+    val refresh = refreshTrigger.value
+    var firstRefresh by remember(perm.id) { mutableStateOf(true) }
+    LaunchedEffect(refresh) {
+        if (firstRefresh) {
+            // The synchronous first read above already covers this value.
+            firstRefresh = false
+            return@LaunchedEffect
+        }
+        val now = withContext(Dispatchers.IO) { perm.isGranted(context) }
+        if (now != granted) granted = now
+    }
+    return granted
+}
+
+/**
+ * Standardized Embedded HTML Animation Card.
+ *
+ * [deferMillis]: the WebView is created only after this delay, so the page
+ * itself (permission row, reason cards) draws first and the expensive part —
+ * WebView construction, HTML/CSS/JS parse, hardware layer — never lands in
+ * the middle of the step transition. The landing step passes 0 because its
+ * intro timing is choreographed around the animation.
+ *
+ * [freeze]: pause the animation immediately (used once the step's permissions
+ * are granted and auto-advance is imminent — there is no point resuming the
+ * JS loop only to destroy it 400 ms later during the next transition).
+ */
 @Composable
 fun OnboardingAnimationCard(
     assetFileName: String,
     modifier: Modifier = Modifier,
     onWebViewCreated: ((WebView) -> Unit)? = null,
+    deferMillis: Long = 200,
+    freeze: Boolean = false,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var created by remember { mutableStateOf(deferMillis <= 0) }
+    val frozen by rememberUpdatedState(freeze)
+    // Create after the transition settles — and not at all if the step is
+    // already granted and about to auto-advance past this card.
+    LaunchedEffect(freeze) {
+        if (!created && !freeze) {
+            delay(deferMillis)
+            created = true
+        }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     // Pause the animation while the user is away in system settings granting a
     // permission: an unpaused WebView keeps its JS timers and rendering running
     // in the background, competing for CPU with the settings app and with the
     // return transition — a direct cause of the permission-grant lag.
-    DisposableEffect(lifecycleOwner, webView) {
+    // On return, resume is delayed until the return transition has settled,
+    // and skipped entirely when the step is about to auto-advance ([freeze]).
+    var resumed by remember {
+        mutableStateOf(
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+        )
+    }
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> webView?.onPause()
-                Lifecycle.Event.ON_RESUME -> webView?.onResume()
+                Lifecycle.Event.ON_PAUSE -> resumed = false
+                Lifecycle.Event.ON_RESUME -> resumed = true
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    LaunchedEffect(resumed, webView, freeze) {
+        val view = webView ?: return@LaunchedEffect
+        if (!resumed || frozen) {
+            view.onPause()
+        } else {
+            delay(300)
+            if (!frozen) view.onResume()
+        }
+    }
     Surface(
         shape = RoundedCornerShape(26.dp),
         color = Color.Transparent,
         modifier = modifier.fillMaxWidth(),
     ) {
-        AndroidView(
-            factory = { context ->
-                WebView(context).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
-                    setBackgroundColor(0x00000000)
-                    isVerticalScrollBarEnabled = false
-                    isHorizontalScrollBarEnabled = false
-                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        allowFileAccess = true
-                        allowContentAccess = true
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
+        if (created) {
+            AndroidView(
+                factory = { context ->
+                    WebView(context).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        setBackgroundColor(0x00000000)
+                        isVerticalScrollBarEnabled = false
+                        isHorizontalScrollBarEnabled = false
+                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            allowFileAccess = true
+                            allowContentAccess = true
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                        }
+                        loadUrl("file:///android_asset/onboarding/$assetFileName")
+                        webView = this
+                        onWebViewCreated?.invoke(this)
                     }
-                    loadUrl("file:///android_asset/onboarding/$assetFileName")
-                    webView = this
-                    onWebViewCreated?.invoke(this)
-                }
-            },
-            // Destroy instead of leaking: previously every step's WebView (and
-            // its running animation) stayed alive for the rest of onboarding.
-            onRelease = { view ->
-                view.stopLoading()
-                view.destroy()
-                if (webView === view) webView = null
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+                },
+                // Destroy instead of leaking: previously every step's WebView (and
+                // its running animation) stayed alive for the rest of onboarding.
+                onRelease = { view ->
+                    view.stopLoading()
+                    view.destroy()
+                    if (webView === view) webView = null
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
@@ -727,7 +821,7 @@ private fun FloatingReasonCard(
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = Color.Transparent,
-        shadowElevation = 2.dp,
+        shadowElevation = 0.dp,
         modifier = modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(24.dp)),
     ) {
         Row(
@@ -801,11 +895,12 @@ private fun LandingStep(onAdvance: () -> Unit) {
             assetFileName = "anim_landing.html",
             modifier = Modifier.fillMaxSize(),
             onWebViewCreated = { webViewRef = it },
+            deferMillis = 0,
         )
 
         AnimatedVisibility(
             visible = isMeetAuraScene && !isRetracting,
-            enter = fadeIn(tween(600)) + slideInVertically(tween(600)) { it / 2 },
+            enter = fadeIn(tween(420)) + slideInVertically(tween(420)) { it / 2 },
             exit = fadeOut(tween(250)) + slideOutVertically(tween(250)) { it / 2 },
         ) {
             Box(
@@ -827,7 +922,7 @@ private fun LandingStep(onAdvance: () -> Unit) {
                                 HapticUtils.performSuccessHaptic(context)
                                 webViewRef?.evaluateJavascript("window.retractHero && window.retractHero();", null)
                                 scope.launch {
-                                    delay(360)
+                                    delay(200)
                                     onAdvance()
                                 }
                             }
@@ -1410,14 +1505,12 @@ private fun AccessibilityPermissionStep(
     onAutoAdvance: () -> Unit,
 ) {
     val scheme = rememberMonoScheme()
-    val context = LocalContext.current
     val perm = remember { PermissionRegistry.byId("accessibility")!! }
-    val refresh = refreshTrigger.value
-    val granted = remember(refresh) { perm.isGranted(context) }
+    val granted = rememberPermissionGranted(perm, refreshTrigger)
 
     LaunchedEffect(granted) {
         if (granted) {
-            delay(400)
+            delay(250)
             onAutoAdvance()
         }
     }
@@ -1433,7 +1526,7 @@ private fun AccessibilityPermissionStep(
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = Color.Transparent,
-            shadowElevation = 3.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
         ) {
             PermissionItemRow(
@@ -1457,6 +1550,7 @@ private fun AccessibilityPermissionStep(
             OnboardingAnimationCard(
                 assetFileName = "anim_accessibility.html",
                 modifier = Modifier.fillMaxSize(),
+                freeze = granted,
             )
         }
 
@@ -1493,18 +1587,16 @@ private fun VoiceAndOverlayPermissionStep(
     onAutoAdvance: () -> Unit,
 ) {
     val scheme = rememberMonoScheme()
-    val context = LocalContext.current
     val micPerm = remember { PermissionRegistry.byId("microphone")!! }
     val overlayPerm = remember { PermissionRegistry.byId("overlay")!! }
 
-    val refresh = refreshTrigger.value
-    val micGranted = remember(refresh) { micPerm.isGranted(context) }
-    val overlayGranted = remember(refresh) { overlayPerm.isGranted(context) }
+    val micGranted = rememberPermissionGranted(micPerm, refreshTrigger)
+    val overlayGranted = rememberPermissionGranted(overlayPerm, refreshTrigger)
 
     // Strictly auto-advance only when BOTH are granted
     LaunchedEffect(micGranted, overlayGranted) {
         if (micGranted && overlayGranted) {
-            delay(400)
+            delay(250)
             onAutoAdvance()
         }
     }
@@ -1520,13 +1612,13 @@ private fun VoiceAndOverlayPermissionStep(
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = Color.Transparent,
-            shadowElevation = 3.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
         ) {
             AnimatedContent(
                 targetState = if (!micGranted) 0 else 1,
                 transitionSpec = {
-                    (slideInHorizontally { it } + fadeIn()) togetherWith (slideOutHorizontally { -it } + fadeOut())
+                    fadeIn(tween(160)) togetherWith fadeOut(tween(120))
                 },
                 label = "permMorphStep5",
             ) { stage ->
@@ -1567,6 +1659,7 @@ private fun VoiceAndOverlayPermissionStep(
             OnboardingAnimationCard(
                 assetFileName = "anim_microphone.html",
                 modifier = Modifier.fillMaxSize(),
+                freeze = micGranted && overlayGranted,
             )
         }
 
@@ -1601,14 +1694,12 @@ private fun KeyboardPermissionStep(
     onAutoAdvance: () -> Unit,
 ) {
     val scheme = rememberMonoScheme()
-    val context = LocalContext.current
     val perm = remember { PermissionRegistry.byId("aura_keyboard")!! }
-    val refresh = refreshTrigger.value
-    val granted = remember(refresh) { perm.isGranted(context) }
+    val granted = rememberPermissionGranted(perm, refreshTrigger)
 
     LaunchedEffect(granted) {
         if (granted) {
-            delay(400)
+            delay(250)
             onAutoAdvance()
         }
     }
@@ -1624,7 +1715,7 @@ private fun KeyboardPermissionStep(
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = Color.Transparent,
-            shadowElevation = 3.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
         ) {
             PermissionItemRow(
@@ -1648,6 +1739,7 @@ private fun KeyboardPermissionStep(
             OnboardingAnimationCard(
                 assetFileName = "anim_keyboard.html",
                 modifier = Modifier.fillMaxSize(),
+                freeze = granted,
             )
         }
 
@@ -1684,18 +1776,16 @@ private fun NotificationsPermissionStep(
     onAutoAdvance: () -> Unit,
 ) {
     val scheme = rememberMonoScheme()
-    val context = LocalContext.current
     val notifPerm = remember { PermissionRegistry.byId("notifications")!! }
     val notifAccessPerm = remember { PermissionRegistry.byId("notification_access")!! }
 
-    val refresh = refreshTrigger.value
-    val notifGranted = remember(refresh) { notifPerm.isGranted(context) }
-    val accessGranted = remember(refresh) { notifAccessPerm.isGranted(context) }
+    val notifGranted = rememberPermissionGranted(notifPerm, refreshTrigger)
+    val accessGranted = rememberPermissionGranted(notifAccessPerm, refreshTrigger)
 
     // Auto-advance only when notifications permissions are granted
     LaunchedEffect(notifGranted, accessGranted) {
         if (notifGranted && accessGranted) {
-            delay(400)
+            delay(250)
             onAutoAdvance()
         }
     }
@@ -1711,13 +1801,13 @@ private fun NotificationsPermissionStep(
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = Color.Transparent,
-            shadowElevation = 3.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
         ) {
             AnimatedContent(
                 targetState = if (!notifGranted) 0 else 1,
                 transitionSpec = {
-                    (slideInHorizontally { it } + fadeIn()) togetherWith (slideOutHorizontally { -it } + fadeOut())
+                    fadeIn(tween(160)) togetherWith fadeOut(tween(120))
                 },
                 label = "permMorphStep7",
             ) { stage ->
@@ -1758,6 +1848,7 @@ private fun NotificationsPermissionStep(
             OnboardingAnimationCard(
                 assetFileName = "anim_notifications.html",
                 modifier = Modifier.fillMaxSize(),
+                freeze = notifGranted && accessGranted,
             )
         }
 
