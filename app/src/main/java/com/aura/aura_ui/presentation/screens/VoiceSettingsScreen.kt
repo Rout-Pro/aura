@@ -1,6 +1,10 @@
 package com.aura.aura_ui.presentation.screens
 
+import android.app.StatusBarManager
+import android.content.ComponentName
 import android.content.Context
+import android.graphics.drawable.Icon as AndroidIcon
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -73,6 +78,8 @@ import com.aura.aura_ui.data.preferences.VoicePreferences
 import com.aura.aura_ui.data.preferences.VoiceProfile
 import com.aura.aura_ui.presentation.components.MonoSegmented
 import com.aura.aura_ui.presentation.components.MonoSwitch
+import com.aura.aura_ui.R
+import com.aura.aura_ui.services.AuraTileService
 import com.aura.aura_ui.services.WakeWordListeningService
 import com.aura.aura_ui.presentation.components.MonoTopBar
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
@@ -82,6 +89,7 @@ import com.aura.aura_ui.ui.theme.Mono
 import com.aura.aura_ui.ui.theme.MonoScheme
 import com.aura.aura_ui.voice.LocalVoiceModels
 import com.aura.aura_ui.voice.LocalVoices
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 
 private const val PREFS_NAME = "aura_voice_settings"
@@ -144,6 +152,7 @@ fun VoiceSettingsScreen(modifier: Modifier = Modifier) {
         LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             item { LanguagePersonaSection(scheme) }
             item { HandsFreeSection(scheme) }
+            item { QuickPanelTileSection(scheme) }
             item { AudioOutputSection(scheme) }
             item {
                 MonoSectionLabel("Engine", scheme)
@@ -721,6 +730,83 @@ private fun HandsFreeSection(scheme: MonoScheme) {
                 "Wake word needs microphone permission and uses battery while listening.",
             scheme,
         )
+    }
+}
+
+/**
+ * Quick Settings tile: "Aura — Baat karo" in the pull-down panel. Tap starts
+ * a voice session, tap again while active ends it (see AuraTileService).
+ * Android 13+ can prompt to add the tile from here via
+ * StatusBarManager.requestAddTileService; older versions only allow the
+ * manual panel-edit (pencil) route, which the hint spells out.
+ */
+@Composable
+private fun QuickPanelTileSection(scheme: MonoScheme) {
+    val context = LocalContext.current
+    val manualHint = "Upar se quick panel kholo, pencil (edit) dabao aur " +
+        "\"Aura\" tile ko upar wale hisse mein kheench lo. Phir tile tap " +
+        "karte hi baat shuru ho jayegi."
+    var hint by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                "Button dabao, system puchega — \"Add\" kar do. Phir upar se " +
+                    "quick panel khol ke Aura tile tap karo, baat shuru. " +
+                    "Session chalte hue tile dobara tap karne se band ho jayega."
+            } else {
+                "Is Android version par tile khud add karna padega. $manualHint"
+            },
+        )
+    }
+
+    Column {
+        MonoSectionLabel("Quick panel tile", scheme)
+        MonoCardGroup(scheme) {
+            MonoRow(
+                icon = Icons.Default.GridView,
+                title = "Quick panel mein Aura tile add karo",
+                subtitle = "Ek tap mein Aura se baat — panel se shuru, panel se band",
+                onClick = {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        hint = manualHint
+                    } else {
+                        // Never crash on this button: any failure (no status
+                        // bar service, OEM quirk) falls back to the manual
+                        // instructions instead.
+                        runCatching {
+                            val statusBarManager =
+                                context.getSystemService(StatusBarManager::class.java)
+                                    ?: error("StatusBarManager unavailable")
+                            statusBarManager.requestAddTileService(
+                                ComponentName(context, AuraTileService::class.java),
+                                "Aura",
+                                AndroidIcon.createWithResource(context, R.drawable.ic_qs_aura),
+                                ContextCompat.getMainExecutor(context),
+                                java.util.function.Consumer { result: Int ->
+                                    hint = when (result) {
+                                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
+                                            "Ho gaya! Aura tile quick panel mein add ho gaya — " +
+                                                "upar se panel khol ke tap karo, baat shuru."
+                                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                                            "Aura tile pehle se quick panel mein hai — upar se " +
+                                                "panel khol ke tap karo, baat shuru."
+                                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED ->
+                                            "Tile add nahi hua. Dobara try karo, ya khud add " +
+                                                "kar lo: $manualHint"
+                                        StatusBarManager.TILE_ADD_REQUEST_ERROR_REQUEST_IN_PROGRESS ->
+                                            "Ek request pehle se chal rahi hai — system ka " +
+                                                "prompt dekho, wahan \"Add\" kar do."
+                                        else -> "Tile add nahi ho paya. Khud add kar lo: $manualHint"
+                                }
+                                },
+                                )
+                        }.onFailure {
+                            hint = "Tile add nahi ho paya. Khud add kar lo: $manualHint"
+                        }
+                    }
+                },
+            )
+        }
+        Hint(hint, scheme)
     }
 }
 
