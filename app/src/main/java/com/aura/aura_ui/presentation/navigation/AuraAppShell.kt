@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.navigation
 
+import androidx.compose.foundation.border
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -647,7 +649,7 @@ private fun CapsuleTabs(
                         listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.12f)),
                     ),
                 )
-                .androidx.compose.foundation.border(
+                .border(
                     1.dp,
                     Color.White.copy(alpha = 0.22f),
                     Mono.ShapePill,
