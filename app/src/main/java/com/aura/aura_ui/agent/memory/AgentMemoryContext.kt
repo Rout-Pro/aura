@@ -31,7 +31,16 @@ object AgentMemoryContext {
         if (identity.isEmpty()) return ""
         return buildString {
             append("What you already know about this person:\n")
-            identity.forEach { append("• ${it.text}\n") }
+            // Per-entry cap, same budget as the companion context: relevant entries only,
+            // and one verbose memory must not crowd out the rest of the run's context.
+            identity.forEach {
+                val text = if (it.text.length <= MAX_ENTRY_CHARS) {
+                    it.text
+                } else {
+                    it.text.take(MAX_ENTRY_CHARS).trimEnd() + "…"
+                }
+                append("• $text\n")
+            }
         }.trimEnd()
     }
 
@@ -62,4 +71,7 @@ object AgentMemoryContext {
 
     /** Small on purpose — see the accuracy-budget note above. */
     const val MAX_IDENTITY = 8
+
+    /** Matches EncryptedMemoryService's per-entry context cap. */
+    const val MAX_ENTRY_CHARS = 280
 }
