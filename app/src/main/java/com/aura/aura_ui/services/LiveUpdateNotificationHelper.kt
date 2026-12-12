@@ -150,9 +150,9 @@ object LiveUpdateNotificationHelper {
         }
         val title = "AURA · $stateLabel"
         val text = when {
-            held -> "Session hold par hai — Resume dabao to baat jaari hogi"
-            muted -> "Mic band hai — AURA abhi sun nahi rahi"
-            else -> "Voice session chal raha hai"
+            held -> "Session on hold — tap Resume to continue"
+            muted -> "Microphone muted — AURA is not listening"
+            else -> "Voice session in progress"
         }
         val muteLabel = if (muted) "Unmute" else "Mute"
         val holdLabel = if (held) "Resume" else "Hold"
