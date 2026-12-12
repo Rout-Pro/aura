@@ -17,7 +17,7 @@ import java.util.zip.ZipInputStream
  * picker; text is extracted ON-DEVICE with no heavy dependency.
  *
  * Supported honestly:
- *  - TXT / MD / CSV / JSON and other text/* — read directly.
+ *  - TXT / MD / CSV / JSON and other text files — read directly.
  *  - DOCX — a zip; word/document.xml text is extracted.
  *  - PDF — text-showing operators (Tj / TJ) from plain and FlateDecode
  *    streams. Works for most text PDFs; scanned/image PDFs yield no text
