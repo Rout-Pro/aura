@@ -1089,6 +1089,20 @@ class AuraAccessibilityService : AccessibilityService() {
 
     fun performBackResult(): Boolean = performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
 
+    fun performNotificationsResult(): Boolean =
+        performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+
+    fun performQuickSettingsResult(): Boolean =
+        performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
+
+    /** GLOBAL_ACTION_LOCK_SCREEN exists from API 28; older devices report failure honestly. */
+    fun performLockResult(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+        } else {
+            false
+        }
+
     fun performRecentsResult(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
