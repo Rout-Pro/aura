@@ -232,7 +232,7 @@ fun OnboardingScreen(
     // Standard Ink / TextOnInk button colors matching AURA
     val buttonBg = if (scheme.isDark) Color.White else Mono.Ink
     val buttonFg = if (scheme.isDark) Mono.Ink else Mono.TextOnInk
-    val onboardingCanvas = Color(0xFFFCF4E6) // Signature Cream White
+    val onboardingCanvas = Color(0xFF000000) // preview: pure black
 
     Column(
         modifier = modifier
@@ -255,7 +255,7 @@ fun OnboardingScreen(
                 if (isPermissionStep) {
                     Surface(
                         shape = CircleShape,
-                        color = Color(0xFFEFE8DA),
+                        color = Color(0x1CFFFFFF),
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
@@ -265,7 +265,7 @@ fun OnboardingScreen(
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Back",
-                                tint = Color(0xFF141110),
+                                tint = Color(0xFFF5F5F7),
                                 modifier = Modifier.size(15.dp),
                             )
                         }
@@ -404,7 +404,7 @@ fun OnboardingScreen(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = if (scheme.isDark) Color(0xFF2B2B28) else Color(0xFF222220),
+                        color = Color(0xFF1C1C20),
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
@@ -571,8 +571,8 @@ private fun FloatingReasonCard(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF141110),
-        border = BorderStroke(1.dp, Color(0xFF2C2825)),
+        color = Color(0x12FFFFFF),
+        border = BorderStroke(1.dp, Color(0x12FFFFFF)),
         shadowElevation = 2.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -585,13 +585,13 @@ private fun FloatingReasonCard(
                 modifier = Modifier
                     .size(26.dp)
                     .clip(RoundedCornerShape(7.dp))
-                    .background(Color(0xFF261818)),
+                    .background(Color(0x1CFFFFFF)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     icon,
                     contentDescription = null,
-                    tint = Color(0xFFD62828), // Crisp Wine/Red
+                    tint = Color(0xFFF5F5F7),
                     modifier = Modifier.size(14.dp),
                 )
             }
@@ -603,7 +603,7 @@ private fun FloatingReasonCard(
                         fontSize = 10.sp,
                         letterSpacing = (-0.2).sp,
                     ),
-                    color = Color(0xFFFFFDF8),
+                    color = Color(0xFFF5F5F7),
                     maxLines = 1,
                 )
                 Text(
@@ -612,7 +612,7 @@ private fun FloatingReasonCard(
                         fontSize = 8.5.sp,
                         lineHeight = 11.sp,
                     ),
-                    color = Color(0xFFB0AAA0),
+                    color = Color(0xFF98989F),
                     maxLines = 2,
                 )
             }
@@ -944,8 +944,8 @@ private fun UserProfileAndOAuthStep(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, Color(0xFFE1E4EA)),
+                        color = Color(0x1CFFFFFF),
+                        border = BorderStroke(1.dp, Color(0x24FFFFFF)),
                         modifier = Modifier.size(34.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1005,7 +1005,7 @@ private fun UserProfileAndOAuthStep(
                         onClick = onSignIn,
                         enabled = !signingIn,
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, Color(0xFFDADCE0)),
+                        border = BorderStroke(1.dp, Color(0x24FFFFFF)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(
@@ -1667,7 +1667,7 @@ private fun GeminiKeyStep(onVerifiedChanged: (Boolean) -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (verifying) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Mono.Ink)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = scheme.textSecondary)
                         Spacer(Modifier.width(8.dp))
                         Text("Verifying Key...")
                     } else if (verified) {
