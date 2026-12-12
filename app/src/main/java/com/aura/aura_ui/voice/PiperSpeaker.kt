@@ -78,6 +78,8 @@ object PiperSpeaker {
         text: String,
         voice: LocalVoices.Voice,
         cache: Boolean = false,
+        /** Speaking-rate multiplier (profile pace × user speed slider); 1.0 = model default. */
+        speed: Float = 1.0f,
         onStart: () -> Unit = {},
         onDone: () -> Unit,
     ): Boolean {
@@ -93,8 +95,10 @@ object PiperSpeaker {
             try {
                 for (chunk in chunks) {
                     if (gen != generation.get()) break
-                    val file = if (cache) cacheFile(app, model, chunk) else null
-                    queue.put(file?.let { readCached(it, chunk) } ?: synthesize(app, chunk, model).also { c ->
+                    // Cached audio is speed-specific: a phrase cached at one pace must not
+                    // replay at that pace after the user changes the speed slider.
+                    val file = if (cache) cacheFile(app, model, chunk, speed) else null
+                    queue.put(file?.let { readCached(it, chunk) } ?: synthesize(app, chunk, model, speed).also { c ->
                         file?.let { writeCached(it, c) }
                     })
                 }
@@ -185,10 +189,15 @@ object PiperSpeaker {
         if (words.isNotBlank()) AgentStatusRegistry.setSpoken(words)
     }
 
-    private fun synthesize(context: Context, text: String, model: LocalVoiceModels.Model): Chunk {
+    private fun synthesize(
+        context: Context,
+        text: String,
+        model: LocalVoiceModels.Model,
+        speed: Float = 1.0f,
+    ): Chunk {
         val tts = engine(context, model)
         val started = System.currentTimeMillis()
-        val audio = tts.generate(text, 0, 1.0f)
+        val audio = tts.generate(text, 0, speed.coerceIn(0.5f, 2.0f))
         // The real-time factor on this device: < 1 keeps ahead of playback. Read this on a low-end phone.
         val seconds = audio.samples.size / audio.sampleRate.toFloat()
         val ms = System.currentTimeMillis() - started
@@ -197,8 +206,16 @@ object PiperSpeaker {
     }
 
     /** Keyed by voice: every Piper voice is speaker 0, so a speaker id alone would replay the old voice. */
-    private fun cacheFile(context: Context, model: LocalVoiceModels.Model, text: String): File =
-        File(context.filesDir, "tts-cache/${model.dirName}-${text.hashCode().toUInt()}.pcm")
+    private fun cacheFile(
+        context: Context,
+        model: LocalVoiceModels.Model,
+        text: String,
+        speed: Float = 1.0f,
+    ): File =
+        File(
+            context.filesDir,
+            "tts-cache/${model.dirName}-${text.hashCode().toUInt()}-${(speed * 100).toInt()}.pcm",
+        )
 
     /** File layout: sample rate (int), sample count (int), float samples. Null when missing or corrupt. */
     private fun readCached(file: File, text: String): Chunk? = runCatching {
