@@ -77,9 +77,9 @@ import kotlin.math.min
 // Everything else stays ink-on-canvas.
 // ============================================================================
 
-internal val OkGreen = Color(0xFF2E7D32)
+internal val OkGreen = Color(0xFF30D158)
 internal val FailRed = Mono.Blood
-internal val WarnAmber = Color(0xFFB26A00)
+internal val WarnAmber = Color(0xFFFFD60A)
 internal val LlmIndigo = Color(0xFF5457C4)
 
 /** Below this many characters a payload renders open; above it, it starts collapsed. */
