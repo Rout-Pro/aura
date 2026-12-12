@@ -1,7 +1,6 @@
 package com.aura.aura_ui
 
 import android.Manifest
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -13,7 +12,6 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -51,6 +49,9 @@ import com.aura.aura_ui.data.preferences.ThemeManager
 import com.aura.aura_ui.mcp.bridge.AppBrowserBridge
 import com.aura.aura_ui.presentation.navigation.AuraAppShell
 import com.aura.aura_ui.presentation.navigation.AuraRoutes
+import com.aura.aura_ui.presentation.permissions.PermissionRegistry
+import com.aura.aura_ui.presentation.permissions.PermissionRequestStore
+import com.aura.aura_ui.presentation.permissions.isPermanentlyDenied
 import com.aura.aura_ui.presentation.screens.*
 import com.aura.aura_ui.presentation.screens.onboarding.OnboardingScreen
 import com.aura.aura_ui.services.AssistantForegroundService
@@ -84,11 +85,23 @@ class MainActivity : FragmentActivity() {
             ActivityResultContracts.RequestMultiplePermissions(),
         ) { permissions ->
             Log.d(TAG, "Permission results: $permissions")
-            val allGranted = permissions.values.all { it }
-            Log.d(TAG, "All permissions granted: $allGranted")
-
-            if (!allGranted) {
-                Log.w(TAG, "Some runtime permissions were denied")
+            // A permanently denied microphone will never show the dialog again;
+            // say where it can be allowed instead of leaving voice silently dead.
+            val micGranted = permissions[Manifest.permission.RECORD_AUDIO]
+            if (micGranted == false &&
+                isPermanentlyDenied(
+                    granted = false,
+                    hasRequestedBefore = PermissionRequestStore.hasRequested(this, "microphone"),
+                    shouldShowRationale = shouldShowRequestPermissionRationale(
+                        Manifest.permission.RECORD_AUDIO,
+                    ),
+                )
+            ) {
+                Toast.makeText(
+                    this,
+                    "Microphone is blocked. Allow it in Android Settings > Apps > AURA > Permissions.",
+                    Toast.LENGTH_LONG,
+                ).show()
             }
         }
 
@@ -227,6 +240,12 @@ class MainActivity : FragmentActivity() {
     // Track if we're only here to request screen capture (finish after result)
     private var pendingScreenCaptureRequest = false
 
+    // Splash stays only while onCreate does its work; released in onResume.
+    // (Previously held for a fixed extra 750 ms on every cold start, which —
+    // stacked on process restart after a trip to system settings — was a
+    // visible chunk of the "permission grant lag".)
+    private var keepSplashScreen = true
+
     /**
      * This Activity uses a translucent, full-screen window. While it is being
      * backgrounded, Android can briefly leave that window in the input channel
@@ -249,14 +268,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Splash (Theme.Aura.Splash): mono field + ink badge; must install before super.
         val splashScreen = installSplashScreen()
-        
-        var keepSplashScreen = true
         splashScreen.setKeepOnScreenCondition { keepSplashScreen }
-        
-        lifecycleScope.launch {
-            delay(750) // 0.75 seconds delay
-            keepSplashScreen = false
-        }
 
         super.onCreate(savedInstanceState)
 
@@ -268,10 +280,10 @@ class MainActivity : FragmentActivity() {
         // Initialize onboarding preferences
         OnboardingPreferences.init(this)
 
-        // Check and initialize accessibility service
-        checkAccessibilityService()
-        
-        // Start visual feedback overlay service
+        // Start visual feedback overlay service (no-op without overlay access).
+        // Note: no accessibility status probe here — its result was discarded,
+        // and the IPC + per-service logging ran on the main thread before the
+        // first frame on every cold start.
         startVisualFeedbackService()
 
         // Phase 8: ALWAYS start the foreground service when the user opens the
@@ -350,13 +362,11 @@ class MainActivity : FragmentActivity() {
             return
         }
 
-        // Home-first entry: request the basic runtime permissions if missing, but ALWAYS
-        // land on the Home screen — the overlay opens only from "Start chatting". The
-        // Home health banner surfaces anything still broken with a one-tap fix.
-        if (!checkPermissions()) {
-            Log.d(TAG, "Basic permissions not granted - requesting")
-            requestPermissions()
-        }
+        // Home-first entry: land on Home without firing a permission dialog.
+        // Permissions are asked for when a feature needs them (onboarding, the
+        // Home health banner's one-tap fix, or "Start chatting" below) — never
+        // as a surprise stack of dialogs on launch, and never again on every
+        // cold start after the user has already said no.
         showAppShell()
     }
 
@@ -510,6 +520,19 @@ class MainActivity : FragmentActivity() {
     private fun openChatOverlay(seedCommand: String? = null) {
         if (!Settings.canDrawOverlays(this)) {
             fixFirstBrokenPermission()
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            // Voice chat cannot work without the microphone. Ask now — the one
+            // moment the reason is obvious — instead of opening a dead overlay.
+            Toast.makeText(
+                this,
+                "AURA needs microphone access to hear you.",
+                Toast.LENGTH_SHORT,
+            ).show()
+            requestPermissions()
             return
         }
         Log.i(TAG, "Opening chat overlay (seeded=${seedCommand != null})")
@@ -730,6 +753,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        keepSplashScreen = false
         // Restore normal interaction when the user brings Aura itself back.
         setMainWindowTouchPassthrough(false)
         // Home-first UX: the overlay opens only via "Start chatting" — never on resume.
@@ -814,36 +838,12 @@ class MainActivity : FragmentActivity() {
     }
 
     /**
-     * Check if AURA accessibility service is enabled
+     * Check if AURA accessibility service is enabled. Delegates to the
+     * permission registry (Settings.Secure string read) instead of an
+     * AccessibilityManager list IPC with per-service logging on the main thread.
      */
-    private fun checkAccessibilityService(): Boolean {
-        val accessibilityManager = getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
-        val enabledServices = accessibilityManager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-
-        Log.d(TAG, "Checking accessibility service status...")
-        Log.d(TAG, "Package name: $packageName")
-        Log.d(TAG, "Enabled services count: ${enabledServices.size}")
-
-        for (service in enabledServices) {
-            val serviceName = service.resolveInfo.serviceInfo.name
-            val servicePackage = service.resolveInfo.serviceInfo.packageName
-            Log.d(TAG, "Found service: $servicePackage/$serviceName")
-
-            // Check for both possible service paths
-            if (servicePackage == packageName &&
-                (
-                    serviceName == "com.aura.aura_ui.accessibility.AuraAccessibilityService" ||
-                        serviceName.endsWith("AuraAccessibilityService")
-                )
-            ) {
-                Log.i(TAG, "AURA Accessibility Service is enabled")
-                return true
-            }
-        }
-
-        Log.w(TAG, "AURA Accessibility Service is not enabled")
-        return false
-    }
+    private fun checkAccessibilityService(): Boolean =
+        PermissionRegistry.byId("accessibility")?.isGranted(this) ?: false
 
     /**
      * Start visual feedback overlay service
@@ -857,50 +857,44 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun checkPermissions(): Boolean {
-        val audioPermission =
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-        val internetPermission =
-            checkSelfPermission(Manifest.permission.INTERNET) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-        val overlayPermission = Settings.canDrawOverlays(this)
-
-        Log.d(TAG, "Permissions - Audio: $audioPermission, Internet: $internetPermission, Overlay: $overlayPermission")
-
-        return audioPermission && internetPermission && overlayPermission
-    }
-
-    private fun requestPermissions() {
-        Log.d(TAG, "Requesting permissions")
-        
-        // Build list of permissions based on Android version
-        val permissionsList = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        
+    /**
+     * Runtime permissions AURA needs for voice chat that are not granted yet.
+     * Already-granted permissions are excluded, so a repeat call after a
+     * partial grant only asks for what is actually missing.
+     */
+    private fun missingRuntimePermissions(): List<String> {
+        val wanted = mutableListOf(Manifest.permission.RECORD_AUDIO)
         // Bluetooth headset routing (voice output to earbuds) needs this on Android 12+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            permissionsList.add(Manifest.permission.BLUETOOTH_CONNECT)
+            wanted.add(Manifest.permission.BLUETOOTH_CONNECT)
         }
-        // Add POST_NOTIFICATIONS for Android 13+
+        // Notifications for task progress on Android 13+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissionsList.add(Manifest.permission.POST_NOTIFICATIONS)
+            wanted.add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        // Add POST_PROMOTED_NOTIFICATIONS for Android 16+ Live Update / Fluid Cloud
+        // Live Update / Fluid Cloud promoted notifications on Android 16+
         if (Build.VERSION.SDK_INT >= 36) {
-            permissionsList.add("android.permission.POST_PROMOTED_NOTIFICATIONS")
+            wanted.add("android.permission.POST_PROMOTED_NOTIFICATIONS")
         }
-        
-        permissionLauncher.launch(permissionsList.toTypedArray())
-
-        if (!Settings.canDrawOverlays(this)) {
-            val intent =
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
-                    data = Uri.parse("package:$packageName")
-                }
-            overlayPermissionLauncher.launch(intent)
+        return wanted.filter {
+            checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED
         }
     }
 
+    /**
+     * Ask for the missing runtime permissions only. Special access (overlay,
+     * accessibility) is deliberately NOT launched from here: firing the
+     * runtime dialog and a system settings page back-to-back raced two system
+     * screens against each other. fixFirstBrokenPermission() sequences those
+     * one at a time.
+     */
+    private fun requestPermissions() {
+        val missing = missingRuntimePermissions()
+        if (missing.isEmpty()) return
+        Log.d(TAG, "Requesting runtime permissions: $missing")
+        PermissionRequestStore.markRequested(this, "microphone")
+        permissionLauncher.launch(missing.toTypedArray())
+    }
 
     override fun onDestroy() {
         super.onDestroy()
