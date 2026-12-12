@@ -70,7 +70,7 @@ fun AuraScreenScaffold(
                 color = scheme.textPrimary,
             )
             if (subtitle != null) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = scheme.textSecondary)
             }
             Spacer(Modifier.height(Mono.Space.md))
