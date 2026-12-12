@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.screens.trace
 
+import com.aura.aura_ui.presentation.components.ambientGlow
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -71,7 +73,7 @@ internal fun RawBodyDialog(file: File, title: String, onDismiss: () -> Unit) {
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(scheme.canvas)) {
+        Column(Modifier.fillMaxSize().ambientGlow()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
