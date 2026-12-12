@@ -54,10 +54,10 @@ data class CapsuleScheme(
 
 private val CapsuleLight = CapsuleScheme(
     isDark = true,
-    canvas = Color(0xFF000000),
+    canvas = Color(0xFF050507),
     card = Color(0x12FFFFFF),
-    cardSoft = Color(0x1CFFFFFF),
-    line = Color(0x12FFFFFF),
+    cardSoft = Color(0x1FFFFFFF), // white 12% strong glass
+    line = Color(0x24FFFFFF), // white 14% hairline
     char = Color(0xFF1C1C20),
     charDeep = Color(0xFF101013),
     onChar = Color(0xFFF5F5F7),
@@ -68,10 +68,10 @@ private val CapsuleLight = CapsuleScheme(
     accent = Color(0xFFF5F5F7),
     accentSoft = Color(0x1CFFFFFF),
     onAccent = Color(0xFF000000),
-    heroCore = Color(0xFF2A2740),
+    heroCore = Color(0xFF232033),
     heroMid = Color(0xFF15151C),
     heroEdge = Color(0xFF0A0A0C),
-    capsule = Color(0xD91C1C20),
+    capsule = Color(0x8C141418), // translucent dock glass (preview rgba(18,18,22,.55))
     onCapsule = Color(0xFFF5F5F7),
     onCapsuleDim = Color(0xFF98989F),
     ok = Color(0xFF30D158),
@@ -81,10 +81,10 @@ private val CapsuleLight = CapsuleScheme(
 // dark sheet cards, and the hero/peach light glowing FROM the dark.
 private val CapsuleDark = CapsuleScheme(
     isDark = true,
-    canvas = Color(0xFF000000),
+    canvas = Color(0xFF050507),
     card = Color(0x12FFFFFF),
-    cardSoft = Color(0x1CFFFFFF),
-    line = Color(0x12FFFFFF),
+    cardSoft = Color(0x1FFFFFFF), // white 12% strong glass
+    line = Color(0x24FFFFFF), // white 14% hairline
     char = Color(0xFF1C1C20),
     charDeep = Color(0xFF101013),
     onChar = Color(0xFFF5F5F7),
@@ -95,10 +95,10 @@ private val CapsuleDark = CapsuleScheme(
     accent = Color(0xFFF5F5F7),
     accentSoft = Color(0x1CFFFFFF),
     onAccent = Color(0xFF000000),
-    heroCore = Color(0xFF2A2740),
+    heroCore = Color(0xFF232033),
     heroMid = Color(0xFF15151C),
     heroEdge = Color(0xFF0A0A0C),
-    capsule = Color(0xD91C1C20),
+    capsule = Color(0x8C141418), // translucent dock glass (preview rgba(18,18,22,.55))
     onCapsule = Color(0xFFF5F5F7),
     onCapsuleDim = Color(0xFF98989F),
     ok = Color(0xFF30D158),
@@ -106,9 +106,9 @@ private val CapsuleDark = CapsuleScheme(
 
 object Capsule {
     /** One radius language, softer than Mono's (reference uses large soft radii). */
-    val ShapeHero = RoundedCornerShape(26.dp)
-    val ShapeCard = RoundedCornerShape(26.dp)
-    val ShapeChipWell = RoundedCornerShape(12.dp)
+    val ShapeHero = RoundedCornerShape(36.dp) // preview hero radius
+    val ShapeCard = RoundedCornerShape(30.dp) // preview --radius
+    val ShapeChipWell = RoundedCornerShape(13.dp)
     val ShapePill = RoundedCornerShape(percent = 50)
 
     @Composable
