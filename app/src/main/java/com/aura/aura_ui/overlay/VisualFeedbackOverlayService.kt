@@ -33,12 +33,38 @@ class VisualFeedbackOverlayService : Service() {
     
     companion object {
         private const val TAG = "VisualFeedback"
+
+        @Volatile
         private var instance: VisualFeedbackOverlayService? = null
-        
+
+        // True between startIfNeeded() and onCreate, so two callers racing in
+        // the same frame cannot both fire startService for one service.
+        private val starting = java.util.concurrent.atomic.AtomicBoolean(false)
+
         // Main thread handler for UI operations
         private val mainHandler = Handler(Looper.getMainLooper())
-        
+
         fun getInstance(): VisualFeedbackOverlayService? = instance
+
+        /**
+         * Start the service only if it is not already running (or starting)
+         * and overlay access is granted. Safe to call on every app open —
+         * repeats are a volatile read, not another onStartCommand delivery.
+         */
+        fun startIfNeeded(context: Context) {
+            if (instance != null) return
+            if (!canDrawOverlays(context)) {
+                Log.w(TAG, "Overlay permission not granted, visual feedback disabled")
+                return
+            }
+            if (!starting.compareAndSet(false, true)) return
+            runCatching {
+                context.startService(Intent(context, VisualFeedbackOverlayService::class.java))
+            }.onFailure {
+                starting.set(false)
+                Log.w(TAG, "Visual feedback service start failed", it)
+            }
+        }
         
         /**
          * Check if overlays can be drawn
@@ -62,7 +88,7 @@ class VisualFeedbackOverlayService : Service() {
             durationMs: Long = 520
         ) {
             mainHandler.post {
-                instance?.tapRippleOverlay?.showRipple(x, y, maxRadiusDp, durationMs)
+                instance?.showTapRippleInternal(x, y, maxRadiusDp, durationMs)
             }
         }
         
@@ -134,20 +160,39 @@ class VisualFeedbackOverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        starting.set(false)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        
-        if (canDrawOverlays(this)) {
-            setupOverlays()
-            Log.i(TAG, "✨ Visual feedback overlays initialized")
-        } else {
-            Log.w(TAG, "⚠️ SYSTEM_ALERT_WINDOW permission not granted")
-        }
+
+        // Deliberately NO window here. This used to addView() a full-screen
+        // MATCH_PARENT overlay in onCreate — a whole extra SurfaceFlinger
+        // layer over every app, created on the main thread at the exact
+        // moment the user returned from granting "Display over other apps"
+        // (and kept, GONE but attached, for the service's whole life). The
+        // ripple window is now created lazily on the first ripple actually
+        // shown (see showTapRippleInternal), exactly like the HITL window
+        // already was. Bonus: a service started before the permission was
+        // granted now starts working once it is, instead of staying dead
+        // until the next process restart.
+        Log.i(TAG, "✨ Visual feedback service ready (window is lazy)")
+    }
+
+    /** First ripple creates the window; later ones reuse it. Main thread only. */
+    private fun showTapRippleInternal(
+        x: Float,
+        y: Float,
+        maxRadiusDp: Float,
+        durationMs: Long,
+    ) {
+        if (!canDrawOverlays(this)) return
+        setupOverlays()
+        tapRippleOverlay?.showRipple(x, y, maxRadiusDp, durationMs)
     }
     
     override fun onDestroy() {
         super.onDestroy()
         removeOverlays()
         instance = null
+        starting.set(false)
         Log.i(TAG, "Visual feedback service stopped")
     }
     
