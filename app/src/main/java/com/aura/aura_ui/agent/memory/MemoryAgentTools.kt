@@ -103,8 +103,15 @@ class MemoryAgentTools(
                 "Already knew that — confirmed again (${outcome.entry.confirmations}×)."
             EncryptedMemoryService.SaveKind.REPLACED ->
                 "Updated: \"${outcome.previousText}\" → \"${outcome.entry.text}\""
+            EncryptedMemoryService.SaveKind.SKIPPED ->
+                "Not saved: the user has paused memory saving in Settings → Memory. " +
+                    "Do not claim to remember this."
         }
-        return ok("$msg (id ${outcome.entry.id})")
+        return if (outcome.kind == EncryptedMemoryService.SaveKind.SKIPPED) {
+            ok(msg)
+        } else {
+            ok("$msg (id ${outcome.entry.id})")
+        }
     }
 
     /**
