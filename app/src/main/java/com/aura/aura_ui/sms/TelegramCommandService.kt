@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * same chat via sendMessage.
  *
  * Mechanism: a light foreground service (specialUse type, like the wake-word
- * service) that long-polls Bot API getUpdates with a 25s timeout — only while
+ * service) that long-polls Bot API getUpdates with a 45s timeout — only while
  * the "Telegram commands" toggle is ON and a bot token + chat id are saved.
  * WorkManager was rejected: its 15-minute minimum period makes commands feel
  * broken. The honest cost of long-polling is battery: the process and a TCP
@@ -497,7 +497,10 @@ class TelegramCommandService : Service() {
         private const val CHANNEL_ID = "telegram_commands"
         private const val NOTIFICATION_ID = 4713
 
-        private const val LONG_POLL_SECONDS = 25
+        // 45s server hold: Telegram returns the instant an update arrives,
+        // so command latency is unchanged, while idle radio wake-ups drop
+        // ~44% versus the old 25s cycle. Read timeout adds grace on top.
+        private const val LONG_POLL_SECONDS = 45
         private const val READ_TIMEOUT_GRACE_SECONDS = 15
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val SEND_READ_TIMEOUT_MS = 15_000

@@ -10,7 +10,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -209,6 +211,29 @@ fun EdgeLightOverlay(
     cornerRadius: Dp = 30.dp,
     modifier: Modifier = Modifier,
 ) {
+    EdgeLightOverlay(
+        settings = settings,
+        agentState = agentState,
+        audioLevel = rememberUpdatedState(audioLevel),
+        cornerRadius = cornerRadius,
+        modifier = modifier,
+    )
+}
+
+/**
+ * [audioLevel] as [State]: the live level changes many times a second while
+ * listening/speaking, and reading it as a plain Float in the app shell
+ * recomposed the whole shell (NavHost included) on every update. Passing
+ * the State through confines recomposition to this overlay alone.
+ */
+@Composable
+fun EdgeLightOverlay(
+    settings: EdgeLightSettings,
+    agentState: EdgeLightAgentState = EdgeLightAgentState.IDLE,
+    audioLevel: State<Float>,
+    cornerRadius: Dp = 30.dp,
+    modifier: Modifier = Modifier,
+) {
     if (!settings.enabled) return
 
     // An active agent state ALWAYS wins over the chosen preset: listening
@@ -227,7 +252,7 @@ fun EdgeLightOverlay(
 
     // Smooth the raw mic level so the glow swells instead of jittering.
     val level by animateFloatAsState(
-        targetValue = audioLevel.coerceIn(0f, 1f),
+        targetValue = audioLevel.value.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 90, easing = LinearEasing),
         label = "edgeLightLevel",
     )

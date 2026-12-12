@@ -89,7 +89,10 @@ import com.aura.aura_ui.presentation.components.PermissionToggleRow
 import com.aura.aura_ui.presentation.components.permissionIcon
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
 import com.aura.aura_ui.presentation.permissions.PermissionRegistry
+import com.aura.aura_ui.presentation.permissions.PermissionRequestStore
+import com.aura.aura_ui.presentation.permissions.openAppPermissionSettings
 import com.aura.aura_ui.presentation.permissions.openPermissionSystemPage
+import com.aura.aura_ui.presentation.permissions.rememberPermissionStatuses
 import com.aura.aura_ui.services.WakeWordListeningService
 import com.aura.aura_ui.ui.theme.Mono
 import com.aura.aura_ui.ui.theme.MonoScheme
@@ -115,6 +118,7 @@ fun MonoSettingsScreen(
     onOpenEdgeLight: () -> Unit = {},
     onOpenRemoteSms: () -> Unit = {},
     onOpenNotes: () -> Unit = {},
+    onOpenIntelligence: () -> Unit = {},
     /**
      * Debug builds only. Null in release, which is what keeps the eval cockpit out of a shipped
      * app: the row cannot render if the callback does not exist, so there is no way to reach the
@@ -152,6 +156,14 @@ fun MonoSettingsScreen(
     val runtimeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { refresh++ }
+
+    // Whole-registry permission status refreshed on IO after ON_RESUME,
+    // instead of one main-thread IPC per row in composition on the
+    // return-from-system-settings frame (see PermissionStatusState).
+    val permissionStatuses = rememberPermissionStatuses(
+        refresh,
+        onlyIds = remember { PermissionRegistry.tier1.map { it.id }.toSet() },
+    )
 
     AuraScreenScaffold(title = "Settings", subtitle = "How the app behaves.", modifier = modifier) {
         // ── Profile — the real account, not a placeholder ────────────────────
@@ -196,12 +208,22 @@ fun MonoSettingsScreen(
         MonoCardGroup(scheme) {
             PermissionRegistry.tier1.forEachIndexed { index, permission ->
                 if (index > 0) MonoDivider()
-                val granted = remember(permission.id, refresh) { permission.isGranted(context) }
                 PermissionToggleRow(
                     permission = permission,
-                    granted = granted,
+                    granted = permissionStatuses.isGranted(permission.id),
+                    permanentlyDenied = permissionStatuses.isPermanentlyDenied(permission.id),
                     icon = permissionIcon(permission.id),
-                    onRequestRuntime = { runtimeLauncher.launch(it.toTypedArray()) },
+                    onRequestRuntime = {
+                        // Permanently denied: the dialog will never show
+                        // again, so route to App Info where it can still be
+                        // allowed instead of a tap that silently does nothing.
+                        if (permissionStatuses.isPermanentlyDenied(permission.id)) {
+                            openAppPermissionSettings(context)
+                        } else {
+                            PermissionRequestStore.markRequested(context, permission.id)
+                            runtimeLauncher.launch(it.toTypedArray())
+                        }
+                    },
                     onOpenSystem = {
                         openPermissionSystemPage(context, permission, onScreenCapture = onRequestScreenCapture)
                     },
@@ -278,6 +300,13 @@ fun MonoSettingsScreen(
                 title = "Quick Notes",
                 subtitle = "Type or dictate notes, stored only on this device.",
                 onClick = onOpenNotes,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Insights,
+                title = "Intelligence",
+                subtitle = "Proactive suggestions, routines & quiet hours.",
+                onClick = onOpenIntelligence,
             )
             MonoDivider()
             MonoRow(

@@ -95,6 +95,13 @@ class AuraTTSManager(context: Context) {
         voiceId: String,
         cache: Boolean = false,
         loud: Boolean = false,
+        /**
+         * Preview-only overrides (Settings → Voice profile preview): hear the profile being
+         * previewed on every engine, not the currently saved one. Null = saved settings.
+         */
+        elevenLabsVoiceId: String? = null,
+        rateOverride: Float? = null,
+        pitchOverride: Float? = null,
         onStart: () -> Unit = {},
         onOutcome: ((spoken: Boolean, engine: String) -> Unit)? = null,
         onComplete: (() -> Unit)? = null,
@@ -121,17 +128,18 @@ class AuraTTSManager(context: Context) {
         val elevenLabsTried = ElevenLabsSpeaker.speak(
             appContext, text,
             loud = loud,
-            speed = VoicePreferences.effectiveRate(appContext),
+            speed = rateOverride ?: VoicePreferences.effectiveRate(appContext),
+            voiceIdOverride = elevenLabsVoiceId,
             onStart = { startOnce() },
             onDone = { finishOnce(true, "ElevenLabs") },
             onFailure = { reason ->
                 Log.w(TAG, "ElevenLabs unavailable ($reason); trying Piper")
-                speakPiperOrSystem(text, voiceId, cache, loud, gen, started, ::startOnce, ::finishOnce)
+                speakPiperOrSystem(text, voiceId, cache, loud, gen, started, rateOverride, pitchOverride, ::startOnce, ::finishOnce)
             },
         )
         if (elevenLabsTried) return
         // 2) Piper, then 3) system fallback.
-        speakPiperOrSystem(text, voiceId, cache, loud, gen, started, ::startOnce, ::finishOnce)
+        speakPiperOrSystem(text, voiceId, cache, loud, gen, started, rateOverride, pitchOverride, ::startOnce, ::finishOnce)
     }
 
     private fun speakPiperOrSystem(
@@ -141,6 +149,8 @@ class AuraTTSManager(context: Context) {
         loud: Boolean,
         gen: Int,
         started: AtomicBoolean,
+        rateOverride: Float?,
+        pitchOverride: Float?,
         startOnce: () -> Unit,
         finishOnce: (spoken: Boolean, engine: String) -> Unit,
     ) {
@@ -155,7 +165,7 @@ class AuraTTSManager(context: Context) {
             for (voice in candidates) {
                 val startedPiper = PiperSpeaker.speak(
                     appContext, text, voice, cache,
-                    speed = VoicePreferences.effectiveRate(appContext),
+                    speed = rateOverride ?: VoicePreferences.effectiveRate(appContext),
                     loud = loud,
                     onStart = startOnce,
                     onError = {
@@ -167,7 +177,7 @@ class AuraTTSManager(context: Context) {
                         } else {
                             // Nothing heard yet: last-resort system voice, not silence.
                             Log.w(TAG, "Piper failed; using system voice (fallback only)")
-                            speakSystem(text, voiceId, loud, gen, startOnce, finishOnce)
+                            speakSystem(text, voiceId, loud, gen, rateOverride, pitchOverride, startOnce, finishOnce)
                         }
                     },
                 ) { finishOnce(true, "Piper") }
@@ -175,7 +185,7 @@ class AuraTTSManager(context: Context) {
             }
             Log.w(TAG, "No Piper voice downloaded; using system voice (fallback only)")
         }
-        speakSystem(text, voiceId, loud, gen, startOnce, finishOnce)
+        speakSystem(text, voiceId, loud, gen, rateOverride, pitchOverride, startOnce, finishOnce)
     }
 
     /** Last resort: the phone's built-in voice. Only reached when nothing above can speak. */
@@ -184,6 +194,8 @@ class AuraTTSManager(context: Context) {
         voiceId: String,
         loud: Boolean,
         gen: Int,
+        rateOverride: Float?,
+        pitchOverride: Float?,
         startOnce: () -> Unit,
         finishOnce: (spoken: Boolean, engine: String) -> Unit,
     ) {
@@ -197,7 +209,7 @@ class AuraTTSManager(context: Context) {
                 // Engine still binding (a fresh manager, e.g. remote SAY): speak as soon
                 // as it is ready instead of dropping the line. Superseded lines are
                 // dropped by the generation check above when the retry runs.
-                pendingSystem = { speakSystem(text, voiceId, loud, gen, startOnce, finishOnce) }
+                pendingSystem = { speakSystem(text, voiceId, loud, gen, rateOverride, pitchOverride, startOnce, finishOnce) }
             }
             return
         }
@@ -209,7 +221,7 @@ class AuraTTSManager(context: Context) {
         // sentence passes through — publishing here rather than at the call sites is what
         // stops a future speech path from silently missing the strip.
         com.aura.aura_ui.services.AgentStatusRegistry.setSpoken(text)
-        applyVoice(voiceId, text)
+        applyVoice(voiceId, text, rateOverride, pitchOverride)
         val utteranceId = UUID.randomUUID().toString()
         pendingCallbacks[utteranceId] = { finishOnce(true, "system voice (fallback only)") }
         pendingErrorCallbacks[utteranceId] =
@@ -263,17 +275,20 @@ class AuraTTSManager(context: Context) {
 
     // ─── Voice selection ──────────────────────────────────────────────────────
 
-    private fun applyVoice(voiceId: String, text: String) {
+    private fun applyVoice(voiceId: String, text: String, rateOverride: Float?, pitchOverride: Float?) {
         // Profile pace/pitch + user sliders, read per utterance so a Settings change
-        // applies to the very next sentence without restarting anything.
-        tts?.setSpeechRate(VoicePreferences.effectiveRate(appContext))
-        tts?.setPitch(VoicePreferences.effectivePitch(appContext))
+        // applies to the very next sentence without restarting anything. Preview
+        // overrides carry the previewed profile's own pace/pitch instead.
+        tts?.setSpeechRate(rateOverride ?: VoicePreferences.effectiveRate(appContext))
+        tts?.setPitch(pitchOverride ?: VoicePreferences.effectivePitch(appContext))
         val base = voiceProfiles[voiceId] ?: VoiceProfile(Locale.US, "female", 0)
         // Language choice wins over the voice's own locale (Hindi → hi-IN, Hinglish → en-IN),
         // and the persona profile wins over the voice's gender, so Male/Female/Neutral is
         // audible even when the system voice is the one speaking.
         val locale = VoicePreferences.ttsLocale(appContext, text) ?: base.locale
-        val gender = when (VoicePreferences.profile(appContext)) {
+        // Preview (overrides present): the previewed voice's own gender, not the saved
+        // profile's — otherwise previewing Male while Female is saved sounds female.
+        val gender = if (pitchOverride != null) base.gender else when (VoicePreferences.profile(appContext)) {
             com.aura.aura_ui.data.preferences.VoiceProfile.FEMALE -> "female"
             com.aura.aura_ui.data.preferences.VoiceProfile.MALE -> "male"
             com.aura.aura_ui.data.preferences.VoiceProfile.NEUTRAL -> base.gender

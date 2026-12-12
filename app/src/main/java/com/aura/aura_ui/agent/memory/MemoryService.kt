@@ -223,7 +223,10 @@ class EncryptedMemoryService(
             val updated = prev.copy(
                 type = type,
                 text = scrubbed,
-                sensitive = sensitive,
+                // A manual "mark sensitive" is the user's privacy call: a model restate or
+                // replacement must never silently clear it and leak the entry back into the
+                // unprompted session context. Only setSensitive(false) in Settings clears it.
+                sensitive = sensitive || prev.sensitive,
                 // A changed claim starts its evidence count over; a restated one gains weight.
                 confirmations = if (restated) prev.confirmations + 1 else 1,
                 lastConfirmedAtEpochMs = now,
@@ -480,7 +483,9 @@ class EncryptedMemoryService(
                 if (it.id == id) {
                     it.copy(
                         text = PiiFirewall.scrub(clean),
-                        sensitive = PiiFirewall.isLikelySensitive(clean),
+                        // Editing can raise sensitivity, never silently drop a manual
+                        // "mark sensitive" — that toggle is the user's to clear.
+                        sensitive = it.sensitive || PiiFirewall.isLikelySensitive(clean),
                         lastConfirmedAtEpochMs = clock(),
                     )
                 } else {

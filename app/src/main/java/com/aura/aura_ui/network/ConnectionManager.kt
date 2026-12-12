@@ -41,6 +41,9 @@ class ConnectionManager @Inject constructor() {
         private const val PONG_TIMEOUT_MS = 12_000L
         private const val INITIAL_BACKOFF_MS = 1_000L
         private const val MAX_BACKOFF_MS = 30_000L
+
+        /** Offline queue ceiling; beyond it the oldest message is dropped. */
+        private const val MAX_QUEUED_MESSAGES = 256
     }
 
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
@@ -48,7 +51,14 @@ class ConnectionManager @Inject constructor() {
 
     var onMessage: ((String) -> Unit)? = null
 
-    private val messageQueue = Channel<String>(capacity = Channel.UNLIMITED)
+    // Bounded, drop-oldest: while the legacy backend is unreachable every
+    // send() used to queue forever (UNLIMITED), so a long outage grew memory
+    // without limit and then replayed a stale burst on reconnect. 256 recent
+    // messages is far beyond any real device-control burst.
+    private val messageQueue = Channel<String>(
+        capacity = MAX_QUEUED_MESSAGES,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
     private val reconnectAttempt = AtomicInteger(0)
 
     private val internalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -83,6 +93,9 @@ class ConnectionManager @Inject constructor() {
         heartbeatJob?.cancel()
         webSocket?.close(1001, "URL changed")
         webSocket = null
+        if (_state.value != ConnectionState.Stopped) {
+            _state.value = ConnectionState.Disconnected
+        }
         reconnectAttempt.set(0)
         connect()
     }
@@ -109,6 +122,16 @@ class ConnectionManager @Inject constructor() {
 
     private fun connect() {
         if (_state.value == ConnectionState.Stopped) return
+        // Duplicate-start guard: start()/updateServerUrl()/reconnect can race
+        // (service onStartCommand + pref listener + failure callback), and
+        // each unguarded connect() opened another WebSocket whose callbacks
+        // then fought over state and scheduled competing reconnects.
+        if (webSocket != null &&
+            (_state.value == ConnectionState.Connecting ||
+                _state.value is ConnectionState.Connected)
+        ) {
+            return
+        }
 
         val wsUrl = serverUrl
             .replace("http://", "ws://")
@@ -143,6 +166,9 @@ class ConnectionManager @Inject constructor() {
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 AgentLogger.Net.w("WebSocket closed: $code $reason")
+                if (this@ConnectionManager.webSocket === webSocket) {
+                    this@ConnectionManager.webSocket = null
+                }
                 heartbeatJob?.cancel()
                 if (code == 1000 && _state.value == ConnectionState.Stopped) {
                     _state.value = ConnectionState.Stopped
@@ -153,6 +179,9 @@ class ConnectionManager @Inject constructor() {
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 AgentLogger.Net.e("WebSocket failure: ${t.message}")
+                if (this@ConnectionManager.webSocket === webSocket) {
+                    this@ConnectionManager.webSocket = null
+                }
                 heartbeatJob?.cancel()
                 scheduleReconnect()
             }

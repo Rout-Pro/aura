@@ -12,6 +12,8 @@ import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -50,6 +52,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -57,6 +63,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.aura.aura_ui.presentation.components.auraPressScale
+import com.aura.aura_ui.presentation.components.rememberReducedMotion
 import com.aura.aura_ui.presentation.utils.HapticUtils
 import com.aura.aura_ui.ui.theme.CapsuleScheme
 import kotlinx.coroutines.Dispatchers
@@ -294,10 +302,11 @@ private fun isInstalled(pm: PackageManager, pkg: String): Boolean =
     runCatching { pm.getApplicationInfo(pkg, 0).enabled }.getOrDefault(false)
 
 /**
- * The curved app marquee. It is deliberately a browsing surface: horizontal
- * dragging rotates it, while tapping does nothing. Starting a chat remains an
- * explicit action in the Talk to AURA pill below the marquee, so an exploratory
- * tap cannot open the overlay by accident.
+ * The curved app marquee. The band itself is a browsing surface: horizontal
+ * dragging rotates it and tapping a logo does nothing, so an exploratory tap
+ * cannot open the overlay by accident. The centred prompt caption below the
+ * band is the explicit action — tapping it runs that prompt through the same
+ * seeded-command path as the quick chips ([onPromptTap]).
  */
 @Composable
 fun AppPromptMarquee(
@@ -306,6 +315,7 @@ fun AppPromptMarquee(
     dwellMillis: Long = 2200,
     travelMillis: Int = 700,
     scale: Float = 1f,
+    onPromptTap: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -371,8 +381,11 @@ fun AppPromptMarquee(
     // User dragging owns the animation until it snaps to the nearest app. Keying
     // the loop by isDragging cancels an automatic travel as soon as a finger
     // arrives, so the two motions never fight over the same Animatable.
-    LaunchedEffect(items.size, lifecycle, isDragging, isSettling) {
-        if (isDragging || isSettling) return@LaunchedEffect
+    val reducedMotion = rememberReducedMotion()
+    LaunchedEffect(items.size, lifecycle, isDragging, isSettling, reducedMotion) {
+        // Reduced motion: the band stays where the user leaves it; dragging
+        // still works, it just never advances on its own.
+        if (isDragging || isSettling || reducedMotion) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 delay(dwellMillis)
@@ -506,6 +519,7 @@ fun AppPromptMarquee(
             modifier = Modifier.fillMaxWidth().height(CAPTION_HEIGHT),
             contentAlignment = Alignment.TopCenter,
         ) {
+            val captionInteraction = remember { MutableInteractionSource() }
             Text(
                 text = "“${centred.prompt}”",
                 // Preview try-quote: serif italic.
@@ -520,6 +534,15 @@ fun AppPromptMarquee(
                 maxLines = 2,
                 modifier = Modifier
                     .padding(horizontal = 24.dp)
+                    .auraPressScale(captionInteraction, pressedScale = 0.97f)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Try saying: ${centred.prompt}"
+                    }
+                    .clickable(
+                        interactionSource = captionInteraction,
+                        indication = null,
+                    ) { onPromptTap(centred.prompt) }
                     .graphicsLayer { alpha = MarqueeGeometry.captionAlpha(visualPosition) },
             )
         }

@@ -58,6 +58,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.crashlytics.FirebaseCrashlytics
@@ -93,6 +97,7 @@ import com.aura.aura_ui.presentation.screens.agent.HooksScreen
 import com.aura.aura_ui.presentation.screens.agent.ToolsScreen
 import androidx.compose.ui.graphics.Color
 import com.aura.aura_ui.presentation.components.auraPressScale
+import com.aura.aura_ui.presentation.components.rememberReducedMotion
 import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
@@ -116,6 +121,17 @@ import com.aura.aura_ui.presentation.screens.EdgeLightSettingsScreen
 import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.services.VoiceStatusRegistry
 import com.aura.aura_ui.services.AutomationPillRegistry
+import com.aura.aura_ui.intelligence.IntelligenceDashboardScreen
+import com.aura.aura_ui.ecosystem.AgentNetworkScreen
+import com.aura.aura_ui.ecosystem.CommandCenterScreen
+import com.aura.aura_ui.ecosystem.CreatorStudioScreen
+import com.aura.aura_ui.ecosystem.DeviceIntelligenceScreen
+import com.aura.aura_ui.ecosystem.KnowledgeHubScreen
+import com.aura.aura_ui.ecosystem.ModelManagerScreen
+import com.aura.aura_ui.ecosystem.SecurityScreen
+import com.aura.aura_ui.ecosystem.WebResearchScreen
+import com.aura.aura_ui.ecosystem.WorkflowBuilderScreen
+import com.aura.aura_ui.ecosystem.WorkspaceScreen
 
 // ============================================================================
 // APP SHELL — the single-activity navigation host that replaces both the old
@@ -137,9 +153,22 @@ object AuraRoutes {
     const val AGENT_HOOKS = "agent/hooks"
     const val AGENT_SKILLS = "agent/skills"
     const val AGENT_MEMORY = "agent/memory"
+    const val AGENT_INTELLIGENCE = "agent/intelligence"
     const val AGENT_MCP_SERVERS = "agent/mcp_servers"
     const val AGENT_COMPANION = "agent/companion"
     const val AGENT_VOICE = "agent/voice"
+
+    // AURA 4.0 ecosystem — all inside the Agent section, no new bottom tab.
+    const val AGENT_COMMAND_CENTER = "agent/command_center"
+    const val AGENT_NETWORK = "agent/network"
+    const val AGENT_WORKSPACE = "agent/workspace"
+    const val AGENT_KNOWLEDGE_HUB = "agent/knowledge_hub"
+    const val AGENT_CREATOR_STUDIO = "agent/creator_studio"
+    const val AGENT_WEB_RESEARCH = "agent/web_research"
+    const val AGENT_MODEL_MANAGER = "agent/model_manager"
+    const val AGENT_WORKFLOW_BUILDER = "agent/workflow_builder"
+    const val AGENT_DEVICE = "agent/device"
+    const val AGENT_SECURITY = "agent/security"
 
     const val SETTINGS_TAVILY = "settings/tavily"
     const val SETTINGS_MCP_CENTER = "settings/mcp_center"
@@ -239,7 +268,9 @@ fun AuraAppShell(
             remember(edgeContext) { EdgeLightPrefs.hydrate(edgeContext) }
             val edgeSettings by EdgeLightPrefs.settings.collectAsState()
             val voiceStatus by VoiceStatusRegistry.status.collectAsState()
-            val edgeAudioLevel by VoiceStatusRegistry.audioLevel.collectAsState()
+            // State, not a delegated value: reading the level here recomposed
+            // the entire shell on every audio-level update while speaking.
+            val edgeAudioLevel = VoiceStatusRegistry.audioLevel.collectAsState()
             val automationActive by AutomationPillRegistry.active.collectAsState()
             val edgeState = when (voiceStatus) {
                 AuraStatus.Listening -> EdgeLightAgentState.LISTENING
@@ -336,6 +367,8 @@ fun AuraAppShell(
                     onOpenHooks = { navController.navigate(AuraRoutes.AGENT_HOOKS) },
                     onOpenSkills = { navController.navigate(AuraRoutes.AGENT_SKILLS) },
                     onOpenMemory = { navController.navigate(AuraRoutes.AGENT_MEMORY) },
+                    onOpenIntelligence = { navController.navigate(AuraRoutes.AGENT_INTELLIGENCE) },
+                    onOpenCommandCenter = { navController.navigate(AuraRoutes.AGENT_COMMAND_CENTER) },
                     onOpenMcpServers = { navController.navigate(AuraRoutes.AGENT_MCP_SERVERS) },
                     onOpenVoice = { navController.navigate(AuraRoutes.AGENT_COMPANION) },
                 )
@@ -359,6 +392,7 @@ fun AuraAppShell(
                     onOpenEdgeLight = { navController.navigate(AuraRoutes.SETTINGS_EDGE_LIGHT) },
                     onOpenRemoteSms = { navController.navigate(AuraRoutes.SETTINGS_REMOTE_SMS) },
                     onOpenNotes = { navController.navigate(AuraRoutes.NOTES) },
+                    onOpenIntelligence = { navController.navigate(AuraRoutes.AGENT_INTELLIGENCE) },
                     onOpenEvalSuite = if (BuildConfig.DEBUG) {
                         { navController.navigate(AuraRoutes.EVAL_SUITE) }
                     } else {
@@ -398,6 +432,13 @@ fun AuraAppShell(
             composable(AuraRoutes.AGENT_MEMORY) {
                 MemoryScreen(onNavigateBack = { navController.navigateUp() })
             }
+            composable(AuraRoutes.AGENT_INTELLIGENCE) {
+                IntelligenceDashboardScreen(
+                    onNavigateBack = { navController.navigateUp() },
+                    onStartChat = onStartChat,
+                    onOpenMemory = { navController.navigate(AuraRoutes.AGENT_MEMORY) },
+                )
+            }
             composable(AuraRoutes.AGENT_MCP_SERVERS) {
                 McpServersScreen(onNavigateBack = { navController.navigateUp() })
             }
@@ -409,6 +450,74 @@ fun AuraAppShell(
             }
             composable(AuraRoutes.AGENT_VOICE) {
                 VoiceSettingsScreen()
+            }
+
+            // ── AURA 4.0 ecosystem (Command Center) ───────────────────
+            composable(AuraRoutes.AGENT_COMMAND_CENTER) {
+                CommandCenterScreen(
+                    onBack = { navController.navigateUp() },
+                    onOpenAgentNetwork = { navController.navigate(AuraRoutes.AGENT_NETWORK) },
+                    onOpenWorkspace = { navController.navigate(AuraRoutes.AGENT_WORKSPACE) },
+                    onOpenKnowledgeHub = { navController.navigate(AuraRoutes.AGENT_KNOWLEDGE_HUB) },
+                    onOpenCreatorStudio = { navController.navigate(AuraRoutes.AGENT_CREATOR_STUDIO) },
+                    onOpenWebResearch = { navController.navigate(AuraRoutes.AGENT_WEB_RESEARCH) },
+                    onOpenModelManager = { navController.navigate(AuraRoutes.AGENT_MODEL_MANAGER) },
+                    onOpenWorkflowBuilder = { navController.navigate(AuraRoutes.AGENT_WORKFLOW_BUILDER) },
+                    onOpenDeviceIntelligence = { navController.navigate(AuraRoutes.AGENT_DEVICE) },
+                    onOpenSecurity = { navController.navigate(AuraRoutes.AGENT_SECURITY) },
+                    onOpenIntelligence = { navController.navigate(AuraRoutes.AGENT_INTELLIGENCE) },
+                    onOpenBrain = { navController.navigate(AuraRoutes.AGENT_BRAIN) },
+                    onOpenMcpCenter = { navController.navigate(AuraRoutes.SETTINGS_MCP_CENTER) },
+                    onOpenActivity = { navController.navigate(AuraRoutes.ACTIVITY) },
+                    onOpenMemory = { navController.navigate(AuraRoutes.AGENT_MEMORY) },
+                )
+            }
+            composable(AuraRoutes.AGENT_NETWORK) {
+                AgentNetworkScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_WORKSPACE) {
+                WorkspaceScreen(
+                    onBack = { navController.navigateUp() },
+                    onOpenKnowledgeHub = { navController.navigate(AuraRoutes.AGENT_KNOWLEDGE_HUB) },
+                    onOpenCreatorStudio = { navController.navigate(AuraRoutes.AGENT_CREATOR_STUDIO) },
+                    onOpenWorkflowBuilder = { navController.navigate(AuraRoutes.AGENT_WORKFLOW_BUILDER) },
+                )
+            }
+            composable(AuraRoutes.AGENT_KNOWLEDGE_HUB) {
+                KnowledgeHubScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_CREATOR_STUDIO) {
+                CreatorStudioScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_WEB_RESEARCH) {
+                WebResearchScreen(
+                    onBack = { navController.navigateUp() },
+                    onOpenSearchKeySettings = { navController.navigate(AuraRoutes.SETTINGS_TAVILY) },
+                )
+            }
+            composable(AuraRoutes.AGENT_MODEL_MANAGER) {
+                ModelManagerScreen(
+                    onBack = { navController.navigateUp() },
+                    onOpenBrain = { navController.navigate(AuraRoutes.AGENT_BRAIN) },
+                    onOpenVoiceSettings = { navController.navigate(AuraRoutes.AGENT_VOICE) },
+                    onOpenSearchKeySettings = { navController.navigate(AuraRoutes.SETTINGS_TAVILY) },
+                )
+            }
+            composable(AuraRoutes.AGENT_WORKFLOW_BUILDER) {
+                WorkflowBuilderScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_DEVICE) {
+                DeviceIntelligenceScreen(
+                    onBack = { navController.navigateUp() },
+                    onOpenPermissions = { navController.navigate(AuraRoutes.SETTINGS_PERMISSIONS) },
+                )
+            }
+            composable(AuraRoutes.AGENT_SECURITY) {
+                SecurityScreen(
+                    onBack = { navController.navigateUp() },
+                    onOpenPermissions = { navController.navigate(AuraRoutes.SETTINGS_PERMISSIONS) },
+                    onOpenMcpCenter = { navController.navigate(AuraRoutes.SETTINGS_MCP_CENTER) },
+                )
             }
 
             // ── Settings sub-screens ──────────────────────────────────
@@ -491,9 +600,20 @@ private val routeTitles = mapOf(
     AuraRoutes.AGENT_HOOKS to "Hooks",
     AuraRoutes.AGENT_SKILLS to "Skills",
     AuraRoutes.AGENT_MEMORY to "Memory",
+    AuraRoutes.AGENT_INTELLIGENCE to "Intelligence",
     AuraRoutes.AGENT_MCP_SERVERS to "MCP Servers",
     AuraRoutes.AGENT_COMPANION to "Companion",
     AuraRoutes.AGENT_VOICE to "Voice",
+    AuraRoutes.AGENT_COMMAND_CENTER to "Command Center",
+    AuraRoutes.AGENT_NETWORK to "Agent Network",
+    AuraRoutes.AGENT_WORKSPACE to "Workspace",
+    AuraRoutes.AGENT_KNOWLEDGE_HUB to "Knowledge Hub",
+    AuraRoutes.AGENT_CREATOR_STUDIO to "Creator Studio",
+    AuraRoutes.AGENT_WEB_RESEARCH to "Web Intelligence",
+    AuraRoutes.AGENT_MODEL_MANAGER to "Model Manager",
+    AuraRoutes.AGENT_WORKFLOW_BUILDER to "Workflow Builder",
+    AuraRoutes.AGENT_DEVICE to "Device",
+    AuraRoutes.AGENT_SECURITY to "Security",
     AuraRoutes.ACTIVITY to "Activity",
     AuraRoutes.ACTIVITY_SESSION to "Session",
     AuraRoutes.ACTIVITY_RETENTION to "Retention",
@@ -621,10 +741,16 @@ private fun CapsuleTabs(
     // spring frame only moves the highlight layer — it never recomposes the
     // tab row (the old animateDpAsState + Modifier.offset read the value in
     // composition and rebuilt the whole capsule every frame).
+    val reducedMotion = rememberReducedMotion()
     val highlightIndex by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
         // Preview spring: cubic-bezier(.34,1.45,.44,1) — a gentle overshoot.
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 320f),
+        // Reduced motion: the pill snaps to the selected tab instead.
+        animationSpec = if (reducedMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            spring(dampingRatio = 0.78f, stiffness = 320f)
+        },
         label = "navHighlight",
     )
     val density = LocalDensity.current
@@ -682,6 +808,7 @@ private fun CapsuleTabItem(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val haptic = rememberHapticFeedback()
+    val isSelected = selected
     val tint by animateColorAsState(
         targetValue = if (selected) capsule.onCapsule else capsule.onCapsuleDim,
         animationSpec = tween(160),
@@ -695,6 +822,10 @@ private fun CapsuleTabItem(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .semantics(mergeDescendants = true) {
+                role = Role.Tab
+                selected = isSelected
+            }
             .auraPressScale(interaction, pressedScale = 0.94f)
             .clip(Mono.ShapePill)
             .clickable(
@@ -709,7 +840,8 @@ private fun CapsuleTabItem(
     ) {
         Icon(
             imageVector = if (selected) tab.selectedIcon else tab.icon,
-            contentDescription = tab.label,
+            // Null: merged tab semantics announce the label text below once.
+            contentDescription = null,
             tint = tint,
             modifier = Modifier
                 .size(21.dp)

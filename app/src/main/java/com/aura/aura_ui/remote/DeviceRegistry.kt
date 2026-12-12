@@ -61,6 +61,27 @@ class DeviceRegistry @Inject constructor(
             prefs.edit().putLong(KEY_LAUNCHES, launches).apply()
             if (!DiagnosticsStore.isEnabled(context)) return
 
+            // Cheap local pre-check BEFORE any Firebase call. The full path
+            // below signs in anonymously (network) and fetches the
+            // installation id on EVERY process start, only to discover the
+            // write is throttled for the day. Everything in the row that can
+            // change without Firebase is in [localFingerprint]; email is read
+            // from the locally persisted user (no network). installId/uid are
+            // deliberately excluded: they change only on reinstall/sign-in,
+            // and sign-in changes the email half. When nothing local changed
+            // and the daily interval has not passed, there is nothing to do.
+            val localFp = localFingerprint()
+            val lastReportMs = prefs.getLong(KEY_LAST_REPORT_MS, 0L)
+            val throttled = !shouldReport(
+                diagnosticsEnabled = true,
+                nowMs = System.currentTimeMillis(),
+                lastReportMs = lastReportMs,
+                lastReportedVersionCode = prefs.getLong(KEY_LAST_VERSION_CODE, -1L),
+                currentVersionCode = versionCode,
+                rowChanged = prefs.getString(KEY_LOCAL_FINGERPRINT, null) != localFp,
+            )
+            if (throttled) return
+
             // FirebaseAuth persists the account, so the uid is stable for the life of the install
             // and the same document is updated on every report.
             val auth = FirebaseAuth.getInstance()
@@ -134,10 +155,36 @@ class DeviceRegistry @Inject constructor(
                 .putLong(KEY_LAST_REPORT_MS, System.currentTimeMillis())
                 .putLong(KEY_LAST_VERSION_CODE, versionCode)
                 .putString(KEY_FINGERPRINT, fingerprint)
+                .putString(KEY_LOCAL_FINGERPRINT, localFp)
                 .apply()
         } catch (e: Exception) {
             Log.w(TAG, "Device registry write failed: ${e.message}")
         }
+    }
+
+    /**
+     * The row fields knowable without Firebase, for the throttle pre-check.
+     * Email comes from the locally persisted Firebase user (a disk-backed
+     * read, no network); everything else is Build/prefs/locale.
+     */
+    private fun localFingerprint(): String {
+        val email = runCatching { FirebaseAuth.getInstance().currentUser?.email.orEmpty() }
+            .getOrDefault("")
+        return listOf(
+            DeviceIdentity.deviceHash(context) ?: "",
+            email.take(128),
+            PersonaOwner.get(context).orEmpty().take(48),
+            Build.MANUFACTURER.take(64),
+            Build.MODEL.take(64),
+            Build.DEVICE.take(64),
+            Build.VERSION.SDK_INT.toString(),
+            (Build.VERSION.RELEASE ?: "").take(32),
+            BuildConfig.VERSION_CODE.toString(),
+            BuildConfig.VERSION_NAME.take(48),
+            if (BuildConfig.DEBUG) "debug" else "release",
+            Locale.getDefault().toString().take(32),
+            TimeZone.getDefault().id.take(64),
+        ).joinToString("|")
     }
 
     companion object {
@@ -148,6 +195,7 @@ class DeviceRegistry @Inject constructor(
         private const val KEY_LAST_VERSION_CODE = "last_version_code"
         private const val KEY_LAUNCHES = "launches"
         private const val KEY_FINGERPRINT = "row_fingerprint"
+        private const val KEY_LOCAL_FINGERPRINT = "local_row_fingerprint"
         private const val KEY_CREATED_UID = "created_uid"
     }
 }

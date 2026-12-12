@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Construction
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.RecordVoiceOver
@@ -53,6 +54,8 @@ fun AgentHubScreen(
     onOpenHooks: () -> Unit,
     onOpenSkills: () -> Unit,
     onOpenMemory: () -> Unit,
+    onOpenIntelligence: () -> Unit = {},
+    onOpenCommandCenter: () -> Unit = {},
     onOpenMcpServers: () -> Unit,
     onOpenVoice: () -> Unit,
     modifier: Modifier = Modifier,
@@ -135,6 +138,16 @@ fun AgentHubScreen(
             }
         }
 
+        MonoSectionLabel("AURA 4.0", scheme)
+        MonoCardGroup(scheme) {
+            MonoRow(
+                icon = Icons.Outlined.Hub,
+                title = "Command Center",
+                subtitle = "Agent network, workspace, creator studio, models & more",
+                onClick = onOpenCommandCenter,
+            )
+        }
+
         MonoSectionLabel("Capabilities", scheme)
         MonoCardGroup(scheme) {
             MonoRow(
@@ -166,6 +179,13 @@ fun AgentHubScreen(
                 title = "Memory",
                 subtitle = "Memories, commitments & learnings",
                 onClick = onOpenMemory,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.AutoAwesome,
+                title = "Intelligence",
+                subtitle = "Suggestions, routines & proactive controls",
+                onClick = onOpenIntelligence,
             )
             MonoDivider()
             MonoRow(

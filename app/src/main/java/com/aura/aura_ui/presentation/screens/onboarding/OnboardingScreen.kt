@@ -224,7 +224,19 @@ fun OnboardingScreen(
     // Runtime permissions Android will no longer show a dialog for, by id.
     // Their row then routes to the app's system page instead of re-requesting
     // a dialog that silently never appears.
-    var permanentlyDenied by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Seeded from the persisted "asked before" store, not empty: after
+    // process death mid-onboarding (common while away in system settings) a
+    // permanently denied microphone/notifications must route straight to App
+    // Info — starting empty made the first tap launch a dialog Android
+    // silently never shows, which reads as a frozen row.
+    var permanentlyDenied by remember {
+        mutableStateOf(
+            com.aura.aura_ui.presentation.permissions.permanentlyDeniedIds(
+                context,
+                onlyIds = setOf("microphone", "notifications"),
+            ),
+        )
+    }
     val currentStep by rememberUpdatedState(step)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->

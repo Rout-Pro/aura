@@ -102,8 +102,13 @@
     <!-- System Control Permissions -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
-    <uses-permission android:name="android.permission.BLUETOOTH" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <!-- Legacy Bluetooth: only meaningful up to Android 11. On Android 12+
+         BLUETOOTH_CONNECT (below) is the runtime permission; carrying the
+         legacy pair uncapped adds install-time permission noise for nothing. -->
+    <uses-permission android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
@@ -363,6 +368,11 @@
         <!-- Rings stored reminders at their due time (agent/memory/Reminders.kt). -->
         <receiver
             android:name=".agent.memory.ReminderReceiver"
+            android:exported="false" />
+
+        <!-- Smart routines (intelligence/RoutineScheduler.kt). -->
+        <receiver
+            android:name=".intelligence.RoutineReceiver"
             android:exported="false" />
 
         <receiver

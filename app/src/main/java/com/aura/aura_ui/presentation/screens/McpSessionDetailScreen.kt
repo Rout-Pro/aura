@@ -149,6 +149,10 @@ private fun McpWebViewDetailScreen(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun SessionWebView(html: String, baseUrl: String?, modifier: Modifier = Modifier) {
+    // AndroidView's update runs on every recomposition; loading unconditionally
+    // re-parsed the whole trace HTML (and reset scroll/expand state) whenever
+    // anything above recomposed — e.g. the PDF-export spinner toggling.
+    var loadedHtml by remember { mutableStateOf<String?>(null) }
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -162,7 +166,16 @@ private fun SessionWebView(html: String, baseUrl: String?, modifier: Modifier = 
             }
         },
         update = { web ->
-            web.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
+            if (loadedHtml != html) {
+                loadedHtml = html
+                web.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
+            }
+        },
+        // Destroy instead of leaking the WebView (and its renderer) for the
+        // rest of the process every time a session detail is opened.
+        onRelease = { web ->
+            web.stopLoading()
+            web.destroy()
         },
     )
 }

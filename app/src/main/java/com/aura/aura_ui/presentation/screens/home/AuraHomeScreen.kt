@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Settings
-import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,7 +45,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.aura.aura_ui.agent.conversation.PersonaOwner
@@ -64,13 +68,14 @@ import com.aura.aura_ui.data.preferences.RecentCommand
 import com.aura.aura_ui.data.preferences.RecentCommandTime
 import com.aura.aura_ui.data.preferences.RecentCommandsStore
 import com.aura.aura_ui.presentation.components.AiDisclaimer
-import com.aura.aura_ui.presentation.components.AuraLogoBubble
+import com.aura.aura_ui.presentation.components.AuraLogoAvatar
 import com.aura.aura_ui.presentation.components.AuraOrb
 import com.aura.aura_ui.presentation.components.AuraOrbState
 import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.services.VoiceSessionControls
 import com.aura.aura_ui.services.VoiceStatusRegistry
 import com.aura.aura_ui.presentation.components.AuraWordmark
+import com.aura.aura_ui.presentation.components.auraHomeEnter
 import com.aura.aura_ui.presentation.components.auraPressScale
 import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
@@ -126,13 +131,14 @@ fun rememberHomeHealth(): HomeHealth {
 }
 
 private fun checkHealth(context: Context): HomeHealth {
-    val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
-    val accessibilityOn = am.getEnabledAccessibilityServiceList(
-        android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK,
-    ).any {
-        it.resolveInfo.serviceInfo.packageName == context.packageName &&
-            it.resolveInfo.serviceInfo.name.endsWith("AuraAccessibilityService")
-    }
+    // Registry check (Settings.Secure string read), not
+    // getEnabledAccessibilityServiceList(): that parcels an
+    // AccessibilityServiceInfo for every enabled service on the phone and
+    // ran on the main thread on every Home ON_RESUME — the return-from-
+    // system-settings frame. Same verdict, far cheaper.
+    val accessibilityOn =
+        com.aura.aura_ui.presentation.permissions.PermissionRegistry
+            .byId("accessibility")?.isGranted(context) ?: false
     return HomeHealth(
         accessibilityEnabled = accessibilityOn,
         overlayGranted = Settings.canDrawOverlays(context),
@@ -157,14 +163,21 @@ fun AuraHomeScreen(
     // no name at all. This was hardcoded to the developer's name, so every
     // install greeted its user as "Dinesh".
     val context = LocalContext.current
-    val name = remember { PersonaOwner.get(context) }
-    val greeting = remember {
-        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 5..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            in 17..21 -> "Good evening"
-            else -> "Good evening"
+    // Name + time-of-day greeting, refreshed on every resume so a name set
+    // in Settings (or the hour rolling over while the app sat in recents)
+    // shows up without a cold start.
+    var name by remember { mutableStateOf(PersonaOwner.get(context)) }
+    var greeting by remember { mutableStateOf(greetingForHour()) }
+    val homeLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(homeLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                name = PersonaOwner.get(context)
+                greeting = greetingForHour()
+            }
         }
+        homeLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { homeLifecycleOwner.lifecycle.removeObserver(observer) }
     }
     // Recent activity: the last commands actually given (persisted by
     // RecentCommandsStore from the overlay's executeAgent funnel). Hydrated
@@ -187,11 +200,12 @@ fun AuraHomeScreen(
         AuraStatus.Idle -> if (health.broken) AuraOrbState.ERROR else AuraOrbState.IDLE
     }
     val orbStatusText = when (orbState) {
-        AuraOrbState.IDLE -> "Tap to talk"
-        AuraOrbState.LISTENING -> "Listening..."
-        AuraOrbState.PROCESSING -> "Processing your request..."
-        AuraOrbState.SPEAKING -> "Speaking..."
-        AuraOrbState.ERROR -> "Ready when you are."
+        AuraOrbState.IDLE -> "Tap the orb to talk"
+        AuraOrbState.LISTENING -> "Listening…"
+        AuraOrbState.PROCESSING -> "Working on it…"
+        AuraOrbState.SPEAKING -> "Speaking…"
+        // Health banner below names the exact issue; this only flags it.
+        AuraOrbState.ERROR -> "A setup step needs attention"
     }
     val haptic = rememberHapticFeedback()
     remember(context) { RecentCommandsStore.hydrate(context) }
@@ -209,12 +223,12 @@ fun AuraHomeScreen(
 
             // ── Top row: brand (left) · Activity entry (right).
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().auraHomeEnter(0),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AuraLogoBubble(size = 43.dp, activeRun = runActive)
+                    HomeLogoBadge(activeRun = runActive)
                     AuraWordmark(color = cs.ink, fontSize = 25.sp)
                 }
                 Row(
@@ -245,12 +259,14 @@ fun AuraHomeScreen(
                         Column {
                             Spacer(Modifier.height(16.dp))
                             // ── THE HERO — one grainy-peach card carrying the voice moment.
+                            Box(modifier = Modifier.auraHomeEnter(1)) {
                             HeroCard(
                                 cs = cs,
                                 greeting = if (name.isNullOrBlank()) greeting else "$greeting, $name",
                                 runActive = runActive,
                                 fit = fit,
                             )
+                            }
                             if (health.broken) {
                                 Spacer(Modifier.height(12.dp))
                                 HealthBanner(cs = cs, issue = health.firstIssue, onFix = onFixHealth)
@@ -261,7 +277,7 @@ fun AuraHomeScreen(
                             // ends it through the same controls bridge
                             // the notification End button uses.
                             Column(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().auraHomeEnter(2),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 AuraOrb(
@@ -305,7 +321,7 @@ fun AuraHomeScreen(
                         Column(
                             // Tighter once real history is on screen, so the
                             // talk pill stays in reach without scrolling.
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().auraHomeEnter(3)
                                 .padding(vertical = if (recentCommands.isEmpty()) 12.dp else 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -320,7 +336,7 @@ fun AuraHomeScreen(
                             )
                             Spacer(Modifier.height(10.dp * fit))
                             Box(modifier = Modifier.fillMaxWidth()) {
-                                AppPromptMarquee(cs = cs, scale = fit)
+                                AppPromptMarquee(cs = cs, scale = fit, onPromptTap = onStartChat)
                                 Icon(
                                     imageVector = Icons.Default.BubbleChart,
                                     contentDescription = null,
@@ -344,7 +360,7 @@ fun AuraHomeScreen(
                             }
                         }
 
-                        Column {
+                        Column(modifier = Modifier.auraHomeEnter(4)) {
                             QuickCommandChips(cs = cs, onCommand = onStartChat)
                             Spacer(Modifier.height(12.dp))
                             TalkPill(cs = cs, fit = fit, onClick = { onStartChat(null) })
@@ -423,7 +439,28 @@ private fun HeroCard(
     Surface(
         shape = Capsule.ShapeHero,
         color = androidx.compose.ui.graphics.Color.Transparent,
-        modifier = Modifier.fillMaxWidth().liquidGlass(Capsule.ShapeHero),
+        modifier = Modifier.fillMaxWidth()
+            .clip(Capsule.ShapeHero)
+            // Dark green / blue atmosphere inside the frosted hero: deep
+            // teal pooling top-right, deep blue bottom-left, both fading
+            // into the glass so the serif headline stays the brightest thing.
+            .drawBehind {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFF0E3A34), Color.Transparent),
+                        center = Offset(size.width * 0.92f, -size.height * 0.15f),
+                        radius = size.width * 0.85f,
+                    ),
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFF12294D), Color.Transparent),
+                        center = Offset(-size.width * 0.08f, size.height * 1.12f),
+                        radius = size.width * 0.9f,
+                    ),
+                )
+            }
+            .liquidGlass(Capsule.ShapeHero),
     ) {
         Box {
             HeroDoodles(cs)
@@ -738,6 +775,43 @@ private fun QuickCommandChips(cs: CapsuleScheme, onCommand: (String?) -> Unit) {
                         maxLines = 1,
                     )
                 }
+            }
+        }
+    }
+}
+
+/** Time-of-day greeting for the hero eyebrow (local hour). */
+private fun greetingForHour(): String =
+    when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+        in 5..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        in 17..21 -> "Good evening"
+        else -> "Good night"
+    }
+
+/**
+ * Header logo badge (preview `.logo-badge`): the coloured mark inside a
+ * frosted-glass circle, same 43dp footprint and glass language as the
+ * Browser pill and Activity button beside it — not a solid white bubble,
+ * which was the one non-glass object in the header.
+ */
+@Composable
+private fun HomeLogoBadge(activeRun: Boolean) {
+    Box(
+        modifier = Modifier.size(43.dp).liquidGlass(CircleShape, strong = true),
+        contentAlignment = Alignment.Center,
+    ) {
+        AuraLogoAvatar(size = 24.dp)
+        if (activeRun) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF050507)),
+                contentAlignment = Alignment.Center,
+            ) {
+                BloodDot(size = 6.dp)
             }
         }
     }

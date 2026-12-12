@@ -67,6 +67,14 @@ object LiquidGlass {
     val DangerStroke = Color(0x40FF453A) // red 25% hairline
     /** Row divider inside a glass card: quieter than the card's own hairline. */
     val Divider = Color(0x0FFFFFFF) // white 6%
+    /**
+     * Near-opaque sheet base for dialogs / bottom sheets (preview `.sheet`:
+     * rgba(52,52,62,.82) over black). Glass fills alone are 7–13% white with
+     * no backdrop blur behind them, so a dialog painted only with [cardBrush]
+     * lets the busy screen show straight through its text; sheets sit on this
+     * first, then the glass wash + hairline on top.
+     */
+    val Sheet = Color(0xF21B1B21)
     val ShapeCard = RoundedCornerShape(30.dp)
     val ShapeCardSmall = RoundedCornerShape(26.dp)
     val ShapeHero = RoundedCornerShape(36.dp)
@@ -303,6 +311,8 @@ fun GlassDialog(
             color = Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(LiquidGlass.ShapeCard)
+                .background(LiquidGlass.Sheet)
                 .liquidGlass(LiquidGlass.ShapeCard, strong = true),
         ) {
             Column(modifier = Modifier.padding(22.dp)) {

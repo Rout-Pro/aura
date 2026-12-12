@@ -59,15 +59,42 @@ object Blocklist {
         // Guarded: with a placeholder google-services.json FirebaseApp may never
         // initialise, and getInstance() then throws — that must not crash launch.
         val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull()
-        val uid = auth?.currentUser?.uid
-            ?: auth?.let { runCatching { it.signInAnonymously().await().user?.uid }.getOrNull() }
+        // Only a LOCALLY persisted user is read here. Anonymous sign-in is a
+        // network round-trip, and this check runs on every gate refresh
+        // (process start + every 15 min from the foreground service): signing
+        // in before the due check meant a network call every refresh for
+        // installs with no persisted user, even though the Firestore lookup
+        // itself is throttled to once a day. Sign-in now happens only when a
+        // lookup is actually due (below).
+        var uid = auth?.currentUser?.uid
+        val cachedKeyTag = prefs.getString(KEY_CHECKED_KEYS, null)
+        val lastCheckMs = prefs.getLong(KEY_CHECKED_AT, 0L)
+
+        fun keyTagFor(uid: String?): String = listOfNotNull(
+            DeviceIdentity.deviceHash(context),
+            DeviceIdentity.accountHash(uid),
+        ).joinToString(",")
+
+        // Not due by time, and either the keys still match or there is no
+        // local user whose new account key could have changed them (a real
+        // sign-in persists a user, so that case is caught by the key
+        // comparison): answer from cache with zero network.
+        val dueByTime = lastCheckMs <= 0L ||
+            System.currentTimeMillis() - lastCheckMs !in 0 until CHECK_INTERVAL_MS
+        if (!dueByTime && (uid == null || cachedKeyTag == keyTagFor(uid))) {
+            return decide(null, cached.blocked, cached.message)
+        }
+
+        if (uid == null) {
+            uid = auth?.let { runCatching { it.signInAnonymously().await().user?.uid }.getOrNull() }
+        }
         val keys = listOfNotNull(DeviceIdentity.deviceHash(context), DeviceIdentity.accountHash(uid))
         val keyTag = keys.joinToString(",")
 
         val due = isCheckDue(
             nowMs = System.currentTimeMillis(),
-            lastCheckMs = prefs.getLong(KEY_CHECKED_AT, 0L),
-            keysChanged = prefs.getString(KEY_CHECKED_KEYS, null) != keyTag,
+            lastCheckMs = lastCheckMs,
+            keysChanged = cachedKeyTag != keyTag,
         )
         if (!due || keys.isEmpty()) return decide(null, cached.blocked, cached.message)
 

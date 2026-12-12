@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -37,9 +39,24 @@ class AuraNotificationListenerService : NotificationListenerService() {
         feedState()
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification?) = feedState()
+    override fun onNotificationPosted(sbn: StatusBarNotification?) = scheduleFeedState()
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) = feedState()
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) = scheduleFeedState()
+
+    // Coalescing: listener callbacks arrive on the main thread, and chatty
+    // apps (media progress, download percentages, message bursts) post/remove
+    // many times a second. Each feedState() re-reads the whole status bar and
+    // resolves app labels — doing that per callback is main-thread IPC churn
+    // for a greeting hint nobody reads more than once per conversation.
+    // A 300 ms trailing debounce collapses a burst into one read; the state
+    // is at most 300 ms stale, which nothing downstream can observe.
+    private val feedHandler = Handler(Looper.getMainLooper())
+    private val feedRunnable = Runnable { feedState() }
+
+    private fun scheduleFeedState() {
+        feedHandler.removeCallbacks(feedRunnable)
+        feedHandler.postDelayed(feedRunnable, FEED_DEBOUNCE_MS)
+    }
 
     /**
      * Publish what is waiting to [com.aura.aura_ui.agent.state.AuraStateStore], so AURA can open a
@@ -77,17 +94,28 @@ class AuraNotificationListenerService : NotificationListenerService() {
         }.onFailure { Log.w(TAG, "notification state feed failed: ${it.message}") }
     }
 
-    private fun appLabel(pkg: String): String = runCatching {
-        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-    }.getOrDefault(pkg)
+    // PackageManager label lookups are IPC; the same few packages post most
+    // notifications. Bounded so a long-lived listener cannot grow it forever.
+    private val appLabelCache = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+            size > MAX_CACHED_LABELS
+    }
+
+    private fun appLabel(pkg: String): String = appLabelCache.getOrPut(pkg) {
+        runCatching {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        }.getOrDefault(pkg)
+    }
 
     override fun onListenerDisconnected() {
+        feedHandler.removeCallbacks(feedRunnable)
         if (current === this) current = null
         Log.i(TAG, "Notification listener disconnected")
         super.onListenerDisconnected()
     }
 
     override fun onDestroy() {
+        feedHandler.removeCallbacks(feedRunnable)
         if (current === this) current = null
         super.onDestroy()
     }
@@ -138,6 +166,8 @@ class AuraNotificationListenerService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "AuraNotifListener"
+        private const val FEED_DEBOUNCE_MS = 300L
+        private const val MAX_CACHED_LABELS = 64
 
         /**
          * Whether a notification is something a person is waiting on, as opposed to app chrome.

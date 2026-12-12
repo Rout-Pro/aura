@@ -44,6 +44,32 @@ object KnownApps {
     private fun like() =
         KnownAction(id = "like", label = "like the current post", nodeLabels = listOf("Like", "पसंद करें"))
 
+    private fun unlike() =
+        KnownAction(id = "unlike", label = "remove the like", nodeLabels = listOf("Unlike", "Liked"))
+
+    private fun comments() = KnownAction(
+        id = "open_comments",
+        label = "open Comments",
+        nodeLabels = listOf("Comments", "View comments", "कमेंट्स"),
+    )
+
+    private fun follow() =
+        KnownAction(id = "follow", label = "follow this account", nodeLabels = listOf("Follow", "फ़ॉलो करें"))
+
+    private fun unfollow() =
+        KnownAction(id = "unfollow", label = "unfollow this account", nodeLabels = listOf("Following", "Unfollow"))
+
+    private fun subscribe() = KnownAction(
+        id = "subscribe",
+        label = "subscribe to this channel",
+        nodeLabels = listOf("Subscribe", "सब्सक्राइब करें"),
+    )
+
+    private fun playPause() = listOf(
+        KnownAction(id = "play", label = "play", nodeLabels = listOf("Play", "चलाएं")),
+        KnownAction(id = "pause", label = "pause", nodeLabels = listOf("Pause", "रोकें")),
+    )
+
     private fun home(labels: List<String> = listOf("Home", "होम")) =
         KnownAction(id = "open_home", label = "go to Home tab", nodeLabels = labels)
 
@@ -77,6 +103,10 @@ object KnownApps {
                 search(listOf("Search and explore", "Explore", "Search")),
                 profile(),
                 like(),
+                unlike(),
+                comments(),
+                follow(),
+                unfollow(),
                 post(),
             ),
         ),
@@ -93,7 +123,10 @@ object KnownApps {
                     nodeLabels = listOf("Subscriptions", "सदस्यताएं"),
                 ),
                 like(),
-            ),
+                unlike(),
+                comments(),
+                subscribe(),
+            ) + playPause(),
         ),
         "com.whatsapp" to KnownApp(
             category = AppCategory.MESSAGING,
@@ -107,6 +140,7 @@ object KnownApps {
                     nodeLabels = listOf("Updates", "Status", "स्टेटस"),
                 ),
                 KnownAction(id = "open_calls", label = "open Calls tab", nodeLabels = listOf("Calls", "कॉल")),
+                search(),
                 send(),
             ),
         ),
@@ -127,6 +161,9 @@ object KnownApps {
                 search(),
                 profile(),
                 like(),
+                unlike(),
+                comments(),
+                follow(),
                 post(),
             ),
         ),
@@ -140,14 +177,35 @@ object KnownApps {
                     nodeLabels = listOf("New tab", "नया टैब"),
                 ),
                 search(listOf("Search or type URL", "Search")),
+                KnownAction(id = "close_tab", label = "close this tab", nodeLabels = listOf("Close tab")),
             ),
+        ),
+        "com.sec.android.app.sbrowser" to KnownApp(
+            category = AppCategory.BROWSER,
+            aliases = listOf("samsung internet", "browser"),
+            actions = listOf(search(listOf("Search or enter URL", "Search"))),
+        ),
+        "org.mozilla.firefox" to KnownApp(
+            category = AppCategory.BROWSER,
+            aliases = listOf("firefox", "browser"),
+            actions = listOf(search(listOf("Search or enter address", "Search"))),
+        ),
+        "com.brave.browser" to KnownApp(
+            category = AppCategory.BROWSER,
+            aliases = listOf("brave", "browser"),
+            actions = listOf(search(listOf("Search or type URL", "Search"))),
+        ),
+        "com.microsoft.emmx" to KnownApp(
+            category = AppCategory.BROWSER,
+            aliases = listOf("edge", "browser"),
+            actions = listOf(search(listOf("Search or enter web address", "Search"))),
         ),
         "com.google.android.apps.bard" to KnownApp(
             category = AppCategory.AI,
             aliases = listOf("gemini"),
             actions = listOf(
                 KnownAction(id = "new_chat", label = "start a new chat", nodeLabels = listOf("New chat", "नई चैट")),
-                send(),
+                send(listOf("Send", "Send message", "Submit", "भेजें")),
             ),
         ),
         "com.openai.chatgpt" to KnownApp(
@@ -155,7 +213,7 @@ object KnownApps {
             aliases = listOf("chatgpt", "chat gpt", "gpt"),
             actions = listOf(
                 KnownAction(id = "new_chat", label = "start a new chat", nodeLabels = listOf("New chat", "नई चैट")),
-                send(),
+                send(listOf("Send", "Send message", "Submit", "भेजें")),
             ),
         ),
         "org.telegram.messenger" to KnownApp(
@@ -226,6 +284,111 @@ object KnownApps {
             category = AppCategory.MESSAGING,
             aliases = listOf("messages", "sms"),
             actions = listOf(send()),
+        ),
+        "com.samsung.android.messaging" to KnownApp(
+            category = AppCategory.MESSAGING,
+            aliases = listOf("messages", "sms"),
+            actions = listOf(send()),
+        ),
+        "com.samsung.android.dialer" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("phone", "dialer", "call"),
+        ),
+        "com.sec.android.app.camera" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("camera"),
+        ),
+        "com.sec.android.gallery3d" to KnownApp(
+            category = AppCategory.PHOTOS,
+            aliases = listOf("gallery", "photos"),
+            actions = listOf(search()),
+        ),
+        // Contacts / Files / Clock / Calendar / Calculator: launch + search
+        // where the app has one. No read-contacts capability is claimed;
+        // opening the app is all this layer does with them.
+        "com.google.android.contacts" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("contacts", "contact"),
+            actions = listOf(search(listOf("Search contacts", "Search"))),
+        ),
+        "com.android.contacts" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("contacts", "contact"),
+            actions = listOf(search(listOf("Search contacts", "Search"))),
+        ),
+        "com.samsung.android.app.contacts" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("contacts", "contact"),
+            actions = listOf(search()),
+        ),
+        "com.google.android.documentsui" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("files", "file manager"),
+            actions = listOf(search(listOf("Search files", "Search"))),
+        ),
+        "com.android.documentsui" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("files", "file manager"),
+            actions = listOf(search(listOf("Search files", "Search"))),
+        ),
+        "com.sec.android.app.myfiles" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("files", "file manager", "my files"),
+            actions = listOf(search()),
+        ),
+        "com.google.android.deskclock" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("clock", "alarm", "ghadi"),
+        ),
+        "com.android.deskclock" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("clock", "alarm", "ghadi"),
+        ),
+        "com.sec.android.app.clockpackage" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("clock", "alarm", "ghadi"),
+        ),
+        "com.google.android.calendar" to KnownApp(
+            category = AppCategory.PRODUCTIVITY,
+            aliases = listOf("calendar"),
+            actions = listOf(search()),
+        ),
+        "com.android.calendar" to KnownApp(
+            category = AppCategory.PRODUCTIVITY,
+            aliases = listOf("calendar"),
+            actions = listOf(search()),
+        ),
+        "com.samsung.android.calendar" to KnownApp(
+            category = AppCategory.PRODUCTIVITY,
+            aliases = listOf("calendar"),
+            actions = listOf(search()),
+        ),
+        "com.google.android.calculator" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("calculator"),
+        ),
+        "com.android.calculator2" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("calculator"),
+        ),
+        "com.sec.android.app.popupcalculator" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("calculator"),
+        ),
+        "com.google.android.apps.youtube.music" to KnownApp(
+            category = AppCategory.MUSIC,
+            aliases = listOf("youtube music", "music"),
+            actions = listOf(home(), search()) + playPause(),
+        ),
+        "com.samsung.android.app.music" to KnownApp(
+            category = AppCategory.MUSIC,
+            aliases = listOf("music"),
+            actions = listOf(search()) + playPause(),
+        ),
+        "com.google.android.googlequicksearchbox" to KnownApp(
+            category = AppCategory.BROWSER,
+            aliases = listOf("google"),
+            actions = listOf(search(listOf("Search", "Search Google"))),
         ),
     )
 

@@ -47,6 +47,12 @@ import kotlin.math.sin
 // per-frame recomposition: the clock and the audio level are read inside
 // the draw phase only, so each frame invalidates drawing, nothing else.
 //
+// Ambient extras are draw-only and cheap: one expanding pulse ring (preview
+// `ring-pulse`) and a dozen tiny orbiting particles, both derived from the
+// same clock — no extra animation objects, no allocation per frame beyond
+// brushes. Under the system reduced-motion setting the clock is never read,
+// so the orb is a still, fully-lit sphere and costs no frames at rest.
+//
 // State is supplied by the caller from the real voice session
 // (VoiceStatusRegistry); [level] is the live 0f..1f audio level from the
 // same registry, passed as State so level updates never recompose.
@@ -93,6 +99,7 @@ fun AuraOrb(
     modifier: Modifier = Modifier,
     size: Dp = 196.dp,
 ) {
+    val reducedMotion = rememberReducedMotion()
     val palette = paletteFor(state)
     // Colour cross-fade on state change; read in the draw phase below.
     val core by animateColorAsState(palette.core, tween(600), label = "orbCore")
@@ -127,8 +134,11 @@ fun AuraOrb(
             .semantics {
                 role = Role.Button
                 contentDescription = when (state) {
-                    AuraOrbState.IDLE, AuraOrbState.ERROR -> "Tap to talk to AURA"
-                    else -> "Tap to stop the voice session"
+                    AuraOrbState.IDLE -> "Start talking to AURA"
+                    AuraOrbState.ERROR -> "Start talking to AURA. A setup step needs attention"
+                    AuraOrbState.LISTENING -> "Listening. Tap to end the voice session"
+                    AuraOrbState.PROCESSING -> "Working on it. Tap to end the voice session"
+                    AuraOrbState.SPEAKING -> "Speaking. Tap to end the voice session"
                 }
             }
             .clickable(interactionSource = interaction, indication = null, onClick = onTap),
@@ -142,7 +152,9 @@ fun AuraOrb(
                 },
         ) {
             // Everything below reads snapshot state in the draw phase only.
-            val t = clock
+            // Reduced motion: never read the clock, so no frame invalidation
+            // at rest; 0.125 parks the internal light at a lit angle.
+            val t = if (reducedMotion) 0.125f else clock
             val lvl = level.value.coerceIn(0f, 1f)
             val centre = Offset(this.size.width / 2f, this.size.height / 2f)
 
@@ -188,6 +200,39 @@ fun AuraOrb(
                 radius = glowRadius,
                 center = orbCentre,
             )
+
+            // ── Pulse ring + orbiting particles (ambient, draw-only) ────
+            if (!reducedMotion) {
+                // Preview ring-pulse: a hairline ring breathing outward,
+                // 4 cycles per clock loop so it never jumps on restart.
+                val ringPhase = (t * 4f) % 1f
+                val ringRadius = radius * (1.04f + ringPhase * 0.30f)
+                drawCircle(
+                    color = glow.copy(alpha = (1f - ringPhase) * 0.35f),
+                    radius = ringRadius,
+                    center = orbCentre,
+                    style = Stroke(width = 1.5f),
+                )
+                // Twelve dust motes on two slow orbits, twinkling out of
+                // phase. Fixed angles/phases — nothing allocated per frame.
+                for (i in 0 until 12) {
+                    val orbit = if (i % 2 == 0) 1.28f else 1.44f
+                    val direction = if (i % 2 == 0) 1f else -1f
+                    val angle = i * (2f * PI.toFloat() / 12f) +
+                        t * 2f * PI.toFloat() * direction
+                    val twinkle = 0.5f + 0.5f * sin(
+                        t * 2f * PI.toFloat() * 6f + i * 1.7f,
+                    )
+                    drawCircle(
+                        color = glow.copy(alpha = 0.10f + twinkle * 0.30f),
+                        radius = radius * 0.016f * (0.7f + twinkle * 0.6f),
+                        center = Offset(
+                            orbCentre.x + cos(angle) * radius * orbit,
+                            orbCentre.y + sin(angle) * radius * orbit * 0.94f,
+                        ),
+                    )
+                }
+            }
 
             // ── Sphere body: light falls from the upper-left ────────────
             drawCircle(

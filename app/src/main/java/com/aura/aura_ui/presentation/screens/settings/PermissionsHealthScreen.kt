@@ -25,7 +25,10 @@ import com.aura.aura_ui.presentation.components.permissionIcon
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
 import com.aura.aura_ui.presentation.permissions.AuraPermission
 import com.aura.aura_ui.presentation.permissions.PermissionRegistry
+import com.aura.aura_ui.presentation.permissions.PermissionRequestStore
+import com.aura.aura_ui.presentation.permissions.openAppPermissionSettings
 import com.aura.aura_ui.presentation.permissions.openPermissionSystemPage
+import com.aura.aura_ui.presentation.permissions.rememberPermissionStatuses
 
 // ============================================================================
 // PERMISSIONS HEALTH — every permission / special access AURA can use, each as
@@ -59,8 +62,24 @@ fun PermissionsHealthScreen(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { refresh++ }
 
+    // Whole-registry status, refreshed on IO after ON_RESUME / dialog result
+    // instead of one main-thread IPC per row in composition (see
+    // PermissionStatusState). Permanently-denied rows route to App Info —
+    // re-launching the runtime dialog there silently does nothing and reads
+    // as a frozen switch.
+    val statuses = rememberPermissionStatuses(refresh)
+
     fun openSystemFor(p: AuraPermission) =
         openPermissionSystemPage(context, p, onScreenCapture = onRequestScreenCapture)
+
+    fun requestRuntime(p: AuraPermission) {
+        if (statuses.isPermanentlyDenied(p.id)) {
+            openAppPermissionSettings(context)
+        } else {
+            PermissionRequestStore.markRequested(context, p.id)
+            runtimeLauncher.launch(p.runtimePermissions.toTypedArray())
+        }
+    }
 
     AuraScreenScaffold(
         title = "Permissions",
@@ -72,12 +91,12 @@ fun PermissionsHealthScreen(
         MonoCardGroup(scheme) {
             PermissionRegistry.tier1.forEachIndexed { index, p ->
                 if (index > 0) MonoDivider()
-                val granted = remember(refresh) { p.isGranted(context) }
                 PermissionToggleRow(
                     permission = p,
-                    granted = granted,
+                    granted = statuses.isGranted(p.id),
+                    permanentlyDenied = statuses.isPermanentlyDenied(p.id),
                     icon = permissionIcon(p.id),
-                    onRequestRuntime = { runtimeLauncher.launch(it.toTypedArray()) },
+                    onRequestRuntime = { requestRuntime(p) },
                     onOpenSystem = { openSystemFor(p) },
                 )
             }
@@ -92,12 +111,12 @@ fun PermissionsHealthScreen(
         MonoCardGroup(scheme) {
             capabilities.forEachIndexed { index, p ->
                 if (index > 0) MonoDivider()
-                val granted = remember(refresh) { p.isGranted(context) }
                 PermissionToggleRow(
                     permission = p,
-                    granted = granted,
+                    granted = statuses.isGranted(p.id),
+                    permanentlyDenied = statuses.isPermanentlyDenied(p.id),
                     icon = permissionIcon(p.id),
-                    onRequestRuntime = { runtimeLauncher.launch(it.toTypedArray()) },
+                    onRequestRuntime = { requestRuntime(p) },
                     onOpenSystem = { openSystemFor(p) },
                 )
             }

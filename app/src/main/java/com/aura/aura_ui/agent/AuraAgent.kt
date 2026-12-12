@@ -928,8 +928,24 @@ class AuraAgent(private val context: Context) {
         // null here and reaches the model exactly as before. Hard-limit
         // requests (capture, background reading) are refused inside the layer
         // so they cannot be re-routed to the agent as a workaround.
-        com.aura.aura_ui.agent.commands.NaturalCommandExecutor.tryHandle(context, goal)?.let { reply ->
-            Log.i(TAG, "▶ natural command handled locally: $goal")
+        // AURA 3.0 context-aware follow-ups ("first wala kholo", "iska
+        // summary batao", "continue my project") resolve against the last
+        // app/search/command AURA actually ran. Anything else is untouched.
+        var effectiveGoal = goal
+        when (val intercept = com.aura.aura_ui.intelligence.IntelligenceFollowUp.intercept(context, goal)) {
+            is com.aura.aura_ui.intelligence.IntelligenceFollowUp.Intercept.Reply -> {
+                onEvent(AgentStreamEvent.Finished(intercept.text))
+                return intercept.text
+            }
+            is com.aura.aura_ui.intelligence.IntelligenceFollowUp.Intercept.RewriteGoal ->
+                effectiveGoal = intercept.goal
+            com.aura.aura_ui.intelligence.IntelligenceFollowUp.Intercept.None -> Unit
+        }
+        com.aura.aura_ui.agent.commands.NaturalCommandExecutor.tryHandle(context, effectiveGoal)?.let { reply ->
+            Log.i(TAG, "▶ natural command handled locally: $effectiveGoal")
+            runCatching {
+                com.aura.aura_ui.intelligence.IntelligenceFollowUp.noteCommand(context, effectiveGoal, reply)
+            }
             onEvent(AgentStreamEvent.Finished(reply))
             return reply
         }
@@ -937,7 +953,7 @@ class AuraAgent(private val context: Context) {
         Log.i(TAG, "▶ runFromSavedSettings: ${saved.endpoint.id} / ${saved.modelId}")
         return runSpike(
             apiKey = saved.apiKey,
-            goal = goal,
+            goal = effectiveGoal,
             endpoint = saved.endpoint,
             modelId = saved.modelId,
             generation = saved.generation,

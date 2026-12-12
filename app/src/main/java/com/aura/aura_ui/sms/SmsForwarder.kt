@@ -232,11 +232,12 @@ object SmsForwarder {
             if (code in 200..299) {
                 true
             } else {
-                Log.w(TAG, "POST $url -> HTTP $code")
+                // Never log the URL: the Telegram form embeds the bot token.
+                Log.w(TAG, "forward POST -> HTTP $code")
                 false
             }
         } catch (t: Throwable) {
-            Log.w(TAG, "POST $url failed: ${t.message}")
+            Log.w(TAG, "forward POST failed: ${t.message}")
             false
         } finally {
             try {

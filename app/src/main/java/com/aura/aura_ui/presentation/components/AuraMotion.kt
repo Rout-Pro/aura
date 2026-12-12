@@ -1,13 +1,21 @@
 package com.aura.aura_ui.presentation.components
 
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 // ============================================================================
 // AURA MOTION — the shared micro-animation language (2026-12-12 lag/polish pass).
@@ -18,22 +26,49 @@ import androidx.compose.ui.graphics.graphicsLayer
 //     it does not recompose the subtree it decorates.
 //  2. Content is visible on the first frame (entry starts at 35% alpha, not
 //     0) — motion settles over already-readable content instead of gating it.
+//
+// Reduced motion: the app has no separate in-app toggle, so the system
+// "Remove animations" setting (animator duration scale == 0) is the switch
+// every animation here honours — press-scale, the Home entrance, the orb's
+// ambient motion, the marquee's auto-advance and the dock pill all check
+// [rememberReducedMotion] and settle instantly instead of moving.
 // ============================================================================
+
+/**
+ * True when the user turned animations off system-wide (Settings →
+ * Accessibility → Remove animations, which zeroes the animator duration
+ * scale). Read once per composition tree; the value only changes when the
+ * user leaves for system Settings, which recreates the activity anyway.
+ */
+@Composable
+fun rememberReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        }.getOrDefault(false)
+    }
+}
 
 /**
  * Spring press-scale for tappable surfaces: shrinks to [pressedScale] (0.97 by
  * default, the app-wide button feel) while [interaction] is pressed and springs
  * back on release. Pair with a ripple indication on the clickable itself for
- * the tap pulse.
+ * the tap pulse. No scale at all under reduced motion.
  */
 @Composable
 fun Modifier.auraPressScale(
     interaction: MutableInteractionSource,
     pressedScale: Float = 0.97f,
 ): Modifier {
+    val reducedMotion = rememberReducedMotion()
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) pressedScale else 1f,
+        targetValue = if (pressed && !reducedMotion) pressedScale else 1f,
         animationSpec = spring(dampingRatio = 0.8f, stiffness = 550f),
         label = "auraPress",
     )
@@ -53,3 +88,31 @@ fun Modifier.auraPressScale(
  */
 @Composable
 fun Modifier.auraEnter(delayMillis: Int = 0): Modifier = this
+
+/**
+ * One-shot staggered entrance for the Home screen's fixed groups (preview
+ * `.rise`): a short spring rise + fade, [index] × 55ms apart. Unlike the old
+ * list entry animation this is only for content that never recycles, so it
+ * cannot replay mid-scroll. Starts at 35% alpha (readable on frame one),
+ * reads its value in the layer phase only, and is a no-op under reduced
+ * motion.
+ */
+@Composable
+fun Modifier.auraHomeEnter(index: Int): Modifier {
+    val reducedMotion = rememberReducedMotion()
+    val progress = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (reducedMotion) return@LaunchedEffect
+        delay(index * 55L)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+        )
+    }
+    val risePx = with(LocalDensity.current) { 14.dp.toPx() }
+    return this.graphicsLayer {
+        val p = progress.value
+        alpha = 0.35f + 0.65f * p
+        translationY = (1f - p) * risePx
+    }
+}

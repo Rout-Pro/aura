@@ -191,7 +191,7 @@ fun SkillsScreen(
         ModalBottomSheet(
             onDismissRequest = { sheet = null },
             sheetState = sheetState,
-            containerColor = cs.card,
+            containerColor = com.aura.aura_ui.presentation.components.LiquidGlass.Sheet,
         ) {
             when (current) {
                 is SkillSheet.View -> SkillPlaybook(skill = current.skill, cs = cs)

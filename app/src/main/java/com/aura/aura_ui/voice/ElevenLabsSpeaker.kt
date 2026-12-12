@@ -171,6 +171,11 @@ object ElevenLabsSpeaker {
         loud: Boolean = false,
         /** Speaking-rate multiplier; the API accepts 0.7–1.2. */
         speed: Float = 1.0f,
+        /**
+         * Voice for this utterance only (Settings profile preview: hear the profile being
+         * previewed, not the one currently saved). Null = the saved custom/preset voice.
+         */
+        voiceIdOverride: String? = null,
         onStart: () -> Unit = {},
         onDone: () -> Unit,
         onFailure: (reason: String) -> Unit,
@@ -178,7 +183,8 @@ object ElevenLabsSpeaker {
         val app = context.applicationContext
         if (!ElevenLabsSettings.isActive(app)) return false
         val apiKey = ElevenLabsSettings.apiKey(app) ?: return false
-        val voiceId = ElevenLabsSettings.voiceId(app)
+        val voiceId = voiceIdOverride?.takeIf { it.isNotBlank() }
+            ?: ElevenLabsSettings.voiceId(app)
         val chunks = chunk(text)
         if (chunks.isEmpty()) return false
         val gen = generation.incrementAndGet()

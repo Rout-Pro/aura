@@ -9,6 +9,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -78,7 +79,24 @@ class RemoteGateManager @Inject constructor(
      *   (`FETCH_INTERVAL_SECONDS`, 0 in debug) and [Blocklist] asks Firestore at most once a day.
      * - Fails: never throws. Each source's error is logged and that source is skipped.
      */
+    // Single-flight: process start (AuraApplication), the foreground
+    // service's 15-min ticker and the UI ViewModel can all call refresh()
+    // within the same second. Without this, each ran its own
+    // fetchAndActivate + blocklist check concurrently — duplicate network
+    // for an identical verdict. A call that arrives mid-refresh returns
+    // immediately; the in-flight one publishes for everyone.
+    private val refreshMutex = Mutex()
+
     suspend fun refresh() {
+        if (!refreshMutex.tryLock()) return
+        try {
+            refreshLocked()
+        } finally {
+            refreshMutex.unlock()
+        }
+    }
+
+    private suspend fun refreshLocked() {
         val config = remoteConfig
         if (config == null) {
             // Firebase never initialised (placeholder config): fail open on defaults,

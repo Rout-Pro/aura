@@ -217,6 +217,21 @@ class EncryptedMemoryServiceTest {
         assertTrue(s.buildSessionContext(nowEpochMs = 2000L).contains("surprise"))
     }
 
+    @Test fun `manual sensitive flag survives a model restate and a user edit`() = runTest {
+        val s = svc("mem_sensitive_sticky")
+        val entry = s.save(MemoryType.USER, "planning a surprise trip")
+        s.setSensitive(entry.id, true)
+        // The summarizer re-extracting the same fact must not clear the user's flag.
+        s.save(MemoryType.USER, "planning a surprise trip")
+        assertTrue(s.allEntries().single().sensitive)
+        assertFalse(s.buildSessionContext(nowEpochMs = 2000L).contains("surprise"))
+        // Nor may editing the text; only the Settings toggle clears it.
+        assertTrue(s.edit(entry.id, "planning a surprise trip to Goa"))
+        assertTrue(s.allEntries().single().sensitive)
+        s.setSensitive(entry.id, false)
+        assertFalse(s.allEntries().single().sensitive)
+    }
+
     @Test fun `search matches every term across types`() = runTest {
         val s = svc("mem_search")
         s.save(MemoryType.USER, "likes filter coffee")

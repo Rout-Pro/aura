@@ -32,6 +32,7 @@ import com.aura.aura_ui.presentation.components.rememberMonoScheme
 import com.aura.aura_ui.ui.theme.Mono
 import com.aura.aura_ui.ui.theme.MonoScheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
@@ -53,6 +54,7 @@ fun McpSessionLogScreen(
     val store = remember { McpSessionStore(context) }
     var sessions by remember { mutableStateOf<List<SessionLog>>(emptyList()) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(refreshTick) {
         sessions = withContext(Dispatchers.IO) { store.listSessions() }
@@ -138,8 +140,13 @@ fun McpSessionLogScreen(
                     thumbProvider = { store.screenshotFile(session.sessionId, 0) },
                     onClick = { onOpenSession(session.sessionId) },
                     onDelete = {
-                        store.deleteSession(session.sessionId)
-                        refreshTick++
+                        // Recursive file delete is disk IO; on the main
+                        // thread it froze the list for as long as the
+                        // session's screenshots took to unlink.
+                        scope.launch {
+                            withContext(Dispatchers.IO) { store.deleteSession(session.sessionId) }
+                            refreshTick++
+                        }
                     },
                 )
             }
@@ -195,9 +202,29 @@ private fun SessionCard(
         else -> session.invocations.firstOrNull()?.toolName ?: "(no calls)"
     }
     val df = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
-    val thumb = remember(session.sessionId) {
-        thumbProvider()?.takeIf { it.exists() }?.let {
-            runCatching { BitmapFactory.decodeFile(it.absolutePath) }.getOrNull()
+    // Thumbnail is a 64x88dp box; decoding the full screenshot (1080x2400+,
+    // ~10 MB of pixels) in composition put disk IO + a full-size decode on
+    // the main thread for every card that scrolled into view, and kept the
+    // full bitmap alive per card. Sample down to the box size on IO instead;
+    // the placeholder shows until it lands, exactly as a missing thumb did.
+    val thumb by produceState<android.graphics.Bitmap?>(null, session.sessionId) {
+        value = withContext(Dispatchers.IO) {
+            thumbProvider()?.takeIf { it.exists() }?.let { file ->
+                runCatching {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(file.absolutePath, bounds)
+                    var sample = 1
+                    while (bounds.outWidth / (sample * 2) >= THUMB_MAX_WIDTH_PX &&
+                        bounds.outHeight / (sample * 2) >= THUMB_MAX_HEIGHT_PX
+                    ) {
+                        sample *= 2
+                    }
+                    BitmapFactory.decodeFile(
+                        file.absolutePath,
+                        BitmapFactory.Options().apply { inSampleSize = sample },
+                    )
+                }.getOrNull()
+            }
         }
     }
     var showConfirm by remember { mutableStateOf(false) }
@@ -292,3 +319,7 @@ private fun SessionCard(
         )
     }
 }
+
+/** Decode ceiling for session-card thumbnails (the box is 64x88dp). */
+private const val THUMB_MAX_WIDTH_PX = 192
+private const val THUMB_MAX_HEIGHT_PX = 264

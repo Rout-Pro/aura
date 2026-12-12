@@ -58,6 +58,12 @@ class AuraApplication : Application() {
         // SmsConfig/SmsStore init themselves, and RemoteSmsManager.init is
         // idempotent, so whichever path runs first wins.
         appScope.launch {
+            // Staggered behind the first frame: every consumer (SMS pipeline,
+            // receivers, Remote SMS settings, Telegram service) inits
+            // SmsConfig itself, and init is idempotent — so this only needs
+            // to happen soon, not in the same IO burst as the hydrates and
+            // gate refresh above.
+            kotlinx.coroutines.delay(1_200L)
             runCatching { com.aura.aura_ui.sms.RemoteSmsManager.init(this@AuraApplication) }
         }
         // After a swipe from recents (ColorOS kills the whole process), Android restarts our sticky
@@ -96,6 +102,8 @@ class AuraApplication : Application() {
         // initialise SDK internals; a diagnostics custom key is never worth
         // delaying the first frame for.
         appScope.launch {
+            // Diagnostics only; can wait until startup is well over.
+            kotlinx.coroutines.delay(6_000L)
             runCatching {
                 FirebaseInstallations.getInstance().id.addOnSuccessListener { id ->
                     runCatching {

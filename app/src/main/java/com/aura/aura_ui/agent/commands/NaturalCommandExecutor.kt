@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -22,7 +23,10 @@ import com.aura.aura_ui.services.AgentStatusRegistry
 import com.aura.aura_ui.services.ControlLockStore
 import com.aura.aura_ui.services.keepawake.ScreenWakeActivity
 import com.aura.aura_ui.utils.AgentLogger
+import java.net.URLEncoder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Executes a [NaturalCommandParser] plan on the real phone, step by step,
@@ -120,39 +124,69 @@ object NaturalCommandExecutor {
         CommandStep.Stop -> stop()
         CommandStep.LockScreen -> lockScreen(context)
         CommandStep.WakeToLockScreen -> wakeToLockScreen(context)
+        is CommandStep.SearchInApp -> searchInApp(context, step.appQuery, step.query)
+        is CommandStep.OpenWebsite -> openWebsite(context, step.domain)
+        is CommandStep.WhatsAppMessage -> whatsAppMessage(context, step.contact, step.text)
+        is CommandStep.AskAiApp -> askAiApp(context, step.appQuery, step.prompt)
     }
 
     // --- open app ----------------------------------------------------------
 
-    private suspend fun openApp(context: Context, query: String): StepOutcome {
+    private suspend fun openApp(context: Context, query: String): StepOutcome =
+        resolveAndLaunch(context, query).second
+
+    /**
+     * Resolve a spoken name and launch it. Returns the app (null on failure)
+     * alongside the outcome, so search/message/prompt steps can continue in
+     * the app they just opened instead of re-resolving.
+     */
+    private suspend fun resolveAndLaunch(
+        context: Context,
+        query: String,
+    ): Pair<RegisteredApp?, StepOutcome> {
         val registry = AppCapabilityRegistry.shared(context)
         return when (val resolution = registry.resolve(query)) {
             is AppResolution.NotInstalled -> {
                 status(AgentStatusRegistry.Kind.RECOVER, "\"$query\" is not installed")
-                StepOutcome(false, "\"$query\" naam ka koi app is phone mein installed nahi hai.")
+                null to StepOutcome(
+                    false,
+                    "\"$query\" naam ka koi app is phone mein installed nahi hai.",
+                )
             }
             is AppResolution.Ambiguous -> {
                 val chosen = askWhichApp(resolution.candidates)
-                    ?: return StepOutcome(
+                    ?: return null to StepOutcome(
                         false,
                         "Kaunsa wala? " + resolution.candidates.joinToString(", ") { it.label } +
                             " — naam bolkar batao.",
                     )
-                launch(context, chosen)
+                chosen to launch(context, chosen)
             }
-            is AppResolution.Found -> launch(context, resolution.app)
+            is AppResolution.Found -> resolution.app to launch(context, resolution.app)
         }
     }
 
     private suspend fun askWhichApp(candidates: List<RegisteredApp>): RegisteredApp? {
         status(AgentStatusRegistry.Kind.HOLD, "Waiting for you: which app?")
+        // Two apps can share one label (two "Camera"s); identical options
+        // would make the question unanswerable, so duplicates carry their
+        // package name.
+        val duplicateLabels = candidates.groupBy { it.label.lowercase() }
+            .filterValues { it.size > 1 }.keys
+        fun optionLabel(app: RegisteredApp): String =
+            if (app.label.lowercase() in duplicateLabels) {
+                "${app.label} (${app.packageName})"
+            } else {
+                app.label
+            }
         val answer = AskUserBroker.shared.ask(
             question = "Kaunsa app kholoon?",
-            options = candidates.map { it.label },
+            options = candidates.map { optionLabel(it) },
             timeoutMs = CONFIRM_TIMEOUT_MS,
         )
         val text = (answer as? AskUserAnswer.Answered)?.text?.trim() ?: return null
-        return candidates.firstOrNull { it.label.equals(text, ignoreCase = true) }
+        return candidates.firstOrNull { optionLabel(it).equals(text, ignoreCase = true) }
+            ?: candidates.firstOrNull { it.label.equals(text, ignoreCase = true) }
             ?: candidates.firstOrNull { text.contains(it.label, ignoreCase = true) }
     }
 
@@ -224,7 +258,18 @@ object NaturalCommandExecutor {
         return when (val tap = tapByLabel(service, labels, actionId)) {
             TapOutcome.AlreadyActive -> {
                 status(AgentStatusRegistry.Kind.DONE, "Already done — $description")
-                StepOutcome(true, if (actionId == "like") "Ye pehle se liked hai." else "$description pehle se open hai.")
+                StepOutcome(
+                    true,
+                    when (actionId) {
+                        "like" -> "Ye pehle se liked hai."
+                        "unlike" -> "Ye liked hi nahi hai, unlike karne ko kuch nahi."
+                        "subscribe" -> "Channel pehle se subscribed hai."
+                        "follow" -> "Tum pehle se follow kar rahe ho."
+                        "pause" -> "Video pehle se paused hai."
+                        "play" -> "Video pehle se chal raha hai."
+                        else -> "$description pehle se open hai."
+                    },
+                )
             }
             TapOutcome.NotFound -> {
                 status(AgentStatusRegistry.Kind.RECOVER, "Could not find that button")
@@ -240,6 +285,12 @@ object NaturalCommandExecutor {
             }
             is TapOutcome.Clicked -> {
                 delay(STEP_SETTLE_MS)
+                if (actionId == "unfollow") {
+                    // "Following" opens a sheet; the actual Unfollow control
+                    // is inside it. Tap it too, else we only opened a menu.
+                    tapByLabel(service, listOf("Unfollow", "अनफ़ॉलो करें"), actionId)
+                    delay(STEP_SETTLE_MS)
+                }
                 if (verifyTap(service, labels, actionId)) {
                     status(AgentStatusRegistry.Kind.DONE, "Action completed — $description")
                     StepOutcome(true, "$description ho gaya.")
@@ -300,12 +351,19 @@ object NaturalCommandExecutor {
                 if (bounds.width() <= 0 || bounds.height() <= 0) continue
                 val text = node.text?.toString().orEmpty()
                 val desc = node.contentDescription?.toString().orEmpty()
-                // "Liked"/"Unlike" is the already-done state, not the button.
-                if (actionId == "like" && (desc.contains("liked", true) || desc.contains("unlike", true) ||
-                        text.contains("liked", true))
+                // "Liked"/"Unlike" is the already-done state for like, not
+                // the button. Skip it as a candidate; AlreadyActive is only
+                // concluded below when NO real Like button exists (a stray
+                // "Liked" elsewhere on screen must not mask the real one).
+                if (actionId == "like" && (desc.contains("liked", true) ||
+                        desc.contains("unlike", true) || text.contains("liked", true))
                 ) {
-                    return TapOutcome.AlreadyActive
+                    continue
                 }
+                // Same for subscribe/follow: the done-state label contains
+                // the action word ("Subscribed" ⊃ "Subscribe").
+                if (actionId == "subscribe" && desc.contains("subscribed", true)) continue
+                if (actionId == "follow" && desc.contains("following", true)) continue
                 val score = when {
                     desc.equals(label, true) || text.equals(label, true) -> 100
                     desc.startsWith(label, true) || text.startsWith(label, true) -> 60
@@ -315,7 +373,16 @@ object NaturalCommandExecutor {
                 if (score > 0) candidates += Triple(score, label, node)
             }
         }
-        if (candidates.isEmpty()) return TapOutcome.NotFound
+        if (candidates.isEmpty()) {
+            // No button to tap — maybe because it is already done. Only
+            // conclude that from the done-state control actually being on
+            // screen; otherwise it is an honest NotFound.
+            return if (alreadyActiveOnScreen(service, actionId)) {
+                TapOutcome.AlreadyActive
+            } else {
+                TapOutcome.NotFound
+            }
+        }
 
         // Best label match wins; ties go to the lower control (nav bars and
         // send buttons live at the bottom; captions mentioning the word sit
@@ -336,19 +403,451 @@ object NaturalCommandExecutor {
         return if (tapped) TapOutcome.Clicked(best.second) else TapOutcome.ClickFailed
     }
 
-    /** Post-tap verification read: selected tab, or the liked state appearing. */
+    /** Done-state control for [actionId] is on screen (and it is not ours). */
+    private fun alreadyActiveOnScreen(
+        service: AuraAccessibilityService,
+        actionId: String,
+    ): Boolean {
+        val probes = when (actionId) {
+            "like" -> listOf("Liked", "Unlike")
+            "subscribe" -> listOf("Subscribed")
+            "follow" -> listOf("Following")
+            "pause" -> listOf("Play")
+            "play" -> listOf("Pause")
+            else -> return false
+        }
+        return probes.any { probe ->
+            runCatching { service.findNodesByText(probe) }.getOrDefault(emptyList())
+                .any { it.packageName?.toString() != service.packageName }
+        }
+    }
+
+    /** Post-tap verification read: selected tab, or the done-state appearing. */
     private fun verifyTap(
         service: AuraAccessibilityService,
         labels: List<String>,
         actionId: String,
     ): Boolean {
-        if (actionId == "like") {
-            return runCatching { service.findNodesByText("Liked") }.getOrDefault(emptyList())
-                .any { it.packageName?.toString() != service.packageName }
+        when (actionId) {
+            "like", "subscribe", "follow", "pause", "play" ->
+                return alreadyActiveOnScreen(service, actionId)
+            "unlike" -> return !alreadyActiveOnScreen(service, "like")
+            "unfollow" -> return runCatching { service.findNodesByText("Follow") }
+                .getOrDefault(emptyList())
+                .any {
+                    it.packageName?.toString() != service.packageName &&
+                        it.contentDescription?.toString().equals("Follow", true)
+                }
+            "open_comments" -> return findEditable(service) != null
         }
         return labels.any { label ->
             runCatching { service.findNodesByText(label) }.getOrDefault(emptyList())
                 .any { it.isSelected && it.packageName?.toString() != service.packageName }
+        }
+    }
+
+    // --- search / website / dictated message / AI prompt --------------------
+    //
+    // These carry free-text payloads, so the honesty bar is higher: the text
+    // is typed into a field we identified by hint/position (never "first
+    // editable on screen" blindly), read back before any submit, and a
+    // send/submit that other people see waits for explicit confirmation
+    // showing the exact text. A field or chat we cannot verify means we
+    // stop and say so — nothing typed into the wrong place, nothing sent.
+
+    /** Visible editable fields in the foreground app (never AURA's own). */
+    private fun editableNodes(service: AuraAccessibilityService): List<AccessibilityNodeInfo> {
+        val root = runCatching { service.rootInActiveWindow }.getOrNull() ?: return emptyList()
+        val found = mutableListOf<AccessibilityNodeInfo>()
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.add(root)
+        var visited = 0
+        while (stack.isNotEmpty() && visited < MAX_SIGNATURE_NODES * 3) {
+            val node = stack.removeLast()
+            visited++
+            if (node.isEditable && node.isEnabled &&
+                node.packageName?.toString() != service.packageName
+            ) {
+                val bounds = Rect().also { node.getBoundsInScreen(it) }
+                if (bounds.width() > 0 && bounds.height() > 0) found += node
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { stack.add(it) }
+            }
+        }
+        return found
+    }
+
+    /**
+     * The editable field to type into: hint/description keyword match first
+     * ("Search", "Message", "Ask Gemini"), else the widest field, else the
+     * bottom-most (chat composers live at the bottom).
+     */
+    private fun findEditable(
+        service: AuraAccessibilityService,
+        hintKeywords: List<String> = emptyList(),
+        preferBottom: Boolean = false,
+    ): AccessibilityNodeInfo? {
+        val fields = editableNodes(service)
+        if (fields.isEmpty()) return null
+        if (hintKeywords.isNotEmpty()) {
+            fields.firstOrNull { node ->
+                val hint = node.hintText?.toString().orEmpty()
+                val desc = node.contentDescription?.toString().orEmpty()
+                val text = node.text?.toString().orEmpty()
+                hintKeywords.any { kw ->
+                    hint.contains(kw, true) || desc.contains(kw, true) ||
+                        text.contains(kw, true)
+                }
+            }?.let { return it }
+        }
+        return if (preferBottom) {
+            fields.maxByOrNull { Rect().also { r -> it.getBoundsInScreen(r) }.bottom }
+        } else {
+            fields.maxByOrNull { Rect().also { r -> it.getBoundsInScreen(r) }.width() }
+        }
+    }
+
+    /** Type into [node] via the service's own text path, then read it back. */
+    private suspend fun typeInto(
+        service: AuraAccessibilityService,
+        node: AccessibilityNodeInfo,
+        text: String,
+    ): Boolean {
+        val bounds = Rect().also { node.getBoundsInScreen(it) }
+        val typed = withContext(Dispatchers.IO) {
+            runCatching {
+                service.performTextInput(text, bounds.centerX(), bounds.centerY())
+            }.getOrDefault(false)
+        }
+        if (!typed) return false
+        delay(350)
+        // Read-back: some field somewhere now holds exactly this text.
+        return editableNodes(service).any {
+            it.text?.toString()?.trim().equals(text.trim(), ignoreCase = true)
+        }
+    }
+
+    private suspend fun searchInApp(
+        context: Context,
+        appQuery: String?,
+        query: String,
+    ): StepOutcome {
+        val service = AuraAccessibilityService.instance
+        if (appQuery == null && service == null) return webSearch(context, query)
+        if (service == null) return permissionRequired("app mein search karne")
+
+        var appLabel: String? = null
+        if (appQuery != null) {
+            val (app, outcome) = resolveAndLaunch(context, appQuery)
+            if (!outcome.success || app == null) return outcome
+            appLabel = app.label
+            delay(STEP_SETTLE_MS)
+        } else {
+            // Bare "<query> search karo": in-app only when the foreground
+            // app is one we know has a search; otherwise it is a web search,
+            // and the status/reply say so instead of guessing an app.
+            val foreground = foregroundPackage()
+            val known = foreground?.let {
+                AppCapabilityRegistry.shared(context).byPackage(it)
+            }
+            if (known?.action("open_search") == null) return webSearch(context, query)
+            appLabel = known.label
+        }
+
+        status(AgentStatusRegistry.Kind.ACT, "Searching ${appLabel ?: "app"}…")
+        var field = findEditable(service, listOf("search", "url", "खोज"))
+        if (field == null) {
+            // Tap the app's search control, then look again for the field.
+            val tap = tapKnownAction(
+                context, "open_search", "Search",
+                listOf("Search", "Explore", "Search and explore", "खोजें"),
+            )
+            if (!tap.success) {
+                return StepOutcome(
+                    false,
+                    "${appLabel ?: "App"} mein search button nahi mila, isliye \"$query\" " +
+                        "search nahi kar payi.",
+                )
+            }
+            delay(STEP_SETTLE_MS)
+            field = findEditable(service, listOf("search", "url", "खोज"))
+        }
+        if (field == null) {
+            status(AgentStatusRegistry.Kind.RECOVER, "Could not find the search box")
+            return StepOutcome(
+                false,
+                "${appLabel ?: "App"} khul gaya, lekin search box nahi mila — " +
+                    "\"$query\" type nahi kiya.",
+            )
+        }
+        if (!typeInto(service, field, query)) {
+            status(AgentStatusRegistry.Kind.RECOVER, "Could not type the search")
+            return StepOutcome(
+                false,
+                "Search box mila, lekin \"$query\" type nahi ho paya.",
+            )
+        }
+        val before = screenSignature(service)
+        val submitted = withContext(Dispatchers.IO) {
+            runCatching { service.performEnterAction() }.getOrDefault(false)
+        }
+        delay(STEP_SETTLE_MS + 400)
+        val after = screenSignature(service)
+        return if (submitted && before != after) {
+            status(AgentStatusRegistry.Kind.DONE, "Action completed — search")
+            StepOutcome(true, "${appLabel ?: "App"} mein \"$query\" search kar diya.")
+        } else {
+            status(AgentStatusRegistry.Kind.ACT, "Typed — could not verify results")
+            StepOutcome(
+                false,
+                "\"$query\" search box mein likh diya, lekin results screen confirm " +
+                    "nahi hui — search button dabakar dekh lo.",
+            )
+        }
+    }
+
+    private suspend fun webSearch(context: Context, query: String): StepOutcome {
+        status(AgentStatusRegistry.Kind.ACT, "Searching the web…")
+        val uri = Uri.parse(
+            "https://www.google.com/search?q=" + URLEncoder.encode(query, "UTF-8"),
+        )
+        return openUriVerified(
+            context, uri,
+            doneSummary = "Web par \"$query\" search kar diya.",
+            failSummary = "Browser kholkar \"$query\" search nahi kar payi.",
+        )
+    }
+
+    private suspend fun openWebsite(context: Context, domain: String): StepOutcome {
+        status(AgentStatusRegistry.Kind.NAV, "Opening $domain…")
+        return openUriVerified(
+            context, Uri.parse("https://$domain"),
+            doneSummary = "$domain khol diya.",
+            failSummary = "$domain khol nahi payi — browser ne link nahi liya.",
+        )
+    }
+
+    /** Fire an https VIEW intent (user-dictated) and verify the screen moved. */
+    private suspend fun openUriVerified(
+        context: Context,
+        uri: Uri,
+        doneSummary: String,
+        failSummary: String,
+    ): StepOutcome {
+        val before = foregroundPackage()
+        val issued = runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.isSuccess
+        if (!issued) {
+            status(AgentStatusRegistry.Kind.RECOVER, "Could not open the link")
+            return StepOutcome(false, failSummary)
+        }
+        if (!AuraAccessibilityService.isServiceRunning()) {
+            return StepOutcome(
+                true,
+                "$doneSummary Accessibility off hai, isliye screen par verify nahi kar payi.",
+            )
+        }
+        repeat(15) {
+            delay(250)
+            val now = foregroundPackage()
+            if (now != null && now != before && now != context.packageName) {
+                status(AgentStatusRegistry.Kind.DONE, "Action completed")
+                return StepOutcome(true, doneSummary)
+            }
+        }
+        status(AgentStatusRegistry.Kind.RECOVER, "Link did not open")
+        return StepOutcome(false, failSummary)
+    }
+
+    private suspend fun whatsAppMessage(
+        context: Context,
+        contact: String,
+        text: String,
+    ): StepOutcome {
+        val service = AuraAccessibilityService.instance
+            ?: return permissionRequired("WhatsApp message bhejne")
+        val (app, outcome) = resolveAndLaunch(context, "whatsapp")
+        if (!outcome.success || app == null) return outcome
+        delay(STEP_SETTLE_MS)
+        status(AgentStatusRegistry.Kind.ACT, "Opening $contact's chat…")
+
+        // Contact search: tap Search, type the name, tap the matching row.
+        var field = findEditable(service, listOf("search", "खोज"))
+        if (field == null) {
+            val tap = tapKnownAction(context, "open_search", "Search", listOf("Search", "खोजें"))
+            if (!tap.success) {
+                return StepOutcome(
+                    false,
+                    "WhatsApp khul gaya, lekin search button nahi mila — " +
+                        "\"$contact\" ki chat nahi kholi, kuch bheja nahi.",
+                )
+            }
+            delay(STEP_SETTLE_MS)
+            field = findEditable(service, listOf("search", "खोज"))
+        }
+        if (field == null || !typeInto(service, field, contact)) {
+            status(AgentStatusRegistry.Kind.RECOVER, "Could not search the contact")
+            return StepOutcome(
+                false,
+                "WhatsApp mein \"$contact\" search nahi kar payi — kuch bheja nahi.",
+            )
+        }
+        delay(900)
+        val row = runCatching { service.findNodesByText(contact) }
+            .getOrDefault(emptyList())
+            .filter { node ->
+                !node.isEditable &&
+                    node.packageName?.toString() != service.packageName &&
+                    Rect().also { node.getBoundsInScreen(it) }.height() in 1..400
+            }
+            .minByOrNull { Rect().also { r -> it.getBoundsInScreen(r) }.top }
+        if (row == null) {
+            status(AgentStatusRegistry.Kind.RECOVER, "Contact not found")
+            return StepOutcome(
+                false,
+                "\"$contact\" naam ki chat WhatsApp mein nahi mili — kuch bheja nahi. " +
+                    "Naam check karke dobara bolo.",
+            )
+        }
+        val rowBounds = Rect().also { row.getBoundsInScreen(it) }
+        val opened = runCatching { SemanticClicker.click(row) }.getOrDefault(false) ||
+            runCatching {
+                service.tapAwait(rowBounds.centerX(), rowBounds.centerY())
+            }.getOrDefault(false)
+        if (!opened) {
+            return StepOutcome(false, "\"$contact\" ki chat par tap nahi laga — kuch bheja nahi.")
+        }
+        delay(STEP_SETTLE_MS + 400)
+
+        // Verify we are really in that chat before typing a word: title at
+        // the top naming the contact + a message composer at the bottom.
+        val screenHeight = service.resources.displayMetrics.heightPixels
+        val titleOk = runCatching { service.findNodesByText(contact) }
+            .getOrDefault(emptyList())
+            .any { node ->
+                !node.isEditable &&
+                    Rect().also { node.getBoundsInScreen(it) }.top < screenHeight / 4
+            }
+        val composer = findEditable(service, listOf("message", "संदेश"), preferBottom = true)
+        if (!titleOk || composer == null) {
+            status(AgentStatusRegistry.Kind.RECOVER, "Could not verify the chat")
+            return StepOutcome(
+                false,
+                "Chat khuli, lekin ye confirm nahi hua ki ye \"$contact\" ki hi hai — " +
+                    "isliye kuch type ya bheja nahi. Screen dekh lo.",
+            )
+        }
+        if (!typeInto(service, composer, text)) {
+            return StepOutcome(
+                false,
+                "\"$contact\" ki chat khul gayi, lekin message type nahi ho paya — bheja nahi.",
+            )
+        }
+        status(AgentStatusRegistry.Kind.HOLD, "Waiting for you: confirm WhatsApp send?")
+        val confirmed = confirmViaAskUser(AskUserBroker.shared, CONFIRM_TIMEOUT_MS)(
+            "WhatsApp par \"$contact\" ko ye bhejoon? \"$text\"",
+        )
+        if (!confirmed) {
+            status(AgentStatusRegistry.Kind.HOLD, "Cancelled — draft left unsent")
+            return StepOutcome(
+                false,
+                "Theek hai, nahi bheja. Message \"$contact\" ki chat mein draft likha hai.",
+            )
+        }
+        val send = tapKnownAction(context, "send", "Send", listOf("Send", "भेजें"))
+        if (!send.success) return send
+        delay(STEP_SETTLE_MS)
+        val composerAfter = findEditable(service, listOf("message", "संदेश"), preferBottom = true)
+        val cleared = composerAfter?.text?.toString().isNullOrBlank()
+        return if (cleared) {
+            status(AgentStatusRegistry.Kind.DONE, "Action completed — message sent")
+            StepOutcome(true, "\"$contact\" ko WhatsApp par message bhej diya: \"$text\"")
+        } else {
+            status(AgentStatusRegistry.Kind.ACT, "Send tapped — could not verify")
+            StepOutcome(
+                true,
+                "Send dabaa diya, lekin screen se confirm nahi hua ki message gaya — " +
+                    "chat mein dekh lo.",
+            )
+        }
+    }
+
+    private suspend fun askAiApp(
+        context: Context,
+        appQuery: String,
+        prompt: String,
+    ): StepOutcome {
+        val service = AuraAccessibilityService.instance
+            ?: return permissionRequired("AI app mein prompt likhne")
+        val (app, outcome) = resolveAndLaunch(context, appQuery)
+        if (!outcome.success || app == null) return outcome
+        delay(STEP_SETTLE_MS)
+        status(AgentStatusRegistry.Kind.ACT, "Typing your prompt in ${app.label}…")
+
+        var field = findEditable(
+            service,
+            listOf("ask", "message", "type", "prompt", "पूछें"),
+            preferBottom = true,
+        )
+        if (field == null) {
+            // Some AI apps hide the composer behind a tap target first.
+            tapByLabel(
+                service,
+                listOf("Ask Gemini", "Message ChatGPT", "Type a message", "Ask anything"),
+                "open_search",
+            )
+            delay(STEP_SETTLE_MS)
+            field = findEditable(
+                service,
+                listOf("ask", "message", "type", "prompt", "पूछें"),
+                preferBottom = true,
+            )
+        }
+        if (field == null || !typeInto(service, field, prompt)) {
+            status(AgentStatusRegistry.Kind.RECOVER, "Could not find the prompt box")
+            return StepOutcome(
+                false,
+                "${app.label} khul gaya, lekin prompt box nahi mila ya type nahi hua — " +
+                    "kuch bheja nahi.",
+            )
+        }
+        status(AgentStatusRegistry.Kind.HOLD, "Waiting for you: confirm prompt send?")
+        val confirmed = confirmViaAskUser(AskUserBroker.shared, CONFIRM_TIMEOUT_MS)(
+            "${app.label} ko ye prompt bhejoon? \"$prompt\"",
+        )
+        if (!confirmed) {
+            status(AgentStatusRegistry.Kind.HOLD, "Cancelled — prompt left unsent")
+            return StepOutcome(
+                false,
+                "Theek hai, nahi bheja. Prompt ${app.label} mein likha hai, " +
+                    "chaaho to khud send kar do.",
+            )
+        }
+        val send = tapKnownAction(
+            context, "send", "Send",
+            listOf("Send", "Send message", "Submit", "भेजें"),
+        )
+        if (!send.success) return send
+        delay(STEP_SETTLE_MS)
+        val fieldAfter = findEditable(
+            service,
+            listOf("ask", "message", "type", "prompt", "पूछें"),
+            preferBottom = true,
+        )
+        val cleared = fieldAfter?.text?.toString().isNullOrBlank()
+        return if (cleared) {
+            status(AgentStatusRegistry.Kind.DONE, "Action completed — prompt sent")
+            StepOutcome(true, "${app.label} ko prompt bhej diya. Jawaab screen par aayega.")
+        } else {
+            status(AgentStatusRegistry.Kind.ACT, "Send tapped — could not verify")
+            StepOutcome(
+                true,
+                "Send dabaa diya, lekin screen se confirm nahi hua — ${app.label} mein dekh lo.",
+            )
         }
     }
 

@@ -27,7 +27,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.aura_ui.presentation.permissions.AuraPermission
+import com.aura.aura_ui.presentation.permissions.PermissionStatus
 import com.aura.aura_ui.presentation.permissions.ToggleAction
+import com.aura.aura_ui.presentation.permissions.permissionStatus
+import com.aura.aura_ui.presentation.permissions.permissionStatusLine
 import com.aura.aura_ui.presentation.permissions.toggleAction
 import com.aura.aura_ui.presentation.permissions.toggleUiState
 
@@ -47,9 +50,16 @@ fun PermissionToggleRow(
     onRequestRuntime: (List<String>) -> Unit,
     onOpenSystem: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Runtime permission Android will no longer show a dialog for. The row
+     * says so honestly and the caller's [onRequestRuntime] routes the tap to
+     * App Info instead of a dialog that never appears.
+     */
+    permanentlyDenied: Boolean = false,
 ) {
     val scheme = rememberMonoScheme()
     val ui = toggleUiState(permission, granted)
+    val status = permissionStatus(permission, granted, permanentlyDenied)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -82,9 +92,18 @@ fun PermissionToggleRow(
             }
             Spacer(Modifier.height(2.dp))
             Text(permission.why, style = MaterialTheme.typography.bodySmall, color = scheme.textSecondary)
-            if (ui.caption != null) {
+            // Honest status under the reason whenever it is not allowed:
+            // "Not allowed yet…", "Blocked in Android settings…", or the
+            // special-access "Opens Android settings" routing caption. A
+            // granted row needs no line — the switch already reads ON.
+            val statusCaption = when {
+                granted -> null
+                status == PermissionStatus.OPENS_SETTINGS -> ui.caption
+                else -> permissionStatusLine(status)
+            }
+            if (statusCaption != null) {
                 Spacer(Modifier.height(2.dp))
-                Text(ui.caption, style = MaterialTheme.typography.labelSmall, color = scheme.textSecondary)
+                Text(statusCaption, style = MaterialTheme.typography.labelSmall, color = scheme.textSecondary)
             }
             // Device-specific extra steps. Shown even when `granted` is true,
             // because on MIUI/ColorOS/Funtouch/EMUI the Android toggle reading

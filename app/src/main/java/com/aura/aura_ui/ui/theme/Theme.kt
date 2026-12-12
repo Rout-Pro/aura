@@ -36,6 +36,17 @@ private val AppleDarkColorScheme = darkColorScheme(
     // Surfaces — True black with subtle elevations
     surface = Color(0xFF141418), // preview glass sheet base
     surfaceVariant = Color(0xFF1E1E24),
+    // Container ladder: stock Material pieces that never got an explicit
+    // glass treatment (AlertDialog, menus, bottom sheets) read these, so
+    // they land on the same near-opaque sheet tone as LiquidGlass.Sheet
+    // instead of the default tonal grays.
+    surfaceContainerLowest = Color(0xFF0B0B0E),
+    surfaceContainerLow = Color(0xFF141418),
+    surfaceContainer = Color(0xFF1B1B21),
+    surfaceContainerHigh = Color(0xFF1F1F27),
+    surfaceContainerHighest = Color(0xFF26262F),
+    surfaceBright = Color(0xFF2A2A33),
+    surfaceDim = Color(0xFF0E0E11),
     onSurface = AppleColors.LabelDark.Primary,
     onSurfaceVariant = AppleColors.LabelDark.Secondary,
     

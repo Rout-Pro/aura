@@ -531,12 +531,32 @@ class MainActivity : FragmentActivity() {
         ) {
             // Voice chat cannot work without the microphone. Ask now — the one
             // moment the reason is obvious — instead of opening a dead overlay.
-            Toast.makeText(
-                this,
-                "AURA needs microphone access to hear you.",
-                Toast.LENGTH_SHORT,
-            ).show()
-            requestPermissions()
+            // Permanently denied is the exception: Android will never show
+            // the dialog again, so re-requesting silently does nothing and
+            // the tap reads as frozen. Route to App Info, where it can
+            // still be allowed.
+            if (isPermanentlyDenied(
+                    granted = false,
+                    hasRequestedBefore = PermissionRequestStore.hasRequested(this, "microphone"),
+                    shouldShowRationale = shouldShowRequestPermissionRationale(
+                        Manifest.permission.RECORD_AUDIO,
+                    ),
+                )
+            ) {
+                Toast.makeText(
+                    this,
+                    "Microphone is blocked. Allow it in Android Settings > Apps > AURA > Permissions.",
+                    Toast.LENGTH_LONG,
+                ).show()
+                com.aura.aura_ui.presentation.permissions.openAppPermissionSettings(this)
+            } else {
+                Toast.makeText(
+                    this,
+                    "AURA needs microphone access to hear you.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                requestPermissions()
+            }
             return
         }
         Log.i(TAG, "Opening chat overlay (seeded=${seedCommand != null})")
@@ -884,7 +904,15 @@ class MainActivity : FragmentActivity() {
         val missing = missingRuntimePermissions()
         if (missing.isEmpty()) return
         Log.d(TAG, "Requesting runtime permissions: $missing")
-        PermissionRequestStore.markRequested(this, "microphone")
+        // Mark every registry permission in this dialog as asked, not just
+        // the microphone: permanent-denial detection for notifications
+        // depends on its own "asked before" record.
+        if (Manifest.permission.RECORD_AUDIO in missing) {
+            PermissionRequestStore.markRequested(this, "microphone")
+        }
+        if (Manifest.permission.POST_NOTIFICATIONS in missing) {
+            PermissionRequestStore.markRequested(this, "notifications")
+        }
         permissionLauncher.launch(missing.toTypedArray())
     }
 

@@ -573,7 +573,16 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
         // Fetch the profile's Piper voice once, so the next preview (and replies)
         // speak with it instead of another downloaded voice. No-op when ready.
         LocalVoiceModels.startDownload(context, LocalVoices.byId(p.localVoiceId).model)
-        tts.speak(VoicePreferences.PROFILE_PREVIEW_TEXT, p.localVoiceId) {
+        // Every engine previews THIS profile: ElevenLabs gets its preset (a custom voice
+        // id still wins, exactly as it would after selecting the profile), and pace/pitch
+        // are the profile's own under the user's sliders — not the saved profile's.
+        tts.speak(
+            VoicePreferences.PROFILE_PREVIEW_TEXT, p.localVoiceId,
+            elevenLabsVoiceId = ElevenLabsSettings.customVoiceId(context)
+                .ifBlank { p.elevenLabsPresetId },
+            rateOverride = (p.rate * VoicePreferences.speed(context)).coerceIn(0.5f, 2.0f),
+            pitchOverride = (p.pitch * VoicePreferences.pitch(context)).coerceIn(0.5f, 2.0f),
+        ) {
             if (playing == p) playing = null
         }
     }

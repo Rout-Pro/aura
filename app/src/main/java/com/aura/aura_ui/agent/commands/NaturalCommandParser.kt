@@ -60,6 +60,29 @@ sealed interface CommandStep {
         val fallbackLabels: List<String>,
         val confirmQuestion: String,
     ) : CommandStep
+
+    /**
+     * Search inside an app: open it (when [appQuery] is named), tap its
+     * search control, type [query], submit. [appQuery] null = whatever app
+     * is in front, if it has a known search; otherwise a plain web search.
+     */
+    data class SearchInApp(val appQuery: String?, val query: String) : CommandStep
+
+    /** Open a user-dictated website (bare domain) in the browser, https only. */
+    data class OpenWebsite(val domain: String) : CommandStep
+
+    /**
+     * Dictated WhatsApp message. The executor opens the named chat, verifies
+     * the chat title, types the text, and sends ONLY after an explicit
+     * confirmation showing contact + exact text. No chat is ever read.
+     */
+    data class WhatsAppMessage(val contact: String, val text: String) : CommandStep
+
+    /**
+     * Prompt entry into an AI app (Gemini/ChatGPT): launch, type the prompt,
+     * confirm, then tap send. Typing alone never submits.
+     */
+    data class AskAiApp(val appQuery: String, val prompt: String) : CommandStep
 }
 
 /** What the parser made of an utterance. */
@@ -103,7 +126,7 @@ sealed interface CommandParse {
  */
 object NaturalCommandParser {
 
-    private const val MAX_WORDS = 20
+    private const val MAX_WORDS = 40
     private const val MAX_STEPS = 5
 
     /** Words that carry no command meaning and are stripped before matching. */
@@ -206,6 +229,45 @@ object NaturalCommandParser {
             )
         }
 
+        // --- unlike / follow / subscribe / play-pause (current item) ---
+        if (segment in UNLIKE_PHRASES) {
+            return SegmentResult.Step(
+                CommandStep.TapKnownAction("unlike", "Unlike", listOf("Unlike", "Liked")),
+            )
+        }
+        if (segment in FOLLOW_PHRASES) {
+            return SegmentResult.Step(
+                CommandStep.TapKnownAction("follow", "Follow", listOf("Follow", "फ़ॉलो करें")),
+            )
+        }
+        if (segment in UNFOLLOW_PHRASES) {
+            return SegmentResult.Step(
+                CommandStep.TapKnownAction("unfollow", "Unfollow", listOf("Following", "Unfollow")),
+            )
+        }
+        if (segment in SUBSCRIBE_PHRASES) {
+            return SegmentResult.Step(
+                CommandStep.TapKnownAction("subscribe", "Subscribe", listOf("Subscribe", "सब्सक्राइब करें")),
+            )
+        }
+        if (segment in PAUSE_PHRASES) {
+            return SegmentResult.Step(
+                CommandStep.TapKnownAction("pause", "Pause", listOf("Pause", "रोकें")),
+            )
+        }
+        if (segment in PLAY_PHRASES) {
+            return SegmentResult.Step(
+                CommandStep.TapKnownAction("play", "Play", listOf("Play", "चलाएं")),
+            )
+        }
+
+        // --- dictated WhatsApp message / AI prompt / in-app search ---
+        // Checked before sections and open-app: these carry free-text
+        // payloads that must never be mistaken for an app name.
+        whatsAppMessageFor(segment)?.let { return SegmentResult.Step(it) }
+        askAiFor(segment)?.let { return SegmentResult.Step(it) }
+        searchFor(segment)?.let { return SegmentResult.Step(it) }
+
         // --- known in-app sections ("reels kholo", "reels mein jao") ---
         sectionFor(segment)?.let { return SegmentResult.Step(it) }
 
@@ -218,6 +280,11 @@ object NaturalCommandParser {
 
         // --- open app: "<app> kholo" / "open <app>" ---
         openAppQuery(segment)?.let { query ->
+            // "youtube.com kholo" is a website, not an installed app; saying
+            // "not installed" would be a wrong, confusing answer.
+            if (DOMAIN_REGEX.matches(query)) {
+                return SegmentResult.Step(CommandStep.OpenWebsite(query))
+            }
             return SegmentResult.Step(CommandStep.OpenApp(query))
         }
 
@@ -252,6 +319,9 @@ object NaturalCommandParser {
         "open_subscriptions" to listOf("subscriptions", "subscription"),
         "new_tab" to listOf("new tab", "naya tab"),
         "new_chat" to listOf("new chat", "nayi chat", "naya chat"),
+        "open_comments" to listOf("comments", "comment", "कमेंट्स"),
+        "open_calls" to listOf("calls", "call tab", "call list"),
+        "close_tab" to listOf("tab band", "close tab"),
     )
 
     private val SECTION_ACTIONS: Map<String, Triple<String, String, List<String>>> = mapOf(
@@ -267,6 +337,11 @@ object NaturalCommandParser {
         ),
         "new_tab" to Triple("new_tab", "New tab", listOf("New tab", "नया टैब")),
         "new_chat" to Triple("new_chat", "New chat", listOf("New chat", "नई चैट")),
+        "open_comments" to Triple(
+            "open_comments", "Comments", listOf("Comments", "View comments", "कमेंट्स"),
+        ),
+        "open_calls" to Triple("open_calls", "Calls", listOf("Calls", "कॉल")),
+        "close_tab" to Triple("close_tab", "Close tab", listOf("Close tab", "टैब बंद करें")),
     )
 
     /**
@@ -335,7 +410,9 @@ object NaturalCommandParser {
     private val STOP_PHRASES = setOf(
         "ruk jao", "ruko", "ruk", "thahro", "stop", "band karo", "band kar do",
         "roko", "rok do", "bas karo", "pause", "hold on", "wait",
-        "रुको", "रुक जाओ", "बंद करो", "रोको",
+        "cancel karo", "cancel kar do", "cancel kar", "cancel",
+        "chhodo", "rehne do", "mat karo",
+        "रुको", "रुक जाओ", "बंद करो", "रोको", "रद्द करो",
     )
 
     private val BACK_PHRASES = setOf(
@@ -364,10 +441,14 @@ object NaturalCommandParser {
     private val SCROLL_DOWN_PHRASES = setOf(
         "scroll down", "neeche scroll karo", "neeche karo", "scroll karo",
         "neeche jao", "नीचे स्क्रॉल करो",
+        "thoda neeche scroll karo", "thoda neeche karo", "thoda scroll karo",
+        "scroll down karo", "neeche scroll", "thora neeche scroll karo",
     )
 
     private val SCROLL_UP_PHRASES = setOf(
         "scroll up", "upar scroll karo", "upar karo", "ऊपर स्क्रॉल करो",
+        "thoda upar scroll karo", "thoda upar karo", "scroll up karo",
+        "upar scroll", "thora upar scroll karo",
     )
 
     private val LIKE_PHRASES = setOf(
@@ -389,6 +470,135 @@ object NaturalCommandParser {
     private val DELETE_PHRASES = setOf(
         "delete kar do", "delete karo", "delete", "hata do", "mita do",
         "डिलीट कर दो",
+    )
+
+    private val UNLIKE_PHRASES = setOf(
+        "unlike kar do", "unlike karo", "unlike", "like hata do", "like wapas lo",
+        "isko unlike kar do",
+    )
+
+    private val FOLLOW_PHRASES = setOf(
+        "follow kar do", "follow karo", "follow", "isko follow karo", "use follow karo",
+        "फ़ॉलो करो",
+    )
+
+    private val UNFOLLOW_PHRASES = setOf(
+        "unfollow kar do", "unfollow karo", "unfollow", "follow hata do",
+    )
+
+    private val SUBSCRIBE_PHRASES = setOf(
+        "subscribe kar do", "subscribe karo", "subscribe", "channel subscribe karo",
+        "सब्सक्राइब करो",
+    )
+
+    // Bare "pause" stays Stop (VoiceControl semantics); pausing media needs
+    // the object, same rule as lock.
+    private val PAUSE_PHRASES = setOf(
+        "video pause karo", "video pause kar do",
+        "gaana pause karo", "music pause karo", "reel pause karo",
+    )
+
+    private val PLAY_PHRASES = setOf(
+        "video play karo", "play karo", "gaana chalao",
+        "music chalao", "video chalao",
+    )
+
+    private val DOMAIN_REGEX = Regex(
+        """^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|in|org|net|io|co|app|dev|me|tv|info|xyz)$""",
+    )
+
+    /**
+     * "WhatsApp par Rahul ko bolo ki main aa raha hoon" /
+     * "message Rahul on WhatsApp saying I am coming".
+     * The contact is 1–3 words; the message is everything after the verb.
+     * Anything looser is the agent's job — a wrong-chat send is the failure
+     * this strictness exists to prevent.
+     */
+    private fun whatsAppMessageFor(segment: String): CommandStep.WhatsAppMessage? {
+        WHATSAPP_HINGLISH_REGEX.matchEntire(segment)?.let { m ->
+            val contact = m.groupValues[1].trim()
+            val text = m.groupValues[2].trim()
+            if (contact.split(' ').size <= 3 && text.isNotBlank()) {
+                return CommandStep.WhatsAppMessage(contact, text)
+            }
+        }
+        WHATSAPP_ENGLISH_REGEX.matchEntire(segment)?.let { m ->
+            val contact = m.groupValues[1].trim()
+            val text = m.groupValues[2].trim()
+            if (contact.split(' ').size <= 3 && text.isNotBlank()) {
+                return CommandStep.WhatsAppMessage(contact, text)
+            }
+        }
+        return null
+    }
+
+    private val WHATSAPP_HINGLISH_REGEX = Regex(
+        """^whatsapp (?:par|mein|pe) (.+?) ko (?:bolo|likho|message bhejo|message karo|message kar do)(?: ki)? (.+)$""",
+    )
+    private val WHATSAPP_ENGLISH_REGEX = Regex(
+        """^message (.+?) on whatsapp (?:saying|that) (.+)$""",
+    )
+
+    /** "Gemini se poochho …" / "ChatGPT mein … likho" / "ask Gemini …". */
+    private fun askAiFor(segment: String): CommandStep.AskAiApp? {
+        ASK_AI_HINGLISH_REGEX.matchEntire(segment)?.let { m ->
+            val prompt = m.groupValues[2].trim()
+            if (prompt.isNotBlank()) return CommandStep.AskAiApp(m.groupValues[1], prompt)
+        }
+        ASK_AI_LIKHO_REGEX.matchEntire(segment)?.let { m ->
+            val prompt = m.groupValues[2].trim()
+            if (prompt.isNotBlank()) return CommandStep.AskAiApp(m.groupValues[1], prompt)
+        }
+        ASK_AI_ENGLISH_REGEX.matchEntire(segment)?.let { m ->
+            val prompt = m.groupValues[2].trim()
+            if (prompt.isNotBlank()) return CommandStep.AskAiApp(m.groupValues[1], prompt)
+        }
+        return null
+    }
+
+    private val ASK_AI_HINGLISH_REGEX = Regex(
+        """^(gemini|chatgpt|chat gpt) se (?:poochho|puchho|pooch|puch|poocho) (.+)$""",
+    )
+    private val ASK_AI_LIKHO_REGEX = Regex(
+        """^(gemini|chatgpt|chat gpt) (?:mein|par|pe) (.+?) (?:likho|type karo)$""",
+    )
+    private val ASK_AI_ENGLISH_REGEX = Regex(
+        """^ask (gemini|chatgpt|chat gpt) (.+)$""",
+    )
+
+    /**
+     * "YouTube par lofi music search karo" / "Chrome mein weather khojo" /
+     * bare "lofi music search karo" (foreground app, else web).
+     * The app part is 1–2 words with no task verbs, mirroring open-app.
+     */
+    private fun searchFor(segment: String): CommandStep.SearchInApp? {
+        SEARCH_IN_APP_REGEX.matchEntire(segment)?.let { m ->
+            val app = m.groupValues[1].trim()
+            val query = m.groupValues[2].trim()
+            if (app.split(' ').size <= 2 &&
+                app.split(' ').none { it in NON_APP_WORDS } &&
+                query.isNotBlank()
+            ) {
+                return CommandStep.SearchInApp(app, query)
+            }
+            return null
+        }
+        SEARCH_BARE_REGEX.matchEntire(segment)?.let { m ->
+            val query = m.groupValues[1].trim()
+            // "search kholo" is the section tap, already handled earlier in
+            // spirit; a 1-word query that is a section name is not a search.
+            if (query.isNotBlank() && query !in SECTION_WORDS.values.flatten()) {
+                return CommandStep.SearchInApp(null, query)
+            }
+        }
+        return null
+    }
+
+    private val SEARCH_IN_APP_REGEX = Regex(
+        """^(.+?) (?:par|mein|pe) (.+?) (?:search karo|search kar do|search|khojo|dhoondo|dhundo)$""",
+    )
+    private val SEARCH_BARE_REGEX = Regex(
+        """^(.+?) (?:search karo|search kar do|khojo|dhoondo)$""",
     )
 
     /**
@@ -442,9 +652,12 @@ object NaturalCommandParser {
         .lowercase()
         .filter {
             it.isLetterOrDigit() || it.isWhitespace() || it == ',' || it == ';' ||
-                Character.getType(it) in MARK_TYPES
+                it == '.' || Character.getType(it) in MARK_TYPES
         }
         .split(Regex("""\s+"""))
+        // Sentence punctuation clings to word edges ("kholo."); a domain's
+        // dot is internal ("youtube.com") and must survive for OpenWebsite.
+        .map { it.trim('.') }
         .filter { it.isNotBlank() }
         .joinToString(" ")
         .trim()

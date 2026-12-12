@@ -659,7 +659,7 @@ private fun CustomEndpointEditor(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = cs.card,
+        containerColor = com.aura.aura_ui.presentation.components.LiquidGlass.Sheet,
         titleContentColor = cs.ink,
         textContentColor = cs.sub,
         shape = Capsule.ShapeCard,

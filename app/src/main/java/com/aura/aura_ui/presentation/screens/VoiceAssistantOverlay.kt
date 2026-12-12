@@ -551,7 +551,7 @@ private fun EmptyOverlayState(
         Spacer(modifier = Modifier.height(8.dp))
         
         Text(
-            text = "Tap the mic and ask me anything",
+            text = "Tap the AURA button and ask me anything",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textSecondary,
             textAlign = TextAlign.Center

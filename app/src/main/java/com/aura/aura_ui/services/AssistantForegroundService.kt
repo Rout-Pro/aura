@@ -390,6 +390,9 @@ class AssistantForegroundService : LifecycleService() {
         /** Re-check the remote gate every 15 min from the service's own scope. */
         private const val GATE_RECHECK_INTERVAL_MS = 15L * 60L * 1000L
 
+        /** Perception (ONNX) warm-up runs this long after service start. */
+        private const val PERCEPTION_WARMUP_DELAY_MS = 20_000L
+
 
         /**
          * True while an instance is alive in this process. Lets callers
@@ -557,12 +560,11 @@ class AssistantForegroundService : LifecycleService() {
                     .onFailure { Log.w("AssistantService", "WebRTC MCP auto-start failed (non-fatal)", it) }
             }
 
-            // Perception warm-up + per-device EP calibration off the critical path.
-            // First launch benchmarks XNNPACK/NNAPI/CPU and persists the winner;
-            // later launches just rebuild it. Non-fatal — perceive_screen still works
-            // (it lazily prepares) if this fails.
-            runCatching { perceptionBridge.warmUp() }
-                .onFailure { Log.w("AssistantService", "Perception warm-up failed (non-fatal)", it) }
+            // Perception warm-up is deliberately NOT here: it loads an ONNX
+            // session (and benchmarks EPs on first launch), and sitting in
+            // this sequence it delayed the health/chip collectors below on
+            // every cold start — for a capability most sessions never call.
+            // It now runs deferred, after the collectors (see below).
 
             // Phase 10B — daily cleanup of session logs older than the retention window.
             // Idempotent via WorkManager unique-name + KEEP policy: safe to call every boot.
@@ -578,6 +580,15 @@ class AssistantForegroundService : LifecycleService() {
             }
 
             withContext(Dispatchers.Main) { startMcpCollectors(controller) }
+
+            // Deferred perception warm-up: 20 s after service start the
+            // first frames and any permission-return transition are long
+            // done, so the ONNX session load + EP calibration no longer
+            // compete with startup. perceive_screen still lazily prepares
+            // if called before this lands, so nothing waits on it.
+            delay(PERCEPTION_WARMUP_DELAY_MS)
+            runCatching { perceptionBridge.warmUp() }
+                .onFailure { Log.w("AssistantService", "Perception warm-up failed (non-fatal)", it) }
         }
 
         // Register ACTION_USER_PRESENT dynamically (manifest registration is

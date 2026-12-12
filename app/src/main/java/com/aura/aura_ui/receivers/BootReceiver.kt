@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Log
 import com.aura.aura_ui.services.AssistantForegroundService
 import com.aura.aura_ui.services.WakeWordListeningService
+import kotlinx.coroutines.launch
 
 /**
  * BroadcastReceiver that starts background services after device boot
@@ -44,8 +45,26 @@ class BootReceiver : BroadcastReceiver() {
     }
 
     private fun handleBoot(context: Context) {
-        // Alarms are wiped by a reboot; reminders are not.
-        com.aura.aura_ui.agent.memory.ReminderScheduler.rescheduleAll(context)
+        // Alarms are wiped by a reboot; reminders are not. Re-arming reads
+        // the stored commitments from disk, so it runs on IO under goAsync()
+        // instead of blocking the broadcast's main thread (broadcasts have a
+        // hard execution budget; a slow disk read here risks an ANR at boot).
+        // The service starts below stay synchronous: BOOT_COMPLETED's
+        // foreground-service start exemption is time-sensitive.
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+        ).launch {
+            try {
+                com.aura.aura_ui.agent.memory.ReminderScheduler.rescheduleAll(appContext)
+                // Same for smart routines; proactive checks follow the master switch.
+                com.aura.aura_ui.intelligence.RoutineScheduler.rescheduleAll(appContext)
+                runCatching { com.aura.aura_ui.intelligence.IntelligenceWorker.sync(appContext) }
+            } finally {
+                pending.finish()
+            }
+        }
 
         // AuraApplication has restored the last gate verdict by now.
         if (com.aura.aura_ui.remote.RemoteGateManager.isBlocked()) {
