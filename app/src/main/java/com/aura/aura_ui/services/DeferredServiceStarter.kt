@@ -75,11 +75,16 @@ object DeferredServiceStarter {
                 // Re-check at fire time: onboarding state (or a reset) may
                 // have changed while the delay ran.
                 if (!OnboardingPreferences.isOnboardingCompleted()) return@launch
-                VisualFeedbackOverlayService.startIfNeeded(appContext)
+                // Guarded: an exception in this Main-dispatcher launch is an
+                // uncaught crash; a service that fails to start must not
+                // take the app down with it.
+                runCatching { VisualFeedbackOverlayService.startIfNeeded(appContext) }
+                    .onFailure { Log.e(TAG, "Visual feedback start failed", it) }
 
                 delay(MCP_STAGGER_MS)
                 if (!OnboardingPreferences.isOnboardingCompleted()) return@launch
-                AssistantForegroundService.ensureMcpServerRunning(appContext)
+                runCatching { AssistantForegroundService.ensureMcpServerRunning(appContext) }
+                    .onFailure { Log.e(TAG, "MCP service start failed", it) }
             } finally {
                 scheduled.set(false)
             }
