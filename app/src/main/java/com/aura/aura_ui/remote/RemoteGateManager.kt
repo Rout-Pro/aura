@@ -37,18 +37,25 @@ class RemoteGateManager @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
 
-    private val remoteConfig = FirebaseRemoteConfig.getInstance()
+    // Nullable + runCatching: this singleton is constructed during Hilt injection in
+    // AuraApplication.onCreate, so an unguarded getInstance() here crashes the whole
+    // process at launch whenever FirebaseApp failed to initialise (e.g. a placeholder
+    // google-services.json). Null means "no Remote Config" — the gate then fails open
+    // on defaults, exactly like a fetch error.
+    private val remoteConfig: FirebaseRemoteConfig? =
+        runCatching { FirebaseRemoteConfig.getInstance() }.getOrNull()
 
     /** Same flow as [state]; here so Hilt consumers don't reach into the companion. */
     val gateState: StateFlow<GateState> = state
 
     init {
-        remoteConfig.setConfigSettingsAsync(
+        runCatching {
+        remoteConfig?.setConfigSettingsAsync(
             FirebaseRemoteConfigSettings.Builder()
                 .setMinimumFetchIntervalInSeconds(if (BuildConfig.DEBUG) 0L else FETCH_INTERVAL_SECONDS)
                 .build(),
         )
-        remoteConfig.setDefaultsAsync(
+        remoteConfig?.setDefaultsAsync(
             mapOf(
                 KEY_KILL_SWITCH_ENABLED to false,
                 KEY_KILL_SWITCH_MESSAGE to DEFAULT_KILL_SWITCH_MESSAGE,
@@ -60,6 +67,7 @@ class RemoteGateManager @Inject constructor(
                 KEY_UPDATE_URL to "",
             ),
         )
+        }
     }
 
     /**
@@ -71,22 +79,44 @@ class RemoteGateManager @Inject constructor(
      * - Fails: never throws. Each source's error is logged and that source is skipped.
      */
     suspend fun refresh() {
+        val config = remoteConfig
+        if (config == null) {
+            // Firebase never initialised (placeholder config): fail open on defaults,
+            // still honouring any cached blocklist verdict.
+            val block = runCatching { Blocklist.check(context) }
+                .getOrElse { Blocklist.cached(context) }
+            publish(
+                evaluateGate(
+                    GateInputs(
+                        killSwitchEnabled = false,
+                        killSwitchMessage = DEFAULT_KILL_SWITCH_MESSAGE,
+                        minSupportedVersionCode = 0L,
+                        versionGateMessage = DEFAULT_VERSION_GATE_MESSAGE,
+                        latestVersionCode = BuildConfig.VERSION_CODE.toLong(),
+                        updateUrl = "",
+                    ),
+                    block,
+                    BuildConfig.VERSION_CODE.toLong(),
+                ),
+            )
+            return
+        }
         try {
-            remoteConfig.fetchAndActivate().await()
+            config.fetchAndActivate().await()
         } catch (e: Exception) {
             Log.w(TAG, "Remote Config fetch failed, using cached/default values: ${e.message}")
         }
         // The last activated values load from disk asynchronously. Reading before that finishes
         // would return the defaults and, saved below, briefly forget an active kill switch.
-        runCatching { remoteConfig.ensureInitialized().await() }
+        runCatching { config.ensureInitialized().await() }
 
         val inputs = GateInputs(
-            killSwitchEnabled = remoteConfig.getBoolean(KEY_KILL_SWITCH_ENABLED),
-            killSwitchMessage = remoteConfig.getString(KEY_KILL_SWITCH_MESSAGE),
-            minSupportedVersionCode = remoteConfig.getLong(KEY_MIN_SUPPORTED_VERSION_CODE),
-            versionGateMessage = remoteConfig.getString(KEY_VERSION_GATE_MESSAGE),
-            latestVersionCode = remoteConfig.getLong(KEY_LATEST_VERSION_CODE),
-            updateUrl = remoteConfig.getString(KEY_UPDATE_URL),
+            killSwitchEnabled = config.getBoolean(KEY_KILL_SWITCH_ENABLED),
+            killSwitchMessage = config.getString(KEY_KILL_SWITCH_MESSAGE),
+            minSupportedVersionCode = config.getLong(KEY_MIN_SUPPORTED_VERSION_CODE),
+            versionGateMessage = config.getString(KEY_VERSION_GATE_MESSAGE),
+            latestVersionCode = config.getLong(KEY_LATEST_VERSION_CODE),
+            updateUrl = config.getString(KEY_UPDATE_URL),
         )
         saveInputs(context, inputs)
 
