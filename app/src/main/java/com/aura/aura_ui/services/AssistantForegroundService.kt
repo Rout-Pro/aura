@@ -331,6 +331,14 @@ class AssistantForegroundService : LifecycleService() {
         // (or its swipe-to-dismiss), so a pairing request can be resolved without
         // opening the app — the whole point being it must not require the user to
         // be on the MCP Center screen.
+        // Call-style voice-session controls on this service's notification
+        // (Mute/Unmute · Hold/Resume · End) while a voice session is live.
+        // Forwarded to VoiceSessionControls, which the overlay implements —
+        // this service only owns the notification surface.
+        const val ACTION_VOICE_TOGGLE_MUTE = "com.aura.aura_ui.VOICE_TOGGLE_MUTE"
+        const val ACTION_VOICE_TOGGLE_HOLD = "com.aura.aura_ui.VOICE_TOGGLE_HOLD"
+        const val ACTION_VOICE_END_SESSION = "com.aura.aura_ui.VOICE_END_SESSION"
+
         const val ACTION_MCP_APPROVE_CONNECTION = "com.aura.aura_ui.MCP_APPROVE_CONNECTION"
         const val ACTION_MCP_DENY_CONNECTION    = "com.aura.aura_ui.MCP_DENY_CONNECTION"
 
@@ -659,13 +667,17 @@ class AssistantForegroundService : LifecycleService() {
                 statusController.state,
                 VoiceStatusRegistry.status,
                 AutomationPillRegistry.active,
-            ) { toolStatus, voiceStatus, automation -> Triple(toolStatus, voiceStatus, automation) }
+                VoiceSessionControls.state,
+            ) { toolStatus, voiceStatus, automation, controls ->
+                ActivitySnapshot(toolStatus, voiceStatus, automation, controls)
+            }
             combine(
                 mcpServerController.health,
                 activity,
                 AppVisibilityRegistry.appInForeground,
                 com.aura.aura_ui.mcp.McpConnectionRegistry.clients,
-            ) { health, (toolStatus, voiceStatus, automation), appForeground, clients ->
+            ) { health, snapshot, appForeground, clients ->
+                val (toolStatus, voiceStatus, automation, controls) = snapshot
                 val mode = ChipVisibilityPolicy.decide(
                     automationPillActive = automation,
                     appInForeground = appForeground,
@@ -680,17 +692,33 @@ class AssistantForegroundService : LifecycleService() {
                 // alerts, and reaching Listening clears it.
                 McpHealthNotifier.onHealth(this@AssistantForegroundService, health)
 
-                if (mode == ChipVisibilityPolicy.Mode.CHIP) {
-                    buildChipStatus(health, toolStatus, voiceStatus)
-                } else {
-                    null // silent keep-alive
+                // A live voice session turns this same notification (id 7001)
+                // into call-style controls: state + Mute/Hold/End. Muted/held
+                // count as active on their own — muting the cascade path drops
+                // the phase to Idle, and the Unmute/Resume button must stay
+                // reachable. The automation pill still wins while it owns the
+                // notch (double-pill rule); its Pause/Cancel cover that window.
+                val voiceSessionActive =
+                    voiceStatus != AuraStatus.Idle || controls.anyEngaged
+                when {
+                    voiceSessionActive && !automation ->
+                        LiveUpdateNotificationHelper.buildVoiceSessionNotification(
+                            this@AssistantForegroundService,
+                            voiceStatus,
+                            muted = controls.muted,
+                            held = controls.held,
+                        )
+                    mode == ChipVisibilityPolicy.Mode.CHIP ->
+                        LiveUpdateNotificationHelper.buildNotification(
+                            this@AssistantForegroundService,
+                            buildChipStatus(health, toolStatus, voiceStatus),
+                        )
+                    else ->
+                        LiveUpdateNotificationHelper.buildSilentNotification(
+                            this@AssistantForegroundService,
+                        )
                 }
-            }.collect { status ->
-                val notification = if (status != null) {
-                    LiveUpdateNotificationHelper.buildNotification(this@AssistantForegroundService, status)
-                } else {
-                    LiveUpdateNotificationHelper.buildSilentNotification(this@AssistantForegroundService)
-                }
+            }.collect { notification ->
                 startForegroundSafely(
                     notificationId,
                     notification,
@@ -729,6 +757,14 @@ class AssistantForegroundService : LifecycleService() {
      * command while a remote agent is running tools — so whichever is non-Idle
      * wins, with voice taking precedence on a tie.
      */
+    /** One emission of the activity signals feeding the chip collector. */
+    private data class ActivitySnapshot(
+        val toolStatus: AuraStatus,
+        val voiceStatus: AuraStatus,
+        val automationPillActive: Boolean,
+        val controls: VoiceSessionControls.State,
+    )
+
     private fun buildChipStatus(
         health: McpServerHealth,
         toolStatus: AuraStatus,
@@ -903,6 +939,22 @@ class AssistantForegroundService : LifecycleService() {
                     // updates immediately even if cancellation propagation lags.
                     com.aura.aura_ui.mcp.McpConnectionRegistry.remove(key)
                 }
+            }
+            // Call-style notification buttons. VoiceSessionControls owns the
+            // muted/held state and forwards to the overlay, which gates the
+            // real mic/speaker; the state change re-emits through the chip
+            // collector above, re-posting this notification with new labels.
+            ACTION_VOICE_TOGGLE_MUTE -> {
+                Log.i("AssistantService", "ACTION_VOICE_TOGGLE_MUTE")
+                VoiceSessionControls.toggleMute()
+            }
+            ACTION_VOICE_TOGGLE_HOLD -> {
+                Log.i("AssistantService", "ACTION_VOICE_TOGGLE_HOLD")
+                VoiceSessionControls.toggleHold()
+            }
+            ACTION_VOICE_END_SESSION -> {
+                Log.i("AssistantService", "ACTION_VOICE_END_SESSION")
+                VoiceSessionControls.endSession()
             }
             ACTION_MCP_APPROVE_CONNECTION -> {
                 Log.i("AssistantService", "ACTION_MCP_APPROVE_CONNECTION")
