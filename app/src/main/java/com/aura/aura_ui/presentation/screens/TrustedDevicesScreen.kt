@@ -1,5 +1,9 @@
 package com.aura.aura_ui.presentation.screens
 
+import androidx.compose.foundation.layout.fillMaxWidth
+
+import com.aura.aura_ui.presentation.components.liquidGlass
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -58,9 +62,9 @@ fun TrustedDevicesScreen(
 
             if (clients.isEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 1.dp,
+                    shape = RoundedCornerShape(26.dp),
+                    color = androidx.compose.ui.graphics.Color.Transparent,
+                    modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(20.dp),
@@ -83,9 +87,9 @@ fun TrustedDevicesScreen(
                 }
             } else {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 1.dp,
+                    shape = RoundedCornerShape(26.dp),
+                    color = androidx.compose.ui.graphics.Color.Transparent,
+                    modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
                 ) {
                     Column {
                         clients.sortedByDescending { it.lastConnectedAt }.forEachIndexed { i, client ->
@@ -242,9 +246,10 @@ private fun ToolsetSwitch(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-        Switch(
+        AuraSwitch(
             checked = toolset in enabled,
             onCheckedChange = { on -> onToolsets(if (on) enabled + toolset else enabled - toolset) },
+            showStateLabel = true,
         )
     }
 }
