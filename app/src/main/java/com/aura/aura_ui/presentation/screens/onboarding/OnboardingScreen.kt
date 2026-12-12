@@ -1,6 +1,5 @@
 package com.aura.aura_ui.presentation.screens.onboarding
 
-import com.aura.aura_ui.BuildConfig
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -221,12 +220,11 @@ fun OnboardingScreen(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { refreshPermissions++ }
 
-    // Step 2 is the hard gate: AURA does not run for an unsigned account. Everything below it
-    // (permissions, provider key) is wasted effort for someone who cannot pass it, so it blocks
-    // here rather than at the end.
-    // Why debug builds may skip: a contributor building from source may have no Firebase project
-    // with Google sign-in, and would otherwise be stuck on this step.
-    val signInSkippable = BuildConfig.DEBUG && !isSignedIn
+    // Sign-in is always skippable: builds without a real Firebase project (placeholder
+    // google-services.json) can never complete Google sign-in, and gating onboarding on it
+    // left users permanently stuck on this step. Skipping continues in guest/local mode;
+    // the Google button stays for builds with real Firebase config.
+    val signInSkippable = !isSignedIn
     val canProceed = (step != 1 || policyAccepted) &&
         (step != 2 || isSignedIn || signInSkippable) &&
         (step != 8 || keyVerified)
@@ -443,7 +441,7 @@ fun OnboardingScreen(
                                 1 -> if (policyAccepted) "I Understand" else "Accept Terms"
                                 2 -> when {
                                     isSignedIn -> "Next"
-                                    signInSkippable -> "Skip (debug build)"
+                                    signInSkippable -> "Skip for now"
                                     else -> "Sign in to continue"
                                 }
                                 3 -> "Next"
@@ -878,7 +876,7 @@ private fun UserProfileAndOAuthStep(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Sign in with Google to use AURA, and tell it what to call you.",
+            text = "Tell AURA what to call you. Google sign-in is optional — you can skip it for now.",
             style = MaterialTheme.typography.bodySmall,
             color = scheme.textSecondary,
         )
@@ -965,7 +963,7 @@ private fun UserProfileAndOAuthStep(
                             color = scheme.textPrimary,
                         )
                         Text(
-                            text = if (signedIn) "Connected to AURA" else "Required to continue",
+                            text = if (signedIn) "Connected to AURA" else "Optional — skip for now if you like",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.textSecondary,
                         )
@@ -1029,7 +1027,7 @@ private fun UserProfileAndOAuthStep(
                 if (error != null) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = error,
+                        text = error + "\nYou can tap \"Skip for now\" below to continue without signing in.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Mono.Blood,
                     )
