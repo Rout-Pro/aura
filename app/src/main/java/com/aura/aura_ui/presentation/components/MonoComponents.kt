@@ -1,11 +1,9 @@
 package com.aura.aura_ui.presentation.components
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -17,14 +15,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,22 +56,13 @@ fun MonoPillButton(
     val bg = if (scheme.isDark) Color.White else Mono.Ink
     val fg = if (scheme.isDark) Mono.Ink else Mono.TextOnInk
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = spring(stiffness = 600f),
-        label = "pillPress",
-    )
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = Mono.ShapePill,
         color = if (enabled) bg else bg.copy(alpha = 0.4f),
         interactionSource = interaction,
-        modifier = modifier.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        },
+        modifier = modifier.auraPressScale(interaction),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
@@ -115,16 +102,7 @@ fun MonoInkCard(
     val fill = if (scheme.isDark) scheme.card else Mono.Ink
     val border = if (scheme.isDark) BorderStroke(1.dp, scheme.outline) else null
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = spring(stiffness = 600f),
-        label = "cardPress",
-    )
-    val scaled = modifier.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-    }
+    val scaled = modifier.auraPressScale(interaction)
     if (onClick != null) {
         Surface(
             onClick = onClick,
@@ -155,12 +133,14 @@ fun MonoCanvasCard(
 ) {
     val scheme = rememberMonoScheme()
     if (onClick != null) {
+        val interaction = remember { MutableInteractionSource() }
         Surface(
             onClick = onClick,
             shape = Mono.ShapeCard,
             color = scheme.card,
             border = BorderStroke(1.dp, scheme.outline),
-            modifier = modifier,
+            interactionSource = interaction,
+            modifier = modifier.auraPressScale(interaction, pressedScale = 0.985f),
             content = content,
         )
     } else {
