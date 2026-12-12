@@ -1,8 +1,6 @@
 package com.aura.aura_ui.presentation.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Surface
@@ -13,7 +11,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import com.aura.aura_ui.ui.theme.Capsule
 import com.aura.aura_ui.ui.theme.CapsuleScheme
-import com.aura.aura_ui.ui.theme.charBrush
 
 // ============================================================================
 // CAPSULE COMPONENTS — the dark-card side of the Capsule design language.
@@ -34,29 +31,24 @@ fun CharcoalCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    // Remembered: a fresh gradient brush every recomposition forces the card
-    // background to redraw while scrolling.
-    val brush = remember(cs) { cs.charBrush() }
     val body: @Composable () -> Unit = {
-        Box(modifier = Modifier.background(brush)) {
-            androidx.compose.foundation.layout.Column(content = content)
-        }
+        androidx.compose.foundation.layout.Column(content = content)
     }
+    // Frosted liquid glass (preview .glass) instead of the old charcoal slab.
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            shape = Capsule.ShapeHero,
+            shape = Capsule.ShapeCard,
             color = Color.Transparent,
-            border = androidx.compose.foundation.BorderStroke(1.dp, cs.charLine),
             interactionSource = interaction,
-            modifier = modifier.fillMaxWidth().auraPressScale(interaction, pressedScale = 0.985f),
+            modifier = modifier.fillMaxWidth().auraPressScale(interaction, pressedScale = 0.985f)
+                .liquidGlass(Capsule.ShapeCard, strong = true),
         ) { body() }
     } else {
         Surface(
-            shape = Capsule.ShapeHero,
+            shape = Capsule.ShapeCard,
             color = Color.Transparent,
-            border = androidx.compose.foundation.BorderStroke(1.dp, cs.charLine),
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().liquidGlass(Capsule.ShapeCard, strong = true),
         ) { body() }
     }
 }
