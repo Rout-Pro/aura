@@ -276,9 +276,17 @@ class AuraAccessibilityService : AccessibilityService() {
         serviceScope.launch {
             delay(1_200L)
             if (touchWatchOverlay == null) {
-                touchWatchOverlay = TouchWatchOverlay(this@AuraAccessibilityService) {
-                    ControlLockStore.shared.onHumanTouch()
-                }.also { it.attach() }
+                // Guarded: this runs on the main dispatcher right after the
+                // user grants Accessibility and returns from Settings; a
+                // window-attach failure must degrade silently, not crash.
+                runCatching {
+                    touchWatchOverlay = TouchWatchOverlay(this@AuraAccessibilityService) {
+                        ControlLockStore.shared.onHumanTouch()
+                    }.also { it.attach() }
+                }.onFailure {
+                    AgentLogger.UI.w("Touch watch overlay failed: ${it.message}")
+                    touchWatchOverlay = null
+                }
             }
         }
 
@@ -322,10 +330,12 @@ class AuraAccessibilityService : AccessibilityService() {
         // doesn't stack onto the permission-grant return transition.
         serviceScope.launch {
             delay(3_500L)
-            if (getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
-                    .getBoolean("wake_word_enabled", false)
-            ) {
-                com.aura.aura_ui.services.WakeWordListeningService.start(this@AuraAccessibilityService)
+            runCatching {
+                if (getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
+                        .getBoolean("wake_word_enabled", false)
+                ) {
+                    com.aura.aura_ui.services.WakeWordListeningService.start(this@AuraAccessibilityService)
+                }
             }
         }
 
