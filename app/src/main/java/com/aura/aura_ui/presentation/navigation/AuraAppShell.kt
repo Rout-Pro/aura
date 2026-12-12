@@ -183,6 +183,9 @@ private val bottomTabs = listOf(
 /**
  * @param onStartChat open the chat overlay (optionally seeded with an example command).
  * @param onRequestScreenCapture launch the MediaProjection consent (needs the Activity).
+ * @param deepRoute a subpage to push once on entry (launcher shortcut into
+ *   Remote SMS): the shell starts on its parent tab and this is navigated to
+ *   on top, so Back returns to that tab instead of nowhere.
  */
 @Composable
 fun AuraAppShell(
@@ -190,6 +193,7 @@ fun AuraAppShell(
     onRequestScreenCapture: () -> Unit,
     onOpenBrowser: () -> Unit,
     startDestination: String = AuraRoutes.HOME,
+    deepRoute: String? = null,
     navController: NavHostController = rememberNavController(),
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -238,6 +242,16 @@ fun AuraAppShell(
                 AuraStatus.Acting, AuraStatus.Verifying -> EdgeLightAgentState.ACTING
                 AuraStatus.Idle ->
                     if (automationActive) EdgeLightAgentState.ACTING else EdgeLightAgentState.IDLE
+            }
+            // Launcher-shortcut deep link: push the subpage once the NavHost
+            // below is composed (this effect runs after that composition, so
+            // the graph exists). Inside the allowed branch on purpose — while
+            // the gate blocks there is no NavHost and navigate() would throw.
+            LaunchedEffect(deepRoute) {
+                val route = deepRoute ?: return@LaunchedEffect
+                if (navController.currentDestination?.route != route) {
+                    navController.navigate(route) { launchSingleTop = true }
+                }
             }
     Box(Modifier.fillMaxSize()) {
     Scaffold(
