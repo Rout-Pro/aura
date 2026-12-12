@@ -270,7 +270,7 @@ private val MIN_CARD_HEIGHT = 140.dp
 private val MAX_CARD_HEIGHT = 340.dp
 
 /** Card/chip geometry, matching the overlay's other floating surfaces (resume chip, input pill). */
-private val ASK_CARD_RADIUS = 24.dp
-private val ASK_CHIP_RADIUS = 12.dp
+private val ASK_CARD_RADIUS = 30.dp
+private val ASK_CHIP_RADIUS = 20.dp
 private const val ASK_ANIM_IN_MS = 220
 private const val ASK_ANIM_OUT_MS = 140
