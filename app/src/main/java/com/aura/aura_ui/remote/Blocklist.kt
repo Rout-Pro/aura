@@ -56,9 +56,11 @@ object Blocklist {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val cached = Verdict(prefs.getBoolean(KEY_BLOCKED, false), prefs.getString(KEY_MESSAGE, null))
 
-        val auth = FirebaseAuth.getInstance()
-        val uid = auth.currentUser?.uid
-            ?: runCatching { auth.signInAnonymously().await().user?.uid }.getOrNull()
+        // Guarded: with a placeholder google-services.json FirebaseApp may never
+        // initialise, and getInstance() then throws — that must not crash launch.
+        val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull()
+        val uid = auth?.currentUser?.uid
+            ?: auth?.let { runCatching { it.signInAnonymously().await().user?.uid }.getOrNull() }
         val keys = listOfNotNull(DeviceIdentity.deviceHash(context), DeviceIdentity.accountHash(uid))
         val keyTag = keys.joinToString(",")
 
