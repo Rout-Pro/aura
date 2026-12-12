@@ -1,5 +1,9 @@
 package com.aura.aura_ui.presentation.screens.agent
 
+import com.aura.aura_ui.presentation.components.liquidGlass
+
+import com.aura.aura_ui.presentation.components.ambientGlow
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -85,7 +89,7 @@ fun ToolsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(scheme.canvas),
+            .ambientGlow(),
     ) {
         // Back is owned by the global capsule nav bar — no redundant top-bar back.
         MonoTopBar(
@@ -175,7 +179,7 @@ private fun RecordableVoiceRow(scheme: MonoScheme) {
     val context = LocalContext.current
     val recordable by RecordableVoiceStore.enabled.collectAsState()
 
-    Surface(shape = Mono.ShapeCard, color = scheme.card, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = Mono.ShapeCard, color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(Mono.ShapeCard)) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -201,7 +205,7 @@ private fun RecordableVoiceRow(scheme: MonoScheme) {
                     color = if (recordable) Mono.Blood else scheme.textSecondary,
                 )
             }
-            AuraSwitch(checked = recordable, onCheckedChange = {
+            AuraSwitch(showStateLabel = true, checked = recordable, onCheckedChange = {
                 RecordableVoiceStore.setEnabled(context, it)
             })
         }
@@ -230,7 +234,7 @@ private fun DeveloperModeSection(scheme: MonoScheme) {
             modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
         )
 
-        Surface(shape = Mono.ShapeCard, color = scheme.card, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = Mono.ShapeCard, color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(Mono.ShapeCard)) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -250,7 +254,7 @@ private fun DeveloperModeSection(scheme: MonoScheme) {
                         color = scheme.textSecondary,
                     )
                 }
-                AuraSwitch(checked = enabled, onCheckedChange = {
+                AuraSwitch(showStateLabel = true, checked = enabled, onCheckedChange = {
                     DeveloperModeStore.setEnabled(context, it)
                 })
             }
@@ -334,7 +338,7 @@ private fun UiStreamRow(scheme: MonoScheme) {
     remember(context) { UiStreamStore.hydrate(context) }
     val on by UiStreamStore.enabled.collectAsState()
 
-    Surface(shape = Mono.ShapeCard, color = scheme.card, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = Mono.ShapeCard, color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(Mono.ShapeCard)) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -361,7 +365,7 @@ private fun UiStreamRow(scheme: MonoScheme) {
                         color = scheme.textSecondary,
                     )
                 }
-                AuraSwitch(checked = on, onCheckedChange = { UiStreamStore.setEnabled(context, it) })
+                AuraSwitch(showStateLabel = true, checked = on, onCheckedChange = { UiStreamStore.setEnabled(context, it) })
             }
             AnimatedVisibility(visible = on) {
                 Column {
@@ -409,7 +413,7 @@ private fun ReadScreenImageRow(scheme: MonoScheme) {
             color = scheme.textSecondary,
             modifier = Modifier.weight(1f),
         )
-        AuraSwitch(checked = on, onCheckedChange = { ReadScreenImageStore.setEnabled(context, it) })
+        AuraSwitch(showStateLabel = true, checked = on, onCheckedChange = { ReadScreenImageStore.setEnabled(context, it) })
     }
 }
 
@@ -417,10 +421,10 @@ private fun ReadScreenImageRow(scheme: MonoScheme) {
 private fun groupedShape(index: Int, count: Int) = when {
     count == 1 -> Mono.ShapeCard
     index == 0 -> androidx.compose.foundation.shape.RoundedCornerShape(
-        topStart = 24.dp, topEnd = 24.dp, bottomStart = 0.dp, bottomEnd = 0.dp,
+        topStart = 30.dp, topEnd = 30.dp, bottomStart = 0.dp, bottomEnd = 0.dp,
     )
     index == count - 1 -> androidx.compose.foundation.shape.RoundedCornerShape(
-        topStart = 0.dp, topEnd = 0.dp, bottomStart = 24.dp, bottomEnd = 24.dp,
+        topStart = 0.dp, topEnd = 0.dp, bottomStart = 30.dp, bottomEnd = 30.dp,
     )
     else -> androidx.compose.foundation.shape.RoundedCornerShape(0.dp)
 }
