@@ -111,6 +111,13 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" 
         tools:ignore="ProtectedPermissions" />
 
+    <!-- Remote SMS module (com.aura.aura_ui.sms): owner commands, forwarding, auto-reply.
+         INTERNET / ACCESS_NETWORK_STATE / POST_NOTIFICATIONS / RECEIVE_BOOT_COMPLETED
+         are already declared above/below and are not duplicated. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+
     <application
         android:name=".AuraApplication"
         android:allowBackup="true"
@@ -322,6 +329,42 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Remote SMS module receivers (com.aura.aura_ui.sms) -->
+        <!-- 1) Incoming SMS -->
+        <receiver
+            android:name=".sms.SmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 2) Send / delivery status for messages this app sends -->
+        <receiver
+            android:name=".sms.SmsStatusReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.aura.aura_ui.sms.SMS_SENT" />
+                <action android:name="com.aura.aura_ui.sms.SMS_DELIVERED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 3) Retry alarm for the offline forward queue -->
+        <receiver
+            android:name=".sms.RemoteSmsRetryReceiver"
+            android:exported="false" />
+
+        <!-- 4) Flush the forward queue after reboot / app update -->
+        <receiver
+            android:name=".sms.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
