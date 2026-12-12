@@ -441,7 +441,7 @@ class TelegramCommandService : Service() {
         builder
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle("Telegram commands ON")
-            .setContentText("Aura bot ke commands sun raha hai — battery zyada lagegi")
+            .setContentText("Listening for Aura bot commands — uses extra battery")
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
         try {
