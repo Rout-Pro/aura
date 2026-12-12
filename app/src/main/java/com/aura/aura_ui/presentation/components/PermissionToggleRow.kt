@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.components
 
+import androidx.compose.foundation.border
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,7 +62,7 @@ fun PermissionToggleRow(
                 .size(40.dp)
                 .clip(RoundedCornerShape(13.dp))
                 .background(scheme.chip)
-                .androidx.compose.foundation.border(
+                .border(
                     1.dp,
                     LiquidGlass.StrokeSoft,
                     RoundedCornerShape(13.dp),
