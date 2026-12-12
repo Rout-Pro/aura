@@ -86,7 +86,7 @@ fun readPermissionStatuses(
     } else {
         PermissionRegistry.all
             .filter { it.id in onlyIds }
-            .associate { it.id to it.isGranted(context) }
+            .associate { it.id to PermissionRegistry.isGrantedSafe(it, context) }
     }
     return PermissionStatuses(
         granted = granted,
@@ -110,7 +110,7 @@ fun permanentlyDeniedIds(
         .filter { perm ->
             perm.kind == PermissionKind.RUNTIME &&
                 (onlyIds == null || perm.id in onlyIds) &&
-                (granted?.get(perm.id) ?: perm.isGranted(context)) != true &&
+                (granted?.get(perm.id) ?: PermissionRegistry.isGrantedSafe(perm, context)) != true &&
                 perm.runtimePermissions.isNotEmpty() &&
                 isPermanentlyDenied(
                     granted = false,
@@ -120,7 +120,8 @@ fun permanentlyDeniedIds(
                     // group would show rationale any more; if any would,
                     // the dialog can still appear for that one.
                     shouldShowRationale = perm.runtimePermissions.any {
-                        activity.shouldShowRequestPermissionRationale(it)
+                        runCatching { activity.shouldShowRequestPermissionRationale(it) }
+                            .getOrDefault(true)
                     },
                 )
         }
