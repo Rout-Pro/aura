@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.navigation
 
+import com.aura.aura_ui.presentation.components.ambientGlow
+
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -41,7 +43,7 @@ fun BlockScreen(title: String, message: String, updateUrl: String?, scheme: Mono
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(scheme.canvas)
+            .ambientGlow()
             .padding(32.dp),
         contentAlignment = Alignment.Center,
     ) {
