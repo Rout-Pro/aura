@@ -1,5 +1,9 @@
 package com.aura.aura_ui.presentation.screens
 
+import androidx.compose.foundation.layout.fillMaxWidth
+
+import com.aura.aura_ui.presentation.components.liquidGlass
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -141,9 +145,9 @@ fun RestrictedAppsScreen(
                 EmptyRestrictedAppsCard(cs)
             } else {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 1.dp,
+                    shape = RoundedCornerShape(26.dp),
+                    color = androidx.compose.ui.graphics.Color.Transparent,
+                    modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
                 ) {
                     Column {
                         val sorted = entries.sortedWith(
@@ -210,9 +214,9 @@ fun RestrictedAppsScreen(
 @Composable
 private fun EmptyRestrictedAppsCard(cs: CapsuleScheme) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(26.dp),
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(20.dp),
