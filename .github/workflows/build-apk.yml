@@ -70,7 +70,7 @@ jobs:
         # -x lintVitalAnalyzeRelease: the release "vital" lint analysis OOMs
         # the daemon alongside R8 on this 910-file project; lint findings
         # never blocked this build anyway (abortOnError = false).
-        run: gradle assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease --stacktrace
+        run: gradle assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
