@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.view.accessibility.AccessibilityNodeInfo
 import com.aura.aura_ui.accessibility.AuraAccessibilityService
+import com.aura.aura_ui.accessibility.ScreenGeometry
 import com.aura.aura_ui.accessibility.gesture.SemanticClicker
 import com.aura.aura_ui.agent.hitl.AskUserAnswer
 import com.aura.aura_ui.agent.hitl.AskUserBroker
@@ -725,7 +726,7 @@ object NaturalCommandExecutor {
 
         // Verify we are really in that chat before typing a word: title at
         // the top naming the contact + a message composer at the bottom.
-        val screenHeight = service.resources.displayMetrics.heightPixels
+        val screenHeight = ScreenGeometry.realSizePx(service).second
         val titleOk = runCatching { service.findNodesByText(contact) }
             .getOrDefault(emptyList())
             .any { node ->
