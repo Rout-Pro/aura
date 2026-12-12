@@ -19,7 +19,12 @@ class CompanionPromptAssembler(
     private val ownerName: String? = null,
     /** Languages the user listed in Settings; empty falls back to pure mirroring. */
     private val languages: List<String> = emptyList(),
-    /** Reply-language rule + voice persona from Settings → Voice; empty = unchanged prompt. */
+    /**
+     * Reply-language rule + voice persona from Settings → Voice; empty = unchanged prompt.
+     * This is the channel the character mode (Female/Male/Neutral at the user's intensity)
+     * arrives through, as [Persona.modeInstruction] text — Persona.text is therefore called
+     * without a mode here, so the section is injected exactly once.
+     */
     private val voiceInstruction: String = "",
 ) {
     /**
@@ -28,6 +33,9 @@ class CompanionPromptAssembler(
      * proactively ask to continue and route to `drive_phone(resume=true)` — never auto-resumes.
      */
     suspend fun assemble(nowEpochMs: Long, pendingResume: String? = null, briefing: String? = null): String {
+        // Relevant context only, never the whole history: buildSessionContext ranks and
+        // caps identity entries and episode summaries, excludes sensitive entries, and
+        // bounds each entry's length. Anything else is reachable on demand via recall.
         val tail = runCatching { memory.buildSessionContext(nowEpochMs) }.getOrDefault("")
 
         // Reminders are one-shot, and the tool that used to mark them delivered (`get_commitments`)
