@@ -2,18 +2,15 @@ package com.aura.aura_ui.presentation.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import com.aura.aura_ui.ui.theme.Capsule
 import com.aura.aura_ui.ui.theme.CapsuleScheme
 import com.aura.aura_ui.ui.theme.charBrush
@@ -37,10 +34,11 @@ fun CharcoalCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale = if (pressed) 0.98f else 1f
+    // Remembered: a fresh gradient brush every recomposition forces the card
+    // background to redraw while scrolling.
+    val brush = remember(cs) { cs.charBrush() }
     val body: @Composable () -> Unit = {
-        Box(modifier = Modifier.background(cs.charBrush())) {
+        Box(modifier = Modifier.background(brush)) {
             androidx.compose.foundation.layout.Column(content = content)
         }
     }
@@ -51,7 +49,7 @@ fun CharcoalCard(
             color = Color.Transparent,
             border = androidx.compose.foundation.BorderStroke(1.dp, cs.charLine),
             interactionSource = interaction,
-            modifier = modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale },
+            modifier = modifier.fillMaxWidth().auraPressScale(interaction, pressedScale = 0.985f),
         ) { body() }
     } else {
         Surface(
