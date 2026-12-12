@@ -167,7 +167,7 @@ fun RemoteSmsSettingsScreen(
                     value = owner,
                     onValueChange = { owner = it },
                     label = "Owner number",
-                    placeholder = "Owner ka mobile number",
+                    placeholder = "Owner mobile number",
                     keyboardType = KeyboardType.Phone,
                 )
             }
@@ -179,9 +179,10 @@ fun RemoteSmsSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Forum,
                 title = "SMS forwarding",
-                subtitle = "Incoming SMS webhook / Telegram par bhejo (default OFF)",
+                subtitle = "Forward incoming SMS to a webhook / Telegram (default OFF)",
                 trailing = {
                     AuraSwitch(
+                        showStateLabel = true,
                         checked = forwarding,
                         onCheckedChange = { enabled ->
                             forwarding = enabled
@@ -242,7 +243,7 @@ fun RemoteSmsSettingsScreen(
                     keyboardType = KeyboardType.Text,
                 )
                 Text(
-                    text = "OTP / verification-code SMS kabhi forward nahi hote.",
+                    text = "OTP / verification-code messages are never forwarded.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.textSecondary,
                 )
@@ -255,10 +256,11 @@ fun RemoteSmsSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Forum,
                 title = "Telegram commands",
-                subtitle = "Bot ko STATUS / RING jaise commands bhejo, reply wahi chat me " +
-                    "aayega (default OFF)",
+                subtitle = "Send commands like STATUS / RING to the bot; replies arrive " +
+                    "in the same chat (default OFF)",
                 trailing = {
                     AuraSwitch(
+                        showStateLabel = true,
                         checked = telegramCommands,
                         onCheckedChange = { enabled ->
                             telegramCommands = enabled
@@ -268,7 +270,7 @@ fun RemoteSmsSettingsScreen(
                             ) {
                                 Toast.makeText(
                                     context,
-                                    "Pehle upar bot token aur chat ID bhar ke Save karo",
+                                    "Enter the bot token and chat ID above, then tap Save",
                                     Toast.LENGTH_LONG,
                                 ).show()
                             }
@@ -282,17 +284,17 @@ fun RemoteSmsSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Upar wala bot token + chat ID hi use hoga. Sirf usi chat ID " +
-                        "se aaye commands chalenge — dusri chat ke messages ignore " +
-                        "honge, reply bhi nahi jayega. Chat ID numeric honi chahiye " +
-                        "(apni private chat ki ID use karo, group ki nahi — group me " +
-                        "har member command bhej sakta hai).",
+                    text = "The bot token and chat ID above are used. Only commands " +
+                        "from that chat ID are accepted — messages from any other chat " +
+                        "are ignored and never answered. The chat ID must be numeric " +
+                        "(use your private chat ID, not a group — every group member " +
+                        "could send commands).",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.textSecondary,
                 )
                 Text(
-                    text = "Polling on rehne se battery zyada lagegi — app bot ke " +
-                        "messages ke liye lagatar online rehta hai.",
+                    text = "Polling uses extra battery — the app stays online " +
+                        "continuously to receive bot messages.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.textSecondary,
                 )
@@ -305,9 +307,10 @@ fun RemoteSmsSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Notifications,
                 title = "Keyword auto-reply",
-                subtitle = "Keyword milne par automatic reply (default OFF, per-sender cooldown)",
+                subtitle = "Automatic reply when a keyword matches (default OFF, per-sender cooldown)",
                 trailing = {
                     AuraSwitch(
+                        showStateLabel = true,
                         checked = autoReply,
                         onCheckedChange = { enabled ->
                             autoReply = enabled
@@ -353,7 +356,7 @@ fun RemoteSmsSettingsScreen(
                         } else {
                             Toast.makeText(
                                 context,
-                                "Permissions yahan se nahi maangi ja sakti",
+                                "Permissions cannot be requested from here",
                                 Toast.LENGTH_SHORT,
                             ).show()
                         }
@@ -381,109 +384,109 @@ fun RemoteSmsSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Person,
                 title = "STATUS / PING / HELP",
-                subtitle = "Battery, forwarding state aur command list",
+                subtitle = "Battery, forwarding state and the command list",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Forum,
                 title = "SEND number|text",
-                subtitle = "Is phone se SMS bhejo, e.g. SEND 9876543210|hello",
+                subtitle = "Send an SMS from this phone, e.g. SEND 9876543210|hello",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "FORWARD ON / OFF · LIST 5",
-                subtitle = "Forwarding toggle aur last received SMS",
+                subtitle = "Forwarding toggle and the last received SMS",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "RING 30 · BANNER text · VIBRATE 2",
-                subtitle = "Phone kho jaye to: full-volume ring, lock-screen notice, vibrate",
+                subtitle = "If the phone is lost: full-volume ring, lock-screen notice, vibrate",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "BLINK 3 · FLASHLIGHT ON/OFF",
-                subtitle = "Torch blink ya on/off (bina argument = toggle)",
+                subtitle = "Blink the torch, or turn it on/off (no argument = toggle)",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "BATTERY · TIME · STORAGE · NET",
-                subtitle = "Battery %, phone ka time, free storage, network type",
+                subtitle = "Battery %, phone time, free storage, network type",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "SILENT · NORMAL · VOLUME+ / VOLUME-",
-                subtitle = "Ringer mode aur media volume control",
+                subtitle = "Ringer mode and media volume control",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "OPEN WhatsApp",
-                subtitle = "Naam se app kholo (installed apps ke label se match)",
+                subtitle = "Open an app by name (matched against installed app labels)",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "BACK · RECENT · SCROLL · SWIPE DOWN/LEFT/RIGHT",
-                subtitle = "Navigation gestures — Aura accessibility service ON honi chahiye",
+                subtitle = "Navigation gestures — the Aura accessibility service must be ON",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "TAP · DOUBLE TAP",
-                subtitle = "Screen ke center par tap (accessibility service ON honi chahiye)",
+                subtitle = "Tap the centre of the screen (accessibility service must be ON)",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "HOME · NOTIFICATIONS · QUICKSETTINGS · LOCK",
-                subtitle = "Navigation aur screen lock (accessibility service ON honi chahiye)",
+                subtitle = "Navigation and screen lock (accessibility service must be ON)",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "WAKE · SAY text",
-                subtitle = "Screen on karo, ya phone se zor se bulwao (Hindi/English)",
+                subtitle = "Wake the screen, or make the phone speak aloud (Hindi/English)",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "ALARM 07:30 label · TIMER 10",
-                subtitle = "Clock app me alarm ya timer set karo",
+                subtitle = "Set an alarm or timer in the Clock app",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "CALLBACK",
-                subtitle = "Owner number ka dialer khulta hai — call phone se lagani hogi",
+                subtitle = "Opens the dialer for the owner number — place the call on the phone",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "BRIGHTNESS 70 · DND ON/OFF",
-                subtitle = "Brightness (modify-settings permission) aur Do Not Disturb (DND access)",
+                subtitle = "Brightness (modify-settings permission) and Do Not Disturb (DND access)",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "MUSIC PLAY/PAUSE/NEXT/PREV",
-                subtitle = "Chal rahe music app ko control karo",
+                subtitle = "Control the music app that is playing",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "YOUTUBE search · SEARCH text · NOTE text",
-                subtitle = "YouTube/browser search kholo, ya note save karke notification dikhao",
+                subtitle = "Open a YouTube/browser search, or save a note and show a notification",
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "APPS · UPTIME · CHARGING · SIM",
-                subtitle = "Installed apps, phone kab se on hai, charging state, SIM operator",
+                subtitle = "Installed apps, phone uptime, charging state, SIM operator",
             )
         }
 
@@ -512,6 +515,7 @@ private fun SmsField(
         visualTransformation = visualTransformation,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         trailingIcon = trailingIcon,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = scheme.chip,
             unfocusedContainerColor = scheme.chip,
