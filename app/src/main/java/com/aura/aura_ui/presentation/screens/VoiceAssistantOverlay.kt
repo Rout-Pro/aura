@@ -129,23 +129,23 @@ private val OverlayColors: OverlayColorScheme = run {
         // Dim the app behind so the dark overlay reads as a distinct layer.
         scrim = Color.Black.copy(alpha = 0.32f),
         // Pill = the most-raised surface (chip); sheet = the card elevation.
-        inputBarBackground = cap.chip.copy(alpha = 0.98f),
-        responseSheetBackground = cap.card.copy(alpha = 0.98f),
-        surface = cap.card,
-        surfaceVariant = cap.chip,
+        inputBarBackground = Color(0xF21C1C20),
+        responseSheetBackground = Color(0xF2141416),
+        surface = Color(0xFF141416),
+        surfaceVariant = Color(0xFF1C1C20),
         dragHandle = cap.textSecondary.copy(alpha = 0.5f),
-        iconBackground = cap.chip,
+        iconBackground = Color(0x1CFFFFFF),
         // Neutral warm greys for cursor / shimmer / secondary accents.
         accentGreen = cap.textPrimary.copy(alpha = 0.8f),
-        accentBlue = Color(0xFF57534A),
+        accentBlue = Color(0xFF98989F),
         accentPurple = cap.textSecondary,
         textPrimary = cap.textPrimary,
         textSecondary = cap.textSecondary,
         textTertiary = cap.textSecondary.copy(alpha = 0.55f),
         micActiveGlow = cap.textPrimary,
         micPulseGlow = Color(0xFFBBBBBB),
-        userBubbleColor = Color(0xFF33302A),
-        assistantBubbleColor = cap.chip,
+        userBubbleColor = Color(0xFFF5F5F7),
+        assistantBubbleColor = Color(0x1CFFFFFF),
     )
 }
 
@@ -631,10 +631,10 @@ private fun OverlayMessageBubble(
         Column(horizontalAlignment = if (isUser) Alignment.Start else Alignment.End) {
             Surface(
                 shape = RoundedCornerShape(
-                    topStart = 18.dp,
-                    topEnd = 18.dp,
-                    bottomStart = if (isUser) 4.dp else 18.dp,
-                    bottomEnd = if (isUser) 18.dp else 4.dp
+                    topStart = 22.dp,
+                    topEnd = 22.dp,
+                    bottomStart = if (isUser) 8.dp else 22.dp,
+                    bottomEnd = if (isUser) 22.dp else 8.dp
                 ),
                 color = if (isUser) {
                     colors.userBubbleColor.copy(alpha = if (message.isPartial) 0.6f else 1f)
@@ -673,7 +673,7 @@ private fun OverlayMessageBubble(
                             lineHeight = 20.sp
                         ),
                         color = if (isUser) {
-                            Color.White.copy(
+                            Color.Black.copy(
                                 alpha = if (message.isStreaming && animatedChars >= targetChars)
                                     0.7f + 0.3f * cursorAlpha else 1f
                             )
@@ -688,7 +688,7 @@ private fun OverlayMessageBubble(
                             text = message.getRelativeTime(),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isUser) {
-                                Color.White.copy(alpha = 0.7f)
+                                Color.Black.copy(alpha = 0.55f)
                             } else {
                                 colors.textSecondary
                             },
