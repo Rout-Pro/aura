@@ -48,6 +48,7 @@ fun CharcoalCard(
             onClick = onClick,
             shape = Capsule.ShapeHero,
             color = Color.Transparent,
+            border = androidx.compose.foundation.BorderStroke(1.dp, cs.charLine),
             interactionSource = interaction,
             modifier = modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale },
         ) { body() }
@@ -55,6 +56,7 @@ fun CharcoalCard(
         Surface(
             shape = Capsule.ShapeHero,
             color = Color.Transparent,
+            border = androidx.compose.foundation.BorderStroke(1.dp, cs.charLine),
             modifier = modifier.fillMaxWidth(),
         ) { body() }
     }
