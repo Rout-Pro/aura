@@ -1074,7 +1074,7 @@ object RemoteCommandProcessor {
     }
 
     private fun chargingText(context: Context): String {
-        val intent: Intent? = context.registerReceiver(
+        val intent = context.registerReceiver(
             null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)
         ) ?: return "Charging: unknown (battery info nahi mili)"
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -1208,7 +1208,7 @@ object RemoteCommandProcessor {
     private fun batteryText(context: Context): String {
         return try {
             val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-            val intent: Intent? = context.registerReceiver(null, filter)
+            val intent = context.registerReceiver(null, filter)
             if (intent == null) return "unknown"
             val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
