@@ -503,8 +503,8 @@ object RemoteCommandProcessor {
         } catch (t: SecurityException) {
             reply(
                 context,
-                "${if (silent) "SILENT" else "NORMAL"} failed: DND policy access nahi hai " +
-                    "(Settings > Do Not Disturb access me Aura ko allow karo)"
+                "${if (silent) "SILENT" else "NORMAL"} failed: Do Not Disturb access is not granted " +
+                    "(allow Aura in Settings > Do Not Disturb access)"
             )
             return
         }
@@ -517,7 +517,7 @@ object RemoteCommandProcessor {
                 AudioManager.RINGER_MODE_VIBRATE -> "VIBRATE"
                 else -> "NORMAL"
             }
-            reply(context, "Ringer abhi $name hai — change apply nahi hua (DND policy access check karo)")
+            reply(context, "Ringer is still $name — the change was not applied (check Do Not Disturb access)")
         }
     }
 
@@ -562,12 +562,12 @@ object RemoteCommandProcessor {
             ?: candidates.filter { it.label.contains(query, ignoreCase = true) }
                 .minByOrNull { it.label.length }
         if (match == null) {
-            reply(context, "App nahi mila: $query")
+            reply(context, "App not found: $query")
             return
         }
         val intent = pm.getLaunchIntentForPackage(match.pkg)
         if (intent == null) {
-            reply(context, "App nahi khul sakta: ${match.label}")
+            reply(context, "Could not open app: ${match.label}")
             return
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -582,8 +582,8 @@ object RemoteCommandProcessor {
         if (service == null) {
             reply(
                 context,
-                "Accessibility service OFF hai — phone ki Settings > Accessibility me " +
-                    "Aura ON karo, tab ye command chalega"
+                "The accessibility service is OFF — turn Aura ON in phone " +
+                    "Settings > Accessibility, then this command will work"
             )
         }
         return service
@@ -598,13 +598,13 @@ object RemoteCommandProcessor {
             "QUICKSETTINGS" -> service.performQuickSettingsResult()
             else -> service.performRecentsResult()
         }
-        reply(context, if (ok) "$action done" else "$action failed: system ne action reject kiya")
+        reply(context, if (ok) "$action done" else "$action failed: the system rejected the action")
     }
 
     private fun handleScroll(context: Context) {
         val service = accessibilityOrReply(context) ?: return
         service.performScroll("down")
-        reply(context, "Scroll down bheja")
+        reply(context, "Scroll down sent")
     }
 
     private fun handleSwipe(context: Context, rest: String) {
@@ -624,7 +624,7 @@ object RemoteCommandProcessor {
             "LEFT" -> service.performSwipe((w * 0.8f).toInt(), cy, (w * 0.2f).toInt(), cy, 350)
             else -> service.performSwipe((w * 0.2f).toInt(), cy, (w * 0.8f).toInt(), cy, 350)
         }
-        reply(context, "Swipe $direction bheja")
+        reply(context, "Swipe $direction sent")
     }
 
     private fun handleTap(context: Context, doubleTap: Boolean) {
@@ -634,7 +634,7 @@ object RemoteCommandProcessor {
         val cy = metrics.heightPixels / 2
         val first = service.performTap(cx, cy)
         if (!doubleTap) {
-            reply(context, if (first) "Tap done (screen center)" else "Tap failed: gesture reject hua")
+            reply(context, if (first) "Tap done (screen center)" else "Tap failed: the gesture was rejected")
             return
         }
         effectExecutor.execute {
@@ -664,12 +664,12 @@ object RemoteCommandProcessor {
 
     private fun handleLock(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-            reply(context, "LOCK failed: ye Android version (API ${Build.VERSION.SDK_INT}) lock action support nahi karta, API 28+ chahiye")
+            reply(context, "LOCK failed: this Android version (API ${Build.VERSION.SDK_INT}) does not support the lock action; API 28+ is required")
             return
         }
         val service = accessibilityOrReply(context) ?: return
         val ok = service.performLockResult()
-        reply(context, if (ok) "Screen lock kar di" else "LOCK failed: system ne action reject kiya")
+        reply(context, if (ok) "Screen locked" else "LOCK failed: the system rejected the action")
     }
 
     /**
@@ -681,7 +681,7 @@ object RemoteCommandProcessor {
     private fun handleWake(context: Context) {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         if (pm?.isInteractive == true) {
-            reply(context, "Screen pehle se ON hai")
+            reply(context, "The screen is already ON")
             return
         }
         val intent = Intent(context, ScreenWakeActivity::class.java).addFlags(
@@ -690,7 +690,7 @@ object RemoteCommandProcessor {
                 Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
         )
         context.startActivity(intent)
-        reply(context, "Screen wake bheja (lock hai to lock screen dikhegi)")
+        reply(context, "Screen wake sent (the lock screen will show if the phone is locked)")
     }
 
     // ------------------------------------------------ voice / clock / call
@@ -705,11 +705,11 @@ object RemoteCommandProcessor {
     private fun handleSay(context: Context, rest: String) {
         val text = rest.trim()
         if (text.isEmpty()) {
-            reply(context, "Format: SAY jo bolna hai woh text")
+            reply(context, "Format: SAY <text to speak>")
             return
         }
         if (text.length > MAX_SAY_CHARS) {
-            reply(context, "SAY failed: text bahut lamba hai (max $MAX_SAY_CHARS characters)")
+            reply(context, "SAY failed: the text is too long (max $MAX_SAY_CHARS characters)")
             return
         }
         val app = context.applicationContext
@@ -726,7 +726,7 @@ object RemoteCommandProcessor {
             try {
                 tts = TextToSpeech(app) init@{ status ->
                     if (status != TextToSpeech.SUCCESS) {
-                        finish("SAY failed: TTS engine start nahi hua (status $status)")
+                        finish("SAY failed: the TTS engine did not start (status $status)")
                         return@init
                     }
                     try {
@@ -742,7 +742,7 @@ object RemoteCommandProcessor {
                         if (langResult == TextToSpeech.LANG_MISSING_DATA ||
                             langResult == TextToSpeech.LANG_NOT_SUPPORTED
                         ) {
-                            finish("SAY failed: is phone me ${if (hindi) "Hindi" else "English"} TTS voice nahi hai")
+                            finish("SAY failed: no ${if (hindi) "Hindi" else "English"} TTS voice on this phone")
                             return@init
                         }
                         engine.setAudioAttributes(
@@ -757,16 +757,16 @@ object RemoteCommandProcessor {
                                 finish("Bol diya: $text")
                             @Deprecated("Deprecated in API level 21")
                             override fun onError(utteranceId: String?) =
-                                finish("SAY failed: bolte waqt TTS error aaya")
+                                finish("SAY failed: TTS error while speaking")
                             override fun onError(utteranceId: String?, errorCode: Int) =
-                                finish("SAY failed: bolte waqt TTS error aaya (code $errorCode)")
+                                finish("SAY failed: TTS error while speaking (code $errorCode)")
                         })
                         val spoken = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "remote-say")
                         if (spoken != TextToSpeech.SUCCESS) {
-                            finish("SAY failed: TTS ne utterance reject kiya")
+                            finish("SAY failed: TTS rejected the utterance")
                             return@init
                         }
-                        main.postDelayed({ finish("SAY timeout: 30s me bolna khatam nahi hua, TTS band kar diya") }, 30_000L)
+                        main.postDelayed({ finish("SAY timeout: speaking did not finish within 30s; TTS stopped") }, 30_000L)
                     } catch (t: Throwable) {
                         finish("SAY failed: ${t.message ?: t.javaClass.simpleName}")
                     }
@@ -785,7 +785,7 @@ object RemoteCommandProcessor {
         val hour = match?.groupValues?.get(1)?.toIntOrNull()
         val minute = match?.groupValues?.get(2)?.toIntOrNull()
         if (hour == null || minute == null || hour !in 0..23 || minute !in 0..59) {
-            reply(context, "Format: ALARM HH:MM [label] — 24-hour time, e.g. ALARM 07:30 uthna hai")
+            reply(context, "Format: ALARM HH:MM [label] — 24-hour time, e.g. ALARM 07:30 Wake up")
             return
         }
         val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
@@ -796,7 +796,7 @@ object RemoteCommandProcessor {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (intent.resolveActivity(context.packageManager) == null) {
-            reply(context, "ALARM failed: is phone me koi clock/alarm app nahi mila")
+            reply(context, "ALARM failed: no clock/alarm app found on this phone")
             return
         }
         context.startActivity(intent)
@@ -817,7 +817,7 @@ object RemoteCommandProcessor {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (intent.resolveActivity(context.packageManager) == null) {
-            reply(context, "TIMER failed: is phone me koi clock/timer app nahi mila")
+            reply(context, "TIMER failed: no clock/timer app found on this phone")
             return
         }
         context.startActivity(intent)
@@ -832,17 +832,17 @@ object RemoteCommandProcessor {
     private fun handleCallback(context: Context) {
         val owner = SmsConfig.ownerNumber.trim()
         if (owner.isEmpty()) {
-            reply(context, "CALLBACK failed: owner number set nahi hai (Remote SMS settings me set karo)")
+            reply(context, "CALLBACK failed: the owner number is not set (set it in Remote SMS settings)")
             return
         }
         val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$owner"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (intent.resolveActivity(context.packageManager) == null) {
-            reply(context, "CALLBACK failed: is phone me dialer app nahi mila")
+            reply(context, "CALLBACK failed: no dialer app found on this phone")
             return
         }
         context.startActivity(intent)
-        reply(context, "Dialer khol diya owner number ke saath — call lagane ke liye phone par call button dabana hoga")
+        reply(context, "Dialer opened with the owner number — press the call button on the phone to place the call")
     }
 
     // ------------------------------------------------------- device control
@@ -856,8 +856,8 @@ object RemoteCommandProcessor {
         if (!Settings.System.canWrite(context)) {
             reply(
                 context,
-                "BRIGHTNESS failed: Aura ko system settings badalne ki permission nahi hai " +
-                    "(phone Settings > Apps > Aura > Modify system settings ON karo)"
+                "BRIGHTNESS failed: Aura does not have permission to change system settings " +
+                    "(turn it ON in phone Settings > Apps > Aura > Modify system settings)"
             )
             return
         }
@@ -871,7 +871,7 @@ object RemoteCommandProcessor {
             context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, value
         )
         if (!modeOk || !valueOk) {
-            reply(context, "BRIGHTNESS failed: system ne setting save nahi ki")
+            reply(context, "BRIGHTNESS failed: the system did not save the setting")
             return
         }
         val actual = Settings.System.getInt(
@@ -895,8 +895,8 @@ object RemoteCommandProcessor {
         if (!nm.isNotificationPolicyAccessGranted) {
             reply(
                 context,
-                "DND failed: Aura ko Do Not Disturb access nahi hai " +
-                    "(phone Settings > Do Not Disturb access me Aura ko allow karo)"
+                "DND failed: Aura does not have Do Not Disturb access " +
+                    "(allow Aura in phone Settings > Do Not Disturb access)"
             )
             return
         }
@@ -915,7 +915,7 @@ object RemoteCommandProcessor {
         if (applied) {
             reply(context, if (on) "DND ON (priority mode — alarm bajega)" else "DND OFF")
         } else {
-            reply(context, "DND change apply nahi hua (current filter: $actual)")
+            reply(context, "DND change was not applied (current filter: $actual)")
         }
     }
 
@@ -939,8 +939,8 @@ object RemoteCommandProcessor {
         val playing = try { audio.isMusicActive } catch (_: Throwable) { false }
         reply(
             context,
-            "MUSIC $action bheja (abhi music ${if (playing) "chal raha hai" else "nahi chal raha"} — " +
-                "koi music app open na ho to kuch nahi hoga)"
+            "MUSIC $action sent (music is currently ${if (playing) "playing" else "not playing"} — " +
+                "nothing happens if no music app is open)"
         )
     }
 
@@ -966,11 +966,11 @@ object RemoteCommandProcessor {
         val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (webIntent.resolveActivity(context.packageManager) == null) {
-            reply(context, "YOUTUBE failed: na YouTube app mila na browser")
+            reply(context, "YOUTUBE failed: neither the YouTube app nor a browser was found")
             return
         }
         context.startActivity(webIntent)
-        reply(context, "YouTube app nahi mila, browser me khola: $query")
+        reply(context, "YouTube app not found; opened in the browser: $query")
     }
 
     private fun handleSearch(context: Context, rest: String) {
@@ -992,7 +992,7 @@ object RemoteCommandProcessor {
         val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (webIntent.resolveActivity(context.packageManager) == null) {
-            reply(context, "SEARCH failed: koi browser/search app nahi mila")
+            reply(context, "SEARCH failed: no browser/search app found")
             return
         }
         context.startActivity(webIntent)
@@ -1013,7 +1013,7 @@ object RemoteCommandProcessor {
             .take(MAX_NOTES_KEPT)
         val saved = prefs.edit().putString(KEY_NOTES, lines.joinToString("\n")).commit()
         if (!saved) {
-            reply(context, "NOTE failed: note save nahi hua")
+            reply(context, "NOTE failed: the note could not be saved")
             return
         }
         val notified = try {
@@ -1032,8 +1032,8 @@ object RemoteCommandProcessor {
         }
         reply(
             context,
-            "Note save ho gaya: $text" +
-                if (notified) " (notification bhi dikha di)" else " (notification permission nahi hai, sirf save hua)"
+            "Note saved: $text" +
+                if (notified) " (notification shown)" else " (no notification permission; saved only)"
         )
     }
 
@@ -1051,9 +1051,9 @@ object RemoteCommandProcessor {
         }
         labels.sortWith(String.CASE_INSENSITIVE_ORDER)
         val shown = labels.take(35)
-        val sb = StringBuilder("Apps (${labels.size} total, pehle ${shown.size}):\n")
+        val sb = StringBuilder("Apps (${labels.size} total, first ${shown.size}):\n")
         sb.append(shown.joinToString(", "))
-        if (labels.size > shown.size) sb.append("\n...aur ${labels.size - shown.size} apps")
+        if (labels.size > shown.size) sb.append("\n...and ${labels.size - shown.size} more apps")
         var text = sb.toString()
         if (text.length > MAX_LIST_REPLY_CHARS) text = text.take(MAX_LIST_REPLY_CHARS) + "..."
         reply(context, text)
@@ -1070,13 +1070,13 @@ object RemoteCommandProcessor {
         if (days > 0) parts.add("${days}d")
         if (hours > 0 || days > 0) parts.add("${hours}h")
         parts.add("${minutes}m")
-        return "Uptime: phone ${parts.joinToString(" ")} se on hai"
+        return "Uptime: phone has been on for ${parts.joinToString(" ")}"
     }
 
     private fun chargingText(context: Context): String {
         val intent = context.registerReceiver(
             null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        ) ?: return "Charging: unknown (battery info nahi mili)"
+        ) ?: return "Charging: unknown (battery info unavailable)"
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
         val percent = if (level >= 0 && scale > 0) level * 100 / scale else -1
@@ -1089,18 +1089,18 @@ object RemoteCommandProcessor {
             else -> ""
         }
         val state = when {
-            status == BatteryManager.BATTERY_STATUS_FULL -> "full charge ho gaya"
+            status == BatteryManager.BATTERY_STATUS_FULL -> "fully charged"
             status == BatteryManager.BATTERY_STATUS_CHARGING ->
-                "charging ho raha hai${if (source.isNotEmpty()) " ($source)" else ""}"
-            plugged != 0 -> "charger laga hai par charging nahi ho rahi${if (source.isNotEmpty()) " ($source)" else ""}"
-            else -> "charging nahi ho rahi (charger nahi laga)"
+                "charging${if (source.isNotEmpty()) " ($source)" else ""}"
+            plugged != 0 -> "charger connected but not charging${if (source.isNotEmpty()) " ($source)" else ""}"
+            else -> "not charging (charger not connected)"
         }
         return "Charging: $state${if (percent >= 0) ", battery $percent%" else ""}"
     }
 
     private fun simText(context: Context): String {
         val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-            ?: return "SIM: telephony service nahi mili"
+            ?: return "SIM: telephony service unavailable"
         // Operator names need no runtime permission; anything blank is
         // reported as-is instead of guessing.
         val network = try { tm.networkOperatorName?.trim().orEmpty() } catch (_: Throwable) { "" }
@@ -1110,8 +1110,8 @@ object RemoteCommandProcessor {
             network.isNotEmpty() && sim.isNotEmpty() && !network.equals(sim, ignoreCase = true) ->
                 "SIM: network $network, SIM operator $sim${if (roaming) " (roaming)" else ""}"
             network.isNotEmpty() -> "SIM: $network${if (roaming) " (roaming)" else ""}"
-            sim.isNotEmpty() -> "SIM: $sim (network naam nahi mila — signal/airplane mode check karo)"
-            else -> "SIM: operator naam nahi mila (SIM nahi hai, ya airplane mode / no signal hai)"
+            sim.isNotEmpty() -> "SIM: $sim (network name unavailable — check signal/airplane mode)"
+            else -> "SIM: operator name unavailable (no SIM, or airplane mode / no signal)"
         }
     }
 
@@ -1145,7 +1145,7 @@ object RemoteCommandProcessor {
             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         }
         if (vibrator == null || !vibrator.hasVibrator()) {
-            reply(context, "VIBRATE failed: is phone me vibrator nahi mila")
+            reply(context, "VIBRATE failed: no vibrator found on this phone")
             return
         }
         vibrator.vibrate(VibrationEffect.createOneShot(seconds * 1000L, VibrationEffect.DEFAULT_AMPLITUDE))
@@ -1166,28 +1166,28 @@ object RemoteCommandProcessor {
 
     private fun helpText(): String = buildString {
         append("Remote SMS commands (owner only):\n")
-        append("STATUS/PING/BATTERY/TIME/STORAGE/NET/UPTIME/CHARGING/SIM - phone ki info\n")
-        append("APPS - installed apps ke naam\n")
-        append("SEND <number>|<text> - SMS bhejo\n")
+        append("STATUS/PING/BATTERY/TIME/STORAGE/NET/UPTIME/CHARGING/SIM - phone info\n")
+        append("APPS - installed app names\n")
+        append("SEND <number>|<text> - send an SMS\n")
         append("FORWARD ON|OFF, LIST <n>\n")
         append("RING [sec] - full volume ring (max 120)\n")
         append("BANNER <text> - lock screen notice\n")
-        append("NOTE <text> - note save + notification\n")
-        append("SAY <text> - phone zor se bolega\n")
+        append("NOTE <text> - save a note + notification\n")
+        append("SAY <text> - speak aloud on the phone\n")
         append("BLINK [n] / FLASHLIGHT [ON|OFF] - torch\n")
         append("VIBRATE [sec] (max 10)\n")
         append("SILENT / NORMAL - ringer mode\n")
         append("DND ON|OFF, VOLUME+ / VOLUME-\n")
         append("BRIGHTNESS <1-100>\n")
         append("MUSIC PLAY|PAUSE|NEXT|PREV\n")
-        append("OPEN <app name> - app kholo\n")
+        append("OPEN <app name> - open an app\n")
         append("YOUTUBE <search> / SEARCH <text>\n")
         append("ALARM HH:MM [label] / TIMER <minutes>\n")
-        append("CALLBACK - owner number ka dialer kholo\n")
-        append("HOME/BACK/RECENT/NOTIFICATIONS/QUICKSETTINGS/LOCK - navigation (accessibility ON chahiye)\n")
-        append("WAKE - screen on karo\n")
-        append("SCROLL, SWIPE DOWN|LEFT|RIGHT, TAP, DOUBLE TAP (accessibility ON chahiye)\n")
-        append("HELP - ye list")
+        append("CALLBACK - open the dialer for the owner number\n")
+        append("HOME/BACK/RECENT/NOTIFICATIONS/QUICKSETTINGS/LOCK - navigation (accessibility must be ON)\n")
+        append("WAKE - wake the screen\n")
+        append("SCROLL, SWIPE DOWN|LEFT|RIGHT, TAP, DOUBLE TAP (accessibility must be ON)\n")
+        append("HELP - this list")
     }
 
     private fun reply(context: Context, text: String) {
