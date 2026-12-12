@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Launcher long-press shortcuts (static; referenced from MainActivity's
+  android.app.shortcuts meta-data in the manifest).
+
+  targetPackage is the RELEASE applicationId (com.aura.aura_ui.feature) —
+  static shortcut intents cannot use the ${applicationId} placeholder, so in
+  the .debug variant these entries point at the release package and will not
+  resolve. The shipped release build is the one users long-press.
+
+  "Baat karo" goes to AssistActivity, the same invisible bounce the assist
+  gesture uses (overlay + start listening, with a Home fallback when the
+  overlay permission is missing). The other two land on MainActivity with a
+  "shortcut" extra it routes into the existing app shell navigation.
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:shortcutId="baat_karo"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_talk"
+        android:shortcutShortLabel="@string/shortcut_talk_short"
+        android:shortcutLongLabel="@string/shortcut_talk_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aura.aura_ui.feature"
+            android:targetClass="com.aura.aura_ui.overlay.AssistActivity">
+            <extra
+                android:name="source"
+                android:value="shortcut" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="remote_sms"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_sms"
+        android:shortcutShortLabel="@string/shortcut_remote_sms_short"
+        android:shortcutLongLabel="@string/shortcut_remote_sms_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aura.aura_ui.feature"
+            android:targetClass="com.aura.aura_ui.MainActivity">
+            <extra
+                android:name="shortcut"
+                android:value="remote_sms" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="settings"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_settings"
+        android:shortcutShortLabel="@string/shortcut_settings_short"
+        android:shortcutLongLabel="@string/shortcut_settings_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aura.aura_ui.feature"
+            android:targetClass="com.aura.aura_ui.MainActivity">
+            <extra
+                android:name="shortcut"
+                android:value="settings" />
+        </intent>
+    </shortcut>
+
+</shortcuts>
