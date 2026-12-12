@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -505,7 +506,13 @@ fun AppPromptMarquee(
         ) {
             Text(
                 text = "“${centred.prompt}”",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                // Preview try-quote: serif italic.
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 17.sp,
+                ),
                 color = cs.ink,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -524,7 +531,12 @@ private fun MarqueeLogo(item: MarqueeItem, cs: CapsuleScheme, size: Dp, modifier
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(size / 3))
-            .background(cs.card),
+            .background(cs.card)
+            .androidx.compose.foundation.border(
+                1.dp,
+                androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f),
+                RoundedCornerShape(size / 3),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Crossfade(targetState = item.icon, animationSpec = tween(220), label = "marquee_icon") { icon ->
