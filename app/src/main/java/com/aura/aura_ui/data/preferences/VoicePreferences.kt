@@ -1,6 +1,8 @@
 package com.aura.aura_ui.data.preferences
 
 import android.content.Context
+import com.aura.aura_ui.agent.conversation.Persona
+import com.aura.aura_ui.agent.conversation.PersonaMode
 import com.aura.aura_ui.agent.conversation.PersonaOwner
 import com.aura.aura_ui.agent.memory.UserProfileStore
 import java.io.IOException
@@ -65,6 +67,14 @@ object VoicePreferences {
     private const val KEY_CONTINUOUS = "continuous_mode"
     private const val KEY_AUDIO_OUTPUT = "audio_output_mode"
     private const val KEY_PERSONA_PROMPT = "persona_prompt"
+    private const val KEY_PERSONA_PROMPT_VERSION = "persona_prompt_version"
+
+    /**
+     * Bump whenever [Persona.modeInstruction] changes. The persona prompt is cached in prefs
+     * (Settings shows the saved copy), so without a version an upgraded character would never
+     * reach existing installs until the user happened to move a slider.
+     */
+    private const val PERSONA_PROMPT_VERSION = 2
     // Owned by VoiceSettingsScreen / CompanionConfig; written here only to keep engines in sync.
     private const val KEY_SELECTED_VOICE = "selected_voice_id"
     private const val KEY_GEMINI_VOICE = "gemini_live_voice"
@@ -227,15 +237,23 @@ object VoicePreferences {
     // ── Persona prompt ───────────────────────────────────────────────────────
 
     /** The saved persona prompt (Settings shows it; the model receives it via [promptInstruction]). */
-    fun personaPrompt(context: Context): String =
-        prefs(context).getString(KEY_PERSONA_PROMPT, null)?.takeIf { it.isNotBlank() }
-            ?: buildPersonaPrompt(context).also {
-                prefs(context).edit().putString(KEY_PERSONA_PROMPT, it).apply()
-            }
+    fun personaPrompt(context: Context): String {
+        val cached = prefs(context).getString(KEY_PERSONA_PROMPT, null)?.takeIf { it.isNotBlank() }
+        val current = prefs(context).getInt(KEY_PERSONA_PROMPT_VERSION, 0) == PERSONA_PROMPT_VERSION
+        if (cached != null && current) return cached
+        return buildPersonaPrompt(context).also { savePersonaPrompt(context, it) }
+    }
 
     /** Rebuild + save the persona prompt after any input (profile/intensity/name/language) changes. */
     fun refreshPersonaPrompt(context: Context) {
-        prefs(context).edit().putString(KEY_PERSONA_PROMPT, buildPersonaPrompt(context)).apply()
+        savePersonaPrompt(context, buildPersonaPrompt(context))
+    }
+
+    private fun savePersonaPrompt(context: Context, prompt: String) {
+        prefs(context).edit()
+            .putString(KEY_PERSONA_PROMPT, prompt)
+            .putInt(KEY_PERSONA_PROMPT_VERSION, PERSONA_PROMPT_VERSION)
+            .apply()
     }
 
     /**
@@ -261,37 +279,21 @@ object VoicePreferences {
 
     private fun buildPersonaPrompt(context: Context): String {
         val name = safeName(PersonaOwner.get(context))
-        val intensity = personaIntensity(context)
         val address = if (name != null) {
-            "Address the user as $name now and then, naturally, not in every sentence. "
+            " Address the user as $name now and then, naturally, not in every sentence."
         } else {
             ""
         }
-        val warmth = when {
-            intensity < 0.34f ->
-                "Keep the tone polite and to the point, with only a little warmth. "
-            intensity < 0.67f ->
-                "Keep the tone warm and friendly, like a helpful friend. " +
-                    "Now and then ask one short follow-up question about what they just said. "
-            else ->
-                "Keep the tone soft, caring and friendly, like a close friend who genuinely " +
-                    "looks out for them. Speak gently and unhurriedly. Ask a caring follow-up " +
-                    "question when it fits, remember what they told you earlier in the " +
-                    "conversation and refer back to it naturally, and check in on how they are " +
-                    "doing when the moment is right. "
+        // The character itself lives in Persona.modeInstruction (single source of truth,
+        // including the platonic / not-a-real-person / no-dependence fences and the
+        // intensity tiers). This store only maps the saved profile to a mode and adds the
+        // one device-specific fact Persona cannot know: what to call the user.
+        val mode = when (profile(context)) {
+            VoiceProfile.FEMALE -> PersonaMode.FEMALE
+            VoiceProfile.MALE -> PersonaMode.MALE
+            VoiceProfile.NEUTRAL -> PersonaMode.NEUTRAL
         }
-        val character = when (profile(context)) {
-            VoiceProfile.FEMALE ->
-                "Your voice character is a caring, friendly female companion. $warmth"
-            VoiceProfile.MALE ->
-                "Your voice character is a calm, friendly male companion. $warmth"
-            VoiceProfile.NEUTRAL ->
-                "Your voice character is a neutral, friendly companion. $warmth"
-        }
-        // Hard fence, stated in the prompt itself: caring means platonic, always.
-        return character + address +
-            "This warmth is purely friendly and platonic: never romantic, flirtatious or " +
-            "sexual, and if the conversation turns that way, deflect lightly and move on."
+        return Persona.modeInstruction(mode, personaIntensity(context)) + address
     }
 
     /** Same untrusted-name guard as Persona: letters/spaces only, short, few words. */
