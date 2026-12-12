@@ -266,8 +266,21 @@ class AuraAccessibilityService : AccessibilityService() {
         // reports actual finger-down via ACTION_OUTSIDE without consuming the touch.
         // Degrades silently: if the window is refused, the CLICKED/LONG_CLICKED event path
         // still works.
-        touchWatchOverlay = TouchWatchOverlay(this) { ControlLockStore.shared.onHumanTouch() }
-            .also { it.attach() }
+        // Attached ~1.2 s after connect, not synchronously: onServiceConnected
+        // fires on the main thread the moment the user grants Accessibility
+        // and backs out of Settings, and a window addView there competed with
+        // the onboarding page transition. The touch signal only matters while
+        // a run is driving the phone — never in the first second after grant.
+        // serviceScope is cancelled on unbind, so a disconnect inside the
+        // delay simply never attaches.
+        serviceScope.launch {
+            delay(1_200L)
+            if (touchWatchOverlay == null) {
+                touchWatchOverlay = TouchWatchOverlay(this@AuraAccessibilityService) {
+                    ControlLockStore.shared.onHumanTouch()
+                }.also { it.attach() }
+            }
+        }
 
         uiTreeExtractor = UITreeExtractor(this)
         screenCaptureManager = ScreenCaptureManager(this, uiTreeExtractor)
@@ -301,9 +314,19 @@ class AuraAccessibilityService : AccessibilityService() {
 
         // The system rebinds this service right after a swipe-from-recents kills the process, and a
         // system-bound accessibility service is the state most likely to be allowed the background
-        // microphone foreground service on Android 14+. Idempotent if the wake word is already up.
-        if (getSharedPreferences("aura_settings", Context.MODE_PRIVATE).getBoolean("wake_word_enabled", false)) {
-            com.aura.aura_ui.services.WakeWordListeningService.start(this)
+        // microphone foreground service on Android 14+. Idempotent if the wake word is already up
+        // (start() itself now no-ops when already listening, and AuraApplication
+        // schedules the same restart — whichever lands first wins).
+        // Staggered ~3.5 s behind connect so the wake service's onCreate
+        // (channel + startForeground + mode controller, all main thread)
+        // doesn't stack onto the permission-grant return transition.
+        serviceScope.launch {
+            delay(3_500L)
+            if (getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
+                    .getBoolean("wake_word_enabled", false)
+            ) {
+                com.aura.aura_ui.services.WakeWordListeningService.start(this@AuraAccessibilityService)
+            }
         }
 
         observeScreenCapturePreference()
