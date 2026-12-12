@@ -268,7 +268,7 @@ class CollectiveLogicTest {
         assertEquals(1, report.mergedCount)
         assertNotNull(store.get("b")) // newest kept
         assertNotNull(store.get("c")) // different category untouched
-        assertTrue(store.link("b", "c").allowed)
+        assertTrue(store.link("b", "c").accepted)
         assertEquals(listOf("c"), store.relationships("b").map { it.id })
     }
 
