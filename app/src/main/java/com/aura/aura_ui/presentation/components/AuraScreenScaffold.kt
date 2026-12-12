@@ -25,8 +25,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.aura_ui.ui.theme.Mono
-import com.aura.aura_ui.ui.theme.canvasBrush
-import com.aura.aura_ui.ui.theme.rememberWarmScheme
 
 // ============================================================================
 // AURA SCREEN SCAFFOLD — the single container every screen sits in.
@@ -47,20 +45,14 @@ fun AuraScreenScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = rememberMonoScheme()
-    val warm = rememberWarmScheme()
     val scroll = rememberScrollState()
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                androidx.compose.ui.graphics.Brush.radialGradient(
-                    colors = listOf(
-                        androidx.compose.ui.graphics.Color(0xFF17141F),
-                        androidx.compose.ui.graphics.Color(0xFF000000),
-                    ),
-                    radius = 1400f,
-                ),
-            )
+            // Static brush (see CanvasBrush below): building a radial gradient
+            // inside composition recreated it on every recompose and kept the
+            // full-screen background redrawing under the scrolling content.
+            .background(CanvasBrush)
             .statusBarsPadding(),
     ) {
         // Capsule design (2026-07-10): back lives in the bottom capsule strip
@@ -92,3 +84,12 @@ fun AuraScreenScaffold(
         Column(modifier = bodyModifier, content = content)
     }
 }
+
+/** The black-glass canvas glow, built once for the process. */
+private val CanvasBrush = androidx.compose.ui.graphics.Brush.radialGradient(
+    colors = listOf(
+        androidx.compose.ui.graphics.Color(0xFF17141F),
+        androidx.compose.ui.graphics.Color(0xFF000000),
+    ),
+    radius = 1400f,
+)
