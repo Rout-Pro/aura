@@ -2,12 +2,12 @@ package com.aura.aura_ui.presentation.permissions
 
 import android.Manifest
 import android.app.AlarmManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
-import android.view.accessibility.AccessibilityManager
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.aura.aura_ui.compat.OemCompat
@@ -53,7 +53,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "microphone",
             title = "Microphone",
-            why = "Hear your voice commands and talk with you.",
+            why = "Lets AURA hear your voice commands and talk with you.",
             tier = 1,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = listOf(Manifest.permission.RECORD_AUDIO),
@@ -62,7 +62,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "overlay",
             title = "Display over other apps",
-            why = "Show the chat bubble on top of whatever you're doing.",
+            why = "Lets AURA show its chat bubble over the app you are using.",
             tier = 1,
             kind = PermissionKind.SPECIAL,
             isGranted = { Settings.canDrawOverlays(it) },
@@ -79,23 +79,35 @@ object PermissionRegistry {
         AuraPermission(
             id = "accessibility",
             title = "Accessibility service",
-            why = "See the screen and perform taps, swipes and typing for you. AURA reads on-screen content ONLY while running your tasks; banking and payment apps are always blocked.",
+            why = "Lets AURA read the screen and tap, swipe and type for you. Banking and payment apps are always blocked.",
             tier = 1,
             kind = PermissionKind.SPECIAL,
             isGranted = { ctx ->
-                val am = ctx.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
-                am.getEnabledAccessibilityServiceList(
-                    android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK,
-                ).any {
-                    it.resolveInfo.serviceInfo.packageName == ctx.packageName &&
-                        it.resolveInfo.serviceInfo.name.endsWith("AuraAccessibilityService")
-                }
+                // Settings.Secure string read instead of
+                // getEnabledAccessibilityServiceList(): the list call parcels a
+                // full AccessibilityServiceInfo for every enabled service on the
+                // phone and runs on the main thread in composition (onboarding /
+                // Permissions Health re-check on every ON_RESUME). Same verdict:
+                // accessibility globally on AND our component in the enabled set.
+                val enabled = Settings.Secure.getInt(
+                    ctx.contentResolver,
+                    Settings.Secure.ACCESSIBILITY_ENABLED,
+                    0,
+                ) == 1
+                enabled && secureComponentListContains(
+                    ctx,
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                    ComponentName(
+                        ctx,
+                        com.aura.aura_ui.accessibility.AuraAccessibilityService::class.java,
+                    ),
+                )
             },
         ),
         AuraPermission(
             id = "notifications",
             title = "Notifications",
-            why = "Keep you posted on task progress while AURA works in the background.",
+            why = "Lets AURA update you on task progress while it works in the background.",
             tier = 1,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = if (Build.VERSION.SDK_INT >= 33) {
@@ -112,7 +124,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "contacts",
             title = "Contacts",
-            why = "Find a contact's number on-device when you say \"message Amma\". Numbers never leave your phone.",
+            why = "Lets AURA find a contact's number on this phone. Numbers never leave your device.",
             tier = 2,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = listOf(Manifest.permission.READ_CONTACTS),
@@ -121,7 +133,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "files",
             title = "Photos, media & files",
-            why = "Search and open your files when you ask (\"open the PDF I downloaded\").",
+            why = "Lets AURA search and open your photos and files when you ask.",
             tier = 2,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = if (Build.VERSION.SDK_INT >= 33) {
@@ -146,7 +158,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "notification_access",
             title = "Notification access",
-            why = "Read and act on notifications (reply to messages, control media). Banking and security notifications are filtered out and never shown to the agent.",
+            why = "Lets AURA read and reply to notifications for you. Banking and security alerts are always filtered out.",
             tier = 2,
             kind = PermissionKind.SPECIAL,
             isGranted = {
@@ -156,7 +168,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "camera",
             title = "Camera",
-            why = "Use the camera and flashlight when a task needs them.",
+            why = "Lets AURA use the camera and flashlight when a task needs them.",
             tier = 2,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = listOf(Manifest.permission.CAMERA),
@@ -165,7 +177,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "location",
             title = "Location",
-            why = "Answer \"where am I\" and share your location when you ask.",
+            why = "Lets AURA answer location questions and share your location when you ask.",
             tier = 2,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = listOf(
@@ -180,7 +192,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "exact_alarms",
             title = "Alarms & reminders",
-            why = "Set alarms and timers exactly when you ask for them.",
+            why = "Lets AURA set alarms and reminders at the exact time you ask.",
             tier = 2,
             kind = PermissionKind.SPECIAL,
             isGranted = { ctx ->
@@ -194,7 +206,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "battery",
             title = "Unrestricted battery",
-            why = "Keep long tasks running when the screen is off.",
+            why = "Lets AURA keep long tasks running while the screen is off.",
             tier = 2,
             kind = PermissionKind.SPECIAL,
             isGranted = { ctx ->
@@ -205,14 +217,17 @@ object PermissionRegistry {
         AuraPermission(
             id = "aura_keyboard",
             title = "AURA Keyboard",
-            why = "Required so AURA can type in EVERY app. Many popular apps (ride, delivery, food, banking-adjacent and game apps like Rapido, Uber, Swiggy — built on React Native or Flutter) don't use standard Android text fields, so the normal typing path silently fails there. AURA's keyboard is the only way to enter text in those apps. It has no visible keyboard and never reads what you type — AURA switches to it ONLY to enter your text, then switches straight back to your usual keyboard.",
+            why = "Lets AURA type in apps where standard typing does not work. It never reads what you type.",
             tier = 1,
             kind = PermissionKind.SPECIAL,
             isGranted = { ctx ->
-                val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-                val id = android.content.ComponentName(ctx, com.aura.aura_ui.ime.AuraKeyboardService::class.java)
-                    .flattenToString()
-                imm.enabledInputMethodList.any { it.id == id }
+                // Same reasoning as accessibility above: parse the enabled-IME
+                // secure setting instead of an InputMethodManager list IPC.
+                secureComponentListContains(
+                    ctx,
+                    Settings.Secure.ENABLED_INPUT_METHODS,
+                    ComponentName(ctx, com.aura.aura_ui.ime.AuraKeyboardService::class.java),
+                )
             },
         ),
         // NOTE (2026-08-12): the "Screen capture" entry was REMOVED, not disabled.
@@ -226,14 +241,45 @@ object PermissionRegistry {
         // Re-add it if the screen-mirroring feature lands; that feature genuinely needs consent.
     )
 
-    val tier1: List<AuraPermission> get() = all.filter { it.tier == 1 }
-    val tier2: List<AuraPermission> get() = all.filter { it.tier == 2 }
+    // Computed once: these were getters re-filtering the list on every access,
+    // including inside composition.
+    val tier1: List<AuraPermission> = all.filter { it.tier == 1 }
+    val tier2: List<AuraPermission> = all.filter { it.tier == 2 }
 
     fun byId(id: String): AuraPermission? = all.firstOrNull { it.id == id }
 
     /** True when every Tier-1 permission is granted (the Home banner's condition). */
     fun coreHealthy(context: Context): Boolean = tier1.all { it.isGranted(context) }
 
+    /**
+     * Granted state for every permission, keyed by id. For callers refreshing a
+     * whole screen at once (return from system settings) so each status is read
+     * exactly once per refresh instead of once per recomposition.
+     */
+    fun grantedSnapshot(context: Context): Map<String, Boolean> =
+        all.associate { it.id to it.isGranted(context) }
+
     private fun Context.has(permission: String): Boolean =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+}
+
+/**
+ * True when [component] appears in a colon-separated Settings.Secure component
+ * list (enabled accessibility services / input methods). Entries may use the
+ * full form (`pkg/pkg.Class`), the short form (`pkg/.Class`), and input-method
+ * entries may carry a `;subtype` suffix — all three are handled.
+ */
+internal fun secureComponentListContains(
+    context: Context,
+    settingKey: String,
+    component: ComponentName,
+): Boolean {
+    val raw = Settings.Secure.getString(context.contentResolver, settingKey)
+        ?: return false
+    val full = component.flattenToString()
+    val short = component.flattenToShortString()
+    return raw.split(':').any { entry ->
+        val name = entry.substringBefore(';').trim()
+        name == full || name == short
+    }
 }
