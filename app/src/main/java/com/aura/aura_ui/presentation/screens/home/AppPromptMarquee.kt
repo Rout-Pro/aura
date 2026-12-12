@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.screens.home
 
+import androidx.compose.foundation.border
+
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.animation.Crossfade
@@ -532,7 +534,7 @@ private fun MarqueeLogo(item: MarqueeItem, cs: CapsuleScheme, size: Dp, modifier
             .size(size)
             .clip(RoundedCornerShape(size / 3))
             .background(cs.card)
-            .androidx.compose.foundation.border(
+            .border(
                 1.dp,
                 androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f),
                 RoundedCornerShape(size / 3),
