@@ -109,7 +109,7 @@ object PiperSpeaker {
             }
         }
         player.execute {
-            val finished = runCatching { play(queue, gen, full, offsets, onStart) }
+            val finished = runCatching { play(app, queue, gen, full, offsets, onStart) }
                 .onFailure { Log.e(TAG, "Piper playback failed: ${it.message}", it) }
                 .getOrDefault(false)
             if (finished && gen == generation.get()) onDone()
@@ -124,6 +124,7 @@ object PiperSpeaker {
 
     /** True when every chunk played; false when cancelled by a newer speak/stop or nothing was produced. */
     private fun play(
+        context: Context,
         queue: LinkedBlockingQueue<Chunk>,
         gen: Int,
         full: String,
@@ -148,7 +149,7 @@ object PiperSpeaker {
                     if (gen == generation.get()) publish(CaptionReveal.sentence(full, full.length))
                     break
                 }
-                val t = out ?: newTrack(chunk.sampleRate).also { out = it; track = it; it.play(); onStart() }
+                val t = out ?: newTrack(context, chunk.sampleRate).also { out = it; track = it; it.play(); onStart() }
                 segments += PlaybackCaption.Segment(written, chunk.samples.size, offsets[segments.size], chunk.text.length)
                 val slice = chunk.sampleRate * SLICE_MS / 1000
                 var offset = 0
@@ -265,11 +266,11 @@ object PiperSpeaker {
         }
     }
 
-    private fun newTrack(sampleRate: Int): AudioTrack {
+    private fun newTrack(context: Context, sampleRate: Int): AudioTrack {
         val minBuf = AudioTrack.getMinBufferSize(
             sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT,
         )
-        return AudioTrack.Builder()
+        val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -286,5 +287,19 @@ object PiperSpeaker {
             .setBufferSizeInBytes(minBuf * 4)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
+        // USAGE_MEDIA already follows the media route (Bluetooth A2DP when connected), which
+        // is what Auto wants. Only an explicit Phone-speaker choice pins the loudspeaker.
+        if (com.aura.aura_ui.data.preferences.VoicePreferences.audioOutputMode(context) ==
+            com.aura.aura_ui.data.preferences.AudioOutputMode.PHONE_SPEAKER
+        ) {
+            runCatching {
+                val am = context.getSystemService(Context.AUDIO_SERVICE)
+                    as android.media.AudioManager
+                val speaker = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+                    .firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                if (speaker != null) track.setPreferredDevice(speaker)
+            }
+        }
+        return track
     }
 }
