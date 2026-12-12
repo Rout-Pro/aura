@@ -331,6 +331,7 @@ class VoiceCaptureController(
 
                     if (text.isNullOrBlank()) {
                         viewModel.updatePartialTranscript("")
+                        if (restartIfContinuous()) return
                         viewModel.updatePhase(ConversationPhase.IDLE)
                         listeningModeController.onCommandComplete()
                         return
@@ -350,8 +351,28 @@ class VoiceCaptureController(
                         SpeechRecognizer.ERROR_NO_MATCH -> "Didn't catch that — please try again."
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected."
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required."
+                        // Network-backed recognition with no connectivity: say so in one
+                        // line, in the user's language, instead of a raw error code.
+                        SpeechRecognizer.ERROR_NETWORK,
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                        SpeechRecognizer.ERROR_SERVER,
+                        SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
+                            com.aura.aura_ui.data.preferences.VoicePreferences
+                                .offlineFallback(context)
+                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                            "Hindi speech recognition isn't available on this phone yet. " +
+                                "Download the Hindi voice pack in Android Settings, or switch " +
+                                "the language in AURA Settings → Voice."
                         else -> "Speech recognition error ($error)."
                     }
+                    // Continuous conversation: silence/no-match just re-opens the mic;
+                    // "band karo"/"stop" or dismissing the overlay ends it. Real errors
+                    // (permission, network, language pack) still surface below.
+                    if ((error == SpeechRecognizer.ERROR_NO_MATCH ||
+                            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
+                        restartIfContinuous()
+                    ) return
                     scope.launch {
                         viewModel.addAssistantMessage(msg)
                         viewModel.updatePhase(ConversationPhase.IDLE)
@@ -365,9 +386,33 @@ class VoiceCaptureController(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                // Hindi / Hinglish auto listen as hi-IN (the on-device Moonshine model is
+                // English-only, so this recognizer is the Hindi path). English leaves the
+                // device default untouched.
+                com.aura.aura_ui.data.preferences.VoicePreferences.sttLanguageTag(context)
+                    ?.let { tag ->
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, tag)
+                    }
             }
             recognizer.startListening(intent)
         }
+    }
+
+    /**
+     * Continuous mode re-listen after a silent turn. Returns true when a restart was
+     * scheduled (caller must not wind down to IDLE). Small delay so a recognizer that
+     * errors instantly cannot spin the mic in a tight loop.
+     */
+    private fun restartIfContinuous(): Boolean {
+        if (!com.aura.aura_ui.data.preferences.VoicePreferences.continuousMode(context)) {
+            return false
+        }
+        scope.launch {
+            delay(600)
+            if (!isRecording.get()) startOfflineSpeechRecognition()
+        }
+        return true
     }
 
     /**
