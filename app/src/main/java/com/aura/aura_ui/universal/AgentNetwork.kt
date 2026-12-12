@@ -162,6 +162,9 @@ class AgentNetwork private constructor(
         return agents.values
             .filter { it.availability == Availability.AVAILABLE ||
                 it.availability == Availability.NEEDS_USER_KEY }
+            // A named capability must actually be owned: keyword similarity alone
+            // must never route e.g. creative.video to an agent that cannot do it.
+            .filter { capabilityId.isBlank() || capabilityId in it.capabilities }
             .map { agent -> agent to selectionScore(agent, capabilityId, text) }
             .filter { it.second > 0.0 }
             .sortedWith(
