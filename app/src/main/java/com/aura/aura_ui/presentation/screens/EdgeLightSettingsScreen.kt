@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.AcUnit
+import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Bolt
@@ -23,6 +24,8 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Spa
+import androidx.compose.material.icons.outlined.Waves
+import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -44,9 +47,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aura.aura_ui.data.preferences.EdgeLightPrefs
 import com.aura.aura_ui.data.preferences.EdgeLightPreset
 import com.aura.aura_ui.presentation.components.AuraScreenScaffold
+import com.aura.aura_ui.presentation.components.AuraWordmark
 import com.aura.aura_ui.presentation.components.AuraSwitch
 import com.aura.aura_ui.presentation.components.EdgeLightAgentState
 import com.aura.aura_ui.presentation.components.EdgeLightOverlay
@@ -77,6 +82,9 @@ private fun presetIcon(preset: EdgeLightPreset): ImageVector = when (preset) {
     EdgeLightPreset.BREATHING_GLOW -> Icons.Outlined.Spa
     EdgeLightPreset.RAINBOW_SWEEP -> Icons.Outlined.Palette
     EdgeLightPreset.ICE_BLUE -> Icons.Outlined.AcUnit
+    EdgeLightPreset.SUNSET -> Icons.Outlined.WbTwilight
+    EdgeLightPreset.OCEAN -> Icons.Outlined.Waves
+    EdgeLightPreset.MONO_WHITE -> Icons.Outlined.Circle
     EdgeLightPreset.MUSIC_SYNC -> Icons.Outlined.GraphicEq
 }
 
@@ -140,13 +148,7 @@ fun EdgeLightSettingsScreen(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(
-                    text = "AURA",
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = scheme.textPrimary,
-                )
+                AuraWordmark(color = scheme.textPrimary, fontSize = 24.sp)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = when {
