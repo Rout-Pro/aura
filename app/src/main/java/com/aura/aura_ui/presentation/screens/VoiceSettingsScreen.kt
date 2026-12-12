@@ -65,6 +65,8 @@ import com.aura.aura_ui.presentation.components.MonoCardGroup
 import com.aura.aura_ui.presentation.components.MonoDivider
 import com.aura.aura_ui.presentation.components.MonoRow
 import com.aura.aura_ui.presentation.components.MonoSectionLabel
+import com.aura.aura_ui.audio.AudioOutputRouter
+import com.aura.aura_ui.data.preferences.AudioOutputMode
 import com.aura.aura_ui.data.preferences.ThemeManager
 import com.aura.aura_ui.data.preferences.VoiceLanguage
 import com.aura.aura_ui.data.preferences.VoicePreferences
@@ -142,6 +144,7 @@ fun VoiceSettingsScreen(modifier: Modifier = Modifier) {
         LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             item { LanguagePersonaSection(scheme) }
             item { HandsFreeSection(scheme) }
+            item { AudioOutputSection(scheme) }
             item {
                 MonoSectionLabel("Engine", scheme)
                 MonoSegmented(
@@ -716,6 +719,43 @@ private fun HandsFreeSection(scheme: MonoScheme) {
             "Say \"ruko\" / \"pause\" to pause, \"band karo\" / \"stop\" to stop, " +
                 "\"chalu karo\" / \"continue\" to resume, \"settings kholo\" for settings. " +
                 "Wake word needs microphone permission and uses battery while listening.",
+            scheme,
+        )
+    }
+}
+
+/**
+ * Where AURA's voice plays. Auto prefers connected Bluetooth/wired earbuds (voice and mic
+ * move there during a conversation); Phone speaker always uses the loudspeaker. The line
+ * under the switch shows the device that would be used right now.
+ */
+@Composable
+private fun AudioOutputSection(scheme: MonoScheme) {
+    val context = LocalContext.current
+    var mode by remember { mutableStateOf(VoicePreferences.audioOutputMode(context)) }
+    // Re-read the live route whenever the choice changes (and once on entry).
+    val currentLabel = remember(mode) { AudioOutputRouter.currentOutputLabel(context) }
+
+    Column {
+        MonoSectionLabel("Audio output", scheme)
+        MonoSegmented(
+            options = AudioOutputMode.entries.map { it.label },
+            selectedIndex = mode.ordinal,
+            onSelect = { index ->
+                mode = AudioOutputMode.entries[index]
+                VoicePreferences.setAudioOutputMode(context, mode)
+            },
+            scheme = scheme,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        Hint(
+            "Now playing on: $currentLabel. " +
+                if (mode == AudioOutputMode.AUTO) {
+                    "Connect Bluetooth earbuds and AURA's voice (and mic) will move to them; " +
+                        "disconnect and it returns to the phone speaker."
+                } else {
+                    "AURA will speak from the phone speaker even with earbuds connected."
+                },
             scheme,
         )
     }
