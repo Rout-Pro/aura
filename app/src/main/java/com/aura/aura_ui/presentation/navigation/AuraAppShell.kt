@@ -1,10 +1,14 @@
 package com.aura.aura_ui.presentation.navigation
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,7 +56,9 @@ import com.aura.aura_ui.remote.RemoteGateViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.crashlytics.FirebaseCrashlytics
@@ -86,7 +92,10 @@ import com.aura.aura_ui.presentation.screens.agent.AgentHubScreen
 import com.aura.aura_ui.presentation.screens.agent.HooksScreen
 import com.aura.aura_ui.presentation.screens.agent.ToolsScreen
 import androidx.compose.ui.graphics.Color
+import com.aura.aura_ui.presentation.components.auraPressScale
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.aura.aura_ui.presentation.screens.home.AuraHomeScreen
 import com.aura.aura_ui.presentation.screens.legal.LicensesScreen
 import com.aura.aura_ui.presentation.screens.legal.PrivacyPolicyScreen
@@ -95,6 +104,13 @@ import com.aura.aura_ui.presentation.screens.settings.MonoSettingsScreen
 import com.aura.aura_ui.presentation.screens.settings.PermissionsHealthScreen
 import com.aura.aura_ui.ui.theme.Mono
 import com.aura.aura_ui.ui.theme.MonoScheme
+import com.aura.aura_ui.data.preferences.EdgeLightPrefs
+import com.aura.aura_ui.presentation.components.EdgeLightOverlay
+import com.aura.aura_ui.presentation.components.EdgeLightAgentState
+import com.aura.aura_ui.presentation.screens.EdgeLightSettingsScreen
+import com.aura.aura_ui.services.AuraStatus
+import com.aura.aura_ui.services.VoiceStatusRegistry
+import com.aura.aura_ui.services.AutomationPillRegistry
 
 // ============================================================================
 // APP SHELL — the single-activity navigation host that replaces both the old
@@ -125,6 +141,7 @@ object AuraRoutes {
     const val SETTINGS_TRUSTED_DEVICES = "settings/trusted_devices"
     const val SETTINGS_RESTRICTED_APPS = "settings/restricted_apps"
     const val SETTINGS_PERMISSIONS = "settings/permissions"
+    const val SETTINGS_EDGE_LIGHT = "settings/edge_light"
     const val SETTINGS_PRIVACY = "settings/privacy"
     const val SETTINGS_TERMS = "settings/terms"
     const val SETTINGS_LICENSES = "settings/licenses"
@@ -146,6 +163,13 @@ private data class BottomTab(
     val label: String,
     val icon: ImageVector,
     val selectedIcon: ImageVector,
+)
+
+private val tabRoutes: Set<String?> = setOf(
+    AuraRoutes.HOME,
+    AuraRoutes.AGENT,
+    AuraRoutes.SETTINGS_MCP_CENTER,
+    AuraRoutes.SETTINGS,
 )
 
 private val bottomTabs = listOf(
@@ -172,15 +196,18 @@ fun AuraAppShell(
     val analyticsContext = LocalContext.current
     LaunchedEffect(currentRoute) {
         val route = currentRoute ?: return@LaunchedEffect
-        // Guarded: analytics must never crash navigation when Firebase failed to
-        // initialise (placeholder google-services.json).
-        runCatching {
-            FirebaseAnalytics.getInstance(analyticsContext).logEvent(
-                FirebaseAnalytics.Event.SCREEN_VIEW,
-                Bundle().apply { putString(FirebaseAnalytics.Param.SCREEN_NAME, route) },
-            )
+        // Off the main thread: Firebase init/log work must never sit in the
+        // tab-switch frame. Guarded: analytics must never crash navigation
+        // when Firebase failed to initialise (placeholder google-services.json).
+        withContext(Dispatchers.IO) {
+            runCatching {
+                FirebaseAnalytics.getInstance(analyticsContext).logEvent(
+                    FirebaseAnalytics.Event.SCREEN_VIEW,
+                    Bundle().apply { putString(FirebaseAnalytics.Param.SCREEN_NAME, route) },
+                )
+            }
+            runCatching { FirebaseCrashlytics.getInstance().log("nav: $route") }
         }
-        runCatching { FirebaseCrashlytics.getInstance().log("nav: $route") }
     }
     val scheme = rememberMonoScheme()
     val warm = com.aura.aura_ui.ui.theme.rememberWarmScheme()
@@ -197,22 +224,46 @@ fun AuraAppShell(
             // Allowed or UpdateAvailable: render the app; overlay a dismissible
             // update banner above the nav content when an update is available.
             var updateDismissed by remember { mutableStateOf(false) }
+            val edgeContext = LocalContext.current
+            remember(edgeContext) { EdgeLightPrefs.hydrate(edgeContext) }
+            val edgeSettings by EdgeLightPrefs.settings.collectAsState()
+            val voiceStatus by VoiceStatusRegistry.status.collectAsState()
+            val automationActive by AutomationPillRegistry.active.collectAsState()
+            val edgeState = when (voiceStatus) {
+                AuraStatus.Listening -> EdgeLightAgentState.LISTENING
+                AuraStatus.Thinking -> EdgeLightAgentState.THINKING
+                AuraStatus.Speaking -> EdgeLightAgentState.SPEAKING
+                AuraStatus.Acting, AuraStatus.Verifying -> EdgeLightAgentState.ACTING
+                AuraStatus.Idle ->
+                    if (automationActive) EdgeLightAgentState.ACTING else EdgeLightAgentState.IDLE
+            }
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = warm.canvasBottom,
         bottomBar = {
             // The capsule is the app's ONE navigation element: tab icons on
             // top-level screens, ‹ back · title on subpages (Capsule design).
+            // Remembered so the capsule can skip recomposition while screens
+            // animate. saveState/restoreState preserve each tab's saveable
+            // state (scroll positions, fields) across switches; the guard
+            // makes re-tapping the active tab a no-op instead of a rebuild.
+            val onSelectTab = remember(navController) {
+                { route: String ->
+                    if (navController.currentDestination?.route != route) {
+                        navController.navigate(route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                }
+            }
+            val onCapsuleBack: () -> Unit = remember(navController) { { navController.navigateUp() } }
             MonoBottomBar(
                 currentRoute = currentRoute,
                 scheme = scheme,
-                onSelect = { route ->
-                    navController.navigate(route) {
-                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
-                onBack = { navController.navigateUp() },
+                onSelect = onSelectTab,
+                onBack = onCapsuleBack,
             )
         },
     ) { padding ->
@@ -234,10 +285,39 @@ fun AuraAppShell(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            enterTransition = { fadeIn(tween(Mono.MotionNormal)) },
-            exitTransition = { fadeOut(tween(Mono.MotionFast)) },
-            popEnterTransition = { fadeIn(tween(Mono.MotionNormal)) },
-            popExitTransition = { fadeOut(tween(Mono.MotionFast)) },
+            // Tab↔tab is near-instant: the incoming screen is readable on the
+            // first frame (40% alpha floor) and the outgoing one leaves
+            // composition in 60ms, so two heavy screens never compose/draw
+            // together for a whole fade — that overlap was the visible lag.
+            // Subpage push/pop keeps a directional slide + fade.
+            enterTransition = {
+                if (initialState.destination.route in tabRoutes &&
+                    targetState.destination.route in tabRoutes
+                ) {
+                    fadeIn(tween(140), initialAlpha = 0.4f)
+                } else {
+                    slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 6 } +
+                        fadeIn(tween(200), initialAlpha = 0.5f)
+                }
+            },
+            exitTransition = {
+                if (initialState.destination.route in tabRoutes &&
+                    targetState.destination.route in tabRoutes
+                ) {
+                    fadeOut(tween(60))
+                } else {
+                    slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 8 } +
+                        fadeOut(tween(160))
+                }
+            },
+            popEnterTransition = {
+                slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 6 } +
+                    fadeIn(tween(200), initialAlpha = 0.5f)
+            },
+            popExitTransition = {
+                slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 6 } +
+                    fadeOut(tween(160))
+            },
         ) {
             // ── Top level ──────────────────────────────────────────────
             composable(AuraRoutes.HOME) {
@@ -275,6 +355,7 @@ fun AuraAppShell(
                     onOpenTerms = { navController.navigate(AuraRoutes.SETTINGS_TERMS) },
                     onOpenLicenses = { navController.navigate(AuraRoutes.SETTINGS_LICENSES) },
                     onOpenRestrictedApps = { navController.navigate(AuraRoutes.SETTINGS_RESTRICTED_APPS) },
+                    onOpenEdgeLight = { navController.navigate(AuraRoutes.SETTINGS_EDGE_LIGHT) },
                     onOpenEvalSuite = if (BuildConfig.DEBUG) {
                         { navController.navigate(AuraRoutes.EVAL_SUITE) }
                     } else {
@@ -355,6 +436,9 @@ fun AuraAppShell(
                     onOpenRestrictedApps = { navController.navigate(AuraRoutes.SETTINGS_RESTRICTED_APPS) },
                 )
             }
+            composable(AuraRoutes.SETTINGS_EDGE_LIGHT) {
+                EdgeLightSettingsScreen(onNavigateBack = { navController.navigateUp() })
+            }
             composable(AuraRoutes.SETTINGS_TRUSTED_DEVICES) {
                 TrustedDevicesScreen(onNavigateBack = { navController.navigateUp() })
             }
@@ -378,6 +462,12 @@ fun AuraAppShell(
         }
         }
     }
+    EdgeLightOverlay(
+        settings = edgeSettings,
+        agentState = edgeState,
+        audioLevel = 0f,
+    )
+    }
         }
     }
 }
@@ -400,6 +490,7 @@ private val routeTitles = mapOf(
     AuraRoutes.ACTIVITY_RETENTION to "Retention",
     AuraRoutes.SETTINGS_TAVILY to "Search key",
     AuraRoutes.SETTINGS_PERMISSIONS to "Permissions",
+    AuraRoutes.SETTINGS_EDGE_LIGHT to "Edge Light",
     AuraRoutes.SETTINGS_PRIVACY to "Privacy",
     AuraRoutes.SETTINGS_TERMS to "Terms",
     AuraRoutes.SETTINGS_LICENSES to "Licences",
@@ -438,7 +529,7 @@ private fun MonoBottomBar(
             shape = RoundedCornerShape(percent = 50),
             color = capsule.capsule,
             border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-            shadowElevation = 14.dp,
+            shadowElevation = 8.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
             androidx.compose.animation.AnimatedContent(
@@ -470,14 +561,16 @@ private fun CapsuleContext(
             .padding(horizontal = 7.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val backInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
                 .size(44.dp)
+                .auraPressScale(backInteraction, pressedScale = 0.92f)
                 .clip(Mono.ShapePill)
                 .background(Color.White.copy(alpha = 0.10f))
                 .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
+                    interactionSource = backInteraction,
+                    indication = ripple(color = Color.White.copy(alpha = 0.35f)),
                     onClick = onBack,
                 ),
             contentAlignment = Alignment.Center,
@@ -509,61 +602,103 @@ private fun CapsuleTabs(
     onSelect: (String) -> Unit,
 ) {
     val selectedIndex = bottomTabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    // Animated as a float index and read inside graphicsLayer below, so each
+    // spring frame only moves the highlight layer — it never recomposes the
+    // tab row (the old animateDpAsState + Modifier.offset read the value in
+    // composition and rebuilt the whole capsule every frame).
+    val highlightIndex by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+        label = "navHighlight",
+    )
+    val density = LocalDensity.current
     BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(58.dp)
-                    .padding(horizontal = 7.dp, vertical = 7.dp),
-            ) {
-                val itemWidth = maxWidth / bottomTabs.size
-                val highlightX by animateDpAsState(
-                    targetValue = itemWidth * selectedIndex + (itemWidth - 64.dp) / 2,
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
-                    label = "navHighlight",
-                )
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .padding(horizontal = 7.dp, vertical = 7.dp),
+    ) {
+        val itemWidthPx = constraints.maxWidth / bottomTabs.size.toFloat()
+        val highlightWidthPx = with(density) { 64.dp.toPx() }
 
-                // Soft highlight round sliding under the active icon.
-                Box(
-                    modifier = Modifier
-                        .offset(x = highlightX)
-                        .size(width = 64.dp, height = 44.dp)
-                        .clip(Mono.ShapePill)
-                        .background(Color.White.copy(alpha = 0.14f)),
-                )
-
-                Row(modifier = Modifier.fillMaxSize()) {
-                    bottomTabs.forEach { tab ->
-                        val selected = tab.route == currentRoute
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize()
-                                .clip(Mono.ShapePill)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                ) { onSelect(tab.route) },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (selected) tab.selectedIcon else tab.icon,
-                                contentDescription = tab.label,
-                                tint = if (selected) capsule.onCapsule else capsule.onCapsuleDim,
-                                modifier = Modifier.size(21.dp),
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = tab.label,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                ),
-                                color = if (selected) capsule.onCapsule else capsule.onCapsuleDim,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+        // Soft highlight round sliding under the active icon.
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    translationX =
+                        highlightIndex * itemWidthPx + (itemWidthPx - highlightWidthPx) / 2f
                 }
+                .size(width = 64.dp, height = 44.dp)
+                .clip(Mono.ShapePill)
+                .background(Color.White.copy(alpha = 0.14f)),
+        )
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            bottomTabs.forEach { tab ->
+                CapsuleTabItem(
+                    tab = tab,
+                    selected = tab.route == currentRoute,
+                    capsule = capsule,
+                    onSelect = onSelect,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+/** One dock tab: spring press-scale, ripple pulse, animated tint + icon pop. */
+@Composable
+private fun CapsuleTabItem(
+    tab: BottomTab,
+    selected: Boolean,
+    capsule: com.aura.aura_ui.ui.theme.CapsuleScheme,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val tint by animateColorAsState(
+        targetValue = if (selected) capsule.onCapsule else capsule.onCapsuleDim,
+        animationSpec = tween(160),
+        label = "tabTint",
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 450f),
+        label = "tabIconPop",
+    )
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .auraPressScale(interaction, pressedScale = 0.94f)
+            .clip(Mono.ShapePill)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(color = Color.White.copy(alpha = 0.30f)),
+            ) { onSelect(tab.route) },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = if (selected) tab.selectedIcon else tab.icon,
+            contentDescription = tab.label,
+            tint = tint,
+            modifier = Modifier
+                .size(21.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                },
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = tab.label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = tint,
+            maxLines = 1,
+        )
     }
 }
