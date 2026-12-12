@@ -12,6 +12,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import com.aura.aura_ui.data.preferences.ThemeManager
 import kotlin.math.roundToInt
 
 /**
@@ -60,11 +61,15 @@ fun buildOverlayChimeWaveform(pulseMs: Long = 16L): Pair<LongArray, IntArray> {
  * Provides consistent tactile feedback across the app
  */
 object HapticUtils {
-    
+
+    /** The Settings → Haptic feedback toggle gates every haptic in the app. */
+    private fun enabled(): Boolean = ThemeManager.enableHapticFeedback.value
+
     /**
      * Perform light haptic feedback for UI interactions
      */
     fun performLightHaptic(view: View) {
+        if (!enabled()) return
         view.performHapticFeedback(
             HapticFeedbackConstants.KEYBOARD_TAP,
             HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
@@ -73,6 +78,7 @@ object HapticUtils {
 
     /** A restrained picker-wheel tick for slot-to-slot scrolling. */
     fun performSelectionHaptic(view: View) {
+        if (!enabled()) return
         val vibrator = getVibrator(view.context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             vibrator?.hasVibrator() == true &&
@@ -95,6 +101,7 @@ object HapticUtils {
      * Perform medium haptic feedback for button presses
      */
     fun performMediumHaptic(view: View) {
+        if (!enabled()) return
         view.performHapticFeedback(
             HapticFeedbackConstants.VIRTUAL_KEY,
             HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
@@ -105,6 +112,7 @@ object HapticUtils {
      * Perform heavy haptic feedback for important actions
      */
     fun performHeavyHaptic(view: View) {
+        if (!enabled()) return
         view.performHapticFeedback(
             HapticFeedbackConstants.LONG_PRESS,
             HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
@@ -115,6 +123,7 @@ object HapticUtils {
      * Perform success haptic pattern
      */
     fun performSuccessHaptic(context: Context) {
+        if (!enabled()) return
         val vibrator = getVibrator(context) ?: return
         
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -131,6 +140,7 @@ object HapticUtils {
      * Perform error haptic pattern (double vibration)
      */
     fun performErrorHaptic(context: Context) {
+        if (!enabled()) return
         val vibrator = getVibrator(context) ?: return
         
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -148,6 +158,7 @@ object HapticUtils {
      * Perform notification haptic
      */
     fun performNotificationHaptic(context: Context) {
+        if (!enabled()) return
         val vibrator = getVibrator(context) ?: return
         
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -171,6 +182,7 @@ object HapticUtils {
      * waveform on older devices). See [buildOverlayChimeSteps].
      */
     fun performOverlayChimeHaptic(context: Context) {
+        if (!enabled()) return
         val vibrator = getVibrator(context) ?: return
         if (!vibrator.hasVibrator()) return
 
@@ -202,6 +214,7 @@ object HapticUtils {
      * Perform recording start haptic
      */
     fun performRecordingStartHaptic(context: Context) {
+        if (!enabled()) return
         val vibrator = getVibrator(context) ?: return
         
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -218,6 +231,7 @@ object HapticUtils {
      * Perform recording stop haptic (double tap pattern)
      */
     fun performRecordingStopHaptic(context: Context) {
+        if (!enabled()) return
         val vibrator = getVibrator(context) ?: return
         
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -266,7 +280,7 @@ fun rememberHapticFeedback(): (AuraHapticType) -> Unit {
     val hapticFeedback = LocalHapticFeedback.current
     
     return { type ->
-        when (type) {
+        if (ThemeManager.enableHapticFeedback.value) when (type) {
             AuraHapticType.LIGHT -> hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             AuraHapticType.MEDIUM -> HapticUtils.performMediumHaptic(view)
             AuraHapticType.HEAVY -> hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -287,6 +301,8 @@ fun rememberHapticFeedback(): (AuraHapticType) -> Unit {
 fun rememberSimpleHaptic(): () -> Unit {
     val hapticFeedback = LocalHapticFeedback.current
     return {
-        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (ThemeManager.enableHapticFeedback.value) {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
     }
 }
