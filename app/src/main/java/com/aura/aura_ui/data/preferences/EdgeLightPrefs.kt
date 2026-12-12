@@ -16,6 +16,9 @@ enum class EdgeLightPreset(val displayName: String, val description: String) {
     BREATHING_GLOW("Breathing Glow", "Soft white-blue glow that slowly breathes"),
     RAINBOW_SWEEP("Rainbow Sweep", "Full rainbow rotating around the screen"),
     ICE_BLUE("Ice Blue", "Calm ice-blue and cyan sweep"),
+    SUNSET("Sunset", "Warm orange melting into pink and purple"),
+    OCEAN("Ocean", "Deep blue rolling into teal"),
+    MONO_WHITE("Mono White", "Pure white glow that slowly breathes"),
     MUSIC_SYNC(
         "Music Sync (mic level)",
         "Reacts to the microphone level while AURA is listening — " +
@@ -34,7 +37,7 @@ data class EdgeLightSettings(
     val enabled: Boolean = true,
     val preset: EdgeLightPreset = EdgeLightPreset.AURORA,
     /** When true, colour/motion follow the agent state instead of [preset]. */
-    val autoMode: Boolean = false,
+    val autoMode: Boolean = true,
     /** Animation speed multiplier, [EdgeLightPrefs.SPEED_MIN]..[EdgeLightPrefs.SPEED_MAX]. */
     val speed: Float = 1f,
     /** Glow strength, [EdgeLightPrefs.INTENSITY_MIN]..[EdgeLightPrefs.INTENSITY_MAX]. */
@@ -89,7 +92,7 @@ object EdgeLightPrefs {
         _settings.value = EdgeLightSettings(
             enabled = prefs.getBoolean(KEY_ENABLED, true),
             preset = preset,
-            autoMode = prefs.getBoolean(KEY_AUTO_MODE, false),
+            autoMode = prefs.getBoolean(KEY_AUTO_MODE, true),
             speed = prefs.getFloat(speedKey(preset), 1f).coerceIn(SPEED_MIN, SPEED_MAX),
             intensity = prefs.getFloat(intensityKey(preset), 0.8f)
                 .coerceIn(INTENSITY_MIN, INTENSITY_MAX),
