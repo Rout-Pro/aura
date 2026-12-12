@@ -61,13 +61,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.aura.aura_ui.accessibility.AccessibilityCapturePolicy
 import com.aura.aura_ui.accessibility.AuraAccessibilityService
 import com.aura.aura_ui.data.preferences.DiagnosticsStore
 import com.aura.aura_ui.data.preferences.ThemeManager
+import com.aura.aura_ui.presentation.components.AuraLogoBubble
 import com.aura.aura_ui.presentation.components.AuraScreenScaffold
+import com.aura.aura_ui.presentation.components.AuraWordmark
+import com.aura.aura_ui.presentation.utils.AuraHapticType
+import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.AuraSwitch
 import com.aura.aura_ui.presentation.components.MonoCardGroup
 import com.aura.aura_ui.presentation.components.MonoDivider
@@ -101,6 +106,7 @@ fun MonoSettingsScreen(
     onOpenLicenses: () -> Unit,
     onOpenRestrictedApps: () -> Unit = {},
     onOpenEdgeLight: () -> Unit = {},
+    onOpenRemoteSms: () -> Unit = {},
     /**
      * Debug builds only. Null in release, which is what keeps the eval cockpit out of a shipped
      * app: the row cannot render if the callback does not exist, so there is no way to reach the
@@ -246,6 +252,13 @@ fun MonoSettingsScreen(
                 subtitle = "API key for live web lookups",
                 onClick = onOpenTavilyKey,
             )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Forum,
+                title = "Remote SMS",
+                subtitle = "Owner commands, SMS forwarding aur auto-reply",
+                onClick = onOpenRemoteSms,
+            )
         }
 
         // ── Preferences ──────────────────────────────────────────────────────
@@ -297,10 +310,16 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Vibration,
                 title = "Haptic feedback",
+                subtitle = "Light vibration on dock, mic and tap actions",
                 trailing = {
+                    val haptic = rememberHapticFeedback()
                     AuraSwitch(
                         checked = haptics,
-                        onCheckedChange = ThemeManager::updateHapticFeedback,
+                        onCheckedChange = { enabled ->
+                            ThemeManager.updateHapticFeedback(enabled)
+                            // One sample tap so ON is felt, not just seen.
+                            if (enabled) haptic(AuraHapticType.LIGHT)
+                        },
                     )
                 },
             )
@@ -391,6 +410,22 @@ fun MonoSettingsScreen(
         MonoSectionLabel("About", scheme)
         MonoCardGroup(scheme) {
             val (versionName, versionCode) = remember { appVersion(context) }
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AuraLogoBubble(size = 40.dp)
+                Column {
+                    AuraWordmark(color = scheme.textPrimary, fontSize = 22.sp)
+                    Text(
+                        text = "Your phone, hands-free",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.textSecondary,
+                    )
+                }
+            }
+            MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "Version",
@@ -433,6 +468,7 @@ private fun ProfileHeaderCard(
         onClick = onClick,
         shape = Mono.ShapeCard,
         color = scheme.card,
+        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.divider),
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 4.dp),
