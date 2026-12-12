@@ -141,6 +141,7 @@ import com.aura.aura_ui.mcp.AppRestrictedApps
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import com.aura.aura_ui.presentation.components.AiDisclaimer
 import com.aura.aura_ui.presentation.components.AuraLogoBubble
+import com.aura.aura_ui.presentation.components.AuraWordmark
 import com.aura.aura_ui.presentation.components.AuraSwitch
 import com.aura.aura_ui.presentation.components.MonoCardGroup
 import com.aura.aura_ui.presentation.components.MonoDivider
@@ -737,6 +738,16 @@ private fun HowAuraWorksStep(
             .padding(bottom = 12.dp),
     ) {
         Spacer(modifier = Modifier.height(8.dp))
+
+        // Brand header — same logo + serif wordmark as Home.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AuraLogoBubble(size = 38.dp)
+            AuraWordmark(color = scheme.textPrimary, fontSize = 23.sp)
+        }
+        Spacer(modifier = Modifier.height(18.dp))
 
         // Header
         Text(
