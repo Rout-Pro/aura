@@ -877,6 +877,10 @@ class MainActivity : FragmentActivity() {
         // Build list of permissions based on Android version
         val permissionsList = mutableListOf(Manifest.permission.RECORD_AUDIO)
         
+        // Bluetooth headset routing (voice output to earbuds) needs this on Android 12+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permissionsList.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
         // Add POST_NOTIFICATIONS for Android 13+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             permissionsList.add(Manifest.permission.POST_NOTIFICATIONS)
