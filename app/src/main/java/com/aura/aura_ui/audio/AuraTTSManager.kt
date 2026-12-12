@@ -6,6 +6,8 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
+import com.aura.aura_ui.data.preferences.VoicePreferences
+import com.aura.aura_ui.data.preferences.VoiceProfile
 import com.aura.aura_ui.voice.PiperSpeaker
 import com.aura.aura_ui.voice.LocalVoices
 import java.util.Locale
@@ -74,7 +76,16 @@ class AuraTTSManager(context: Context) {
         tts?.stop()
         // PiperSpeaker publishes its own caption, word by word as it plays.
         val voice = LocalVoices.byId(voiceId)
-        if (PiperSpeaker.speak(appContext, text, voice, cache, onStart) { onComplete?.invoke() }) return
+        // Hindi (mode or Devanagari text) must not go through an English Piper voice — it
+        // would mangle it. The system TTS speaks hi-IN; if the phone has no Hindi voice
+        // installed it falls back to its default, which Settings labels honestly.
+        if (!VoicePreferences.useSystemTts(appContext, text) &&
+            PiperSpeaker.speak(
+                appContext, text, voice, cache,
+                speed = VoicePreferences.effectiveRate(appContext),
+                onStart = onStart,
+            ) { onComplete?.invoke() }
+        ) return
         // System TTS starts within a few ms of the request, so "started" is signalled up front.
         onStart()
         if (!isReady || tts == null) {
@@ -87,7 +98,7 @@ class AuraTTSManager(context: Context) {
         // sentence passes through — publishing here rather than at the call sites is what
         // stops a future speech path from silently missing the strip.
         com.aura.aura_ui.services.AgentStatusRegistry.setSpoken(text)
-        applyVoice(voiceId)
+        applyVoice(voiceId, text)
         val utteranceId = UUID.randomUUID().toString()
         if (onComplete != null) pendingCallbacks[utteranceId] = onComplete
         tts!!.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
@@ -120,23 +131,43 @@ class AuraTTSManager(context: Context) {
 
     // ─── Voice selection ──────────────────────────────────────────────────────
 
-    private fun applyVoice(voiceId: String) {
-        val profile = voiceProfiles[voiceId] ?: VoiceProfile(Locale.US, "female", 0)
+    private fun applyVoice(voiceId: String, text: String) {
+        // Profile pace/pitch + user sliders, read per utterance so a Settings change
+        // applies to the very next sentence without restarting anything.
+        tts?.setSpeechRate(VoicePreferences.effectiveRate(appContext))
+        tts?.setPitch(VoicePreferences.effectivePitch(appContext))
+        val base = voiceProfiles[voiceId] ?: VoiceProfile(Locale.US, "female", 0)
+        // Language choice wins over the voice's own locale (Hindi → hi-IN, Hinglish → en-IN),
+        // and the persona profile wins over the voice's gender, so Male/Female/Neutral is
+        // audible even when the system voice is the one speaking.
+        val locale = VoicePreferences.ttsLocale(appContext, text) ?: base.locale
+        val gender = when (VoicePreferences.profile(appContext)) {
+            VoiceProfile.FEMALE -> "female"
+            VoiceProfile.MALE -> "male"
+            VoiceProfile.NEUTRAL -> base.gender
+        }
+        val profile = VoiceProfile(locale, gender, base.index)
         val allVoices = tts?.voices
         if (allVoices.isNullOrEmpty()) {
             tts?.language = profile.locale
             return
         }
 
-        // Candidates: match locale, prefer offline, require at least QUALITY_HIGH
-        val candidates = allVoices
+        // Candidates: match locale, prefer offline, require at least QUALITY_HIGH.
+        // Hindi voices are often the only hi voice on the phone and may not clear the
+        // quality/offline bar, so for a non-English locale relax step by step rather than
+        // silently speaking Hindi text with an English voice.
+        fun pool(exactCountry: Boolean, offlineOnly: Boolean, minQuality: Int) = allVoices
             .filter { v ->
                 v.locale.language == profile.locale.language &&
-                v.locale.country  == profile.locale.country  &&
-                !v.isNetworkConnectionRequired &&
-                v.quality >= Voice.QUALITY_HIGH
+                (!exactCountry || v.locale.country == profile.locale.country) &&
+                (!offlineOnly || !v.isNetworkConnectionRequired) &&
+                v.quality >= minQuality
             }
             .sortedByDescending { it.quality }
+        val candidates = pool(true, offlineOnly = true, Voice.QUALITY_HIGH)
+            .ifEmpty { pool(true, offlineOnly = false, Voice.QUALITY_NORMAL) }
+            .ifEmpty { pool(false, offlineOnly = false, Voice.QUALITY_NORMAL) }
 
         // Try gender heuristic from voice name (not guaranteed by API but widespread)
         val genderMatches = candidates.filter { v ->
