@@ -37,7 +37,12 @@ class CompanionConfig(context: Context) {
         get() = settingsPrefs.getBoolean(KEY_USE_GEMINI_LIVE, false)
         set(v) { settingsPrefs.edit().putBoolean(KEY_USE_GEMINI_LIVE, v).apply() }
 
-    fun voice(): String = voicePrefs.getString("gemini_live_voice", "Achird") ?: "Achird"
+    /**
+     * Gemini Live voice. Falls back to the chosen profile's voice (Female — Warm is the
+     * default profile, so Sulafat on a fresh install) until a voice is saved explicitly.
+     */
+    fun voice(): String = voicePrefs.getString("gemini_live_voice", null)
+        ?: VoicePreferences.profile(app).geminiVoice
 
     /**
      * The companion character chosen in Settings → Voice, as a [PersonaMode]. The mode's
