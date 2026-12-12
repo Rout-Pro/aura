@@ -1,0 +1,290 @@
+package com.aura.aura_ui.data.preferences
+
+import android.content.Context
+import com.aura.aura_ui.agent.conversation.PersonaOwner
+import com.aura.aura_ui.agent.memory.UserProfileStore
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.Locale
+
+/** Reply/listening language the user picked in Settings → Voice (or onboarding quick setup). */
+enum class VoiceLanguage(val label: String, val blurb: String) {
+    ENGLISH("English", "Speak and reply in English"),
+    HINDI("Hindi", "हिंदी में सुनो और हिंदी में जवाब दो"),
+    HINGLISH_AUTO("Hinglish auto", "Follow the user's mix of Hindi and English"),
+}
+
+/**
+ * Voice persona presets. [pitch]/[rate] shape the system TTS voice; [localVoiceId] is the
+ * matching downloadable Piper voice and [geminiVoice] the matching Gemini Live voice, so picking
+ * a profile moves every engine at once instead of leaving them disagreeing.
+ */
+enum class VoiceProfile(
+    val label: String,
+    val blurb: String,
+    val pitch: Float,
+    val rate: Float,
+    val localVoiceId: String,
+    val geminiVoice: String,
+) {
+    FEMALE("Female", "Soft, warm and caring", 1.12f, 0.92f, "en-US-AriaNeural", "Aoede"),
+    MALE("Male", "Calm and steady", 0.88f, 0.98f, "en-US-GuyNeural", "Charon"),
+    NEUTRAL("Neutral", "Plain and even", 1.0f, 1.0f, "en-US-JennyNeural", "Achird"),
+}
+
+/**
+ * Single store for the voice feature set: language, profile/persona, speed/pitch, continuous
+ * (hands-free) mode. Lives in the existing `aura_voice_settings` file next to
+ * `selected_voice_id` / `gemini_live_voice`, which [setProfile] keeps in sync.
+ *
+ * - Contract: every setter persists immediately and refreshes the saved persona prompt, so the
+ *   prompt the model receives ([promptInstruction]) is always the one Settings shows.
+ * - [setLanguage] also writes the shared profile language list ([UserProfileStore]) — that list
+ *   is what both prompt planes already read, so the reply-language rule binds everywhere.
+ */
+object VoicePreferences {
+
+    private const val PREFS = "aura_voice_settings"
+    private const val KEY_LANGUAGE = "voice_language"
+    private const val KEY_PROFILE = "voice_profile"
+    private const val KEY_SPEED = "voice_speed"
+    private const val KEY_PITCH = "voice_pitch"
+    private const val KEY_INTENSITY = "persona_intensity"
+    private const val KEY_CONTINUOUS = "continuous_mode"
+    private const val KEY_PERSONA_PROMPT = "persona_prompt"
+    // Owned by VoiceSettingsScreen / CompanionConfig; written here only to keep engines in sync.
+    private const val KEY_SELECTED_VOICE = "selected_voice_id"
+    private const val KEY_GEMINI_VOICE = "gemini_live_voice"
+
+    const val SPEED_MIN = 0.7f
+    const val SPEED_MAX = 1.4f
+    const val PITCH_MIN = 0.7f
+    const val PITCH_MAX = 1.3f
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun language(context: Context): VoiceLanguage =
+        runCatching { VoiceLanguage.valueOf(prefs(context).getString(KEY_LANGUAGE, null) ?: "") }
+            .getOrDefault(VoiceLanguage.ENGLISH)
+
+    fun setLanguage(context: Context, language: VoiceLanguage) {
+        prefs(context).edit().putString(KEY_LANGUAGE, language.name).apply()
+        // The shared "languages AURA may speak" list drives Persona (Live) and ProfileBlock
+        // (classic agent). Writing it here is what makes the choice take effect in both.
+        val spoken = when (language) {
+            VoiceLanguage.ENGLISH -> listOf("English")
+            VoiceLanguage.HINDI -> listOf("Hindi", "English")
+            VoiceLanguage.HINGLISH_AUTO -> listOf("Hindi", "English")
+        }
+        runCatching { UserProfileStore(context).setLanguages(spoken) }
+        refreshPersonaPrompt(context)
+    }
+
+    fun profile(context: Context): VoiceProfile =
+        runCatching { VoiceProfile.valueOf(prefs(context).getString(KEY_PROFILE, null) ?: "") }
+            .getOrDefault(VoiceProfile.FEMALE)
+
+    fun setProfile(context: Context, profile: VoiceProfile) {
+        prefs(context).edit()
+            .putString(KEY_PROFILE, profile.name)
+            .putString(KEY_SELECTED_VOICE, profile.localVoiceId)
+            .putString(KEY_GEMINI_VOICE, profile.geminiVoice)
+            .apply()
+        refreshPersonaPrompt(context)
+    }
+
+    /** User speed multiplier (slider), on top of the profile's own pace. */
+    fun speed(context: Context): Float =
+        prefs(context).getFloat(KEY_SPEED, 1.0f).coerceIn(SPEED_MIN, SPEED_MAX)
+
+    fun setSpeed(context: Context, value: Float) {
+        prefs(context).edit().putFloat(KEY_SPEED, value.coerceIn(SPEED_MIN, SPEED_MAX)).apply()
+    }
+
+    /** User pitch multiplier (slider), on top of the profile's own pitch. System voice only. */
+    fun pitch(context: Context): Float =
+        prefs(context).getFloat(KEY_PITCH, 1.0f).coerceIn(PITCH_MIN, PITCH_MAX)
+
+    fun setPitch(context: Context, value: Float) {
+        prefs(context).edit().putFloat(KEY_PITCH, value.coerceIn(PITCH_MIN, PITCH_MAX)).apply()
+    }
+
+    /** How strongly the caring/friendly persona shows, 0 (plain) .. 1 (very warm). */
+    fun personaIntensity(context: Context): Float =
+        prefs(context).getFloat(KEY_INTENSITY, 0.6f).coerceIn(0f, 1f)
+
+    fun setPersonaIntensity(context: Context, value: Float) {
+        prefs(context).edit().putFloat(KEY_INTENSITY, value.coerceIn(0f, 1f)).apply()
+        refreshPersonaPrompt(context)
+    }
+
+    /** Hands-free continuous mode: after each reply the mic re-opens and stays open. */
+    fun continuousMode(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CONTINUOUS, false)
+
+    fun setContinuousMode(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CONTINUOUS, enabled).apply()
+    }
+
+    fun effectiveRate(context: Context): Float =
+        (profile(context).rate * speed(context)).coerceIn(0.5f, 2.0f)
+
+    fun effectivePitch(context: Context): Float =
+        (profile(context).pitch * pitch(context)).coerceIn(0.5f, 2.0f)
+
+    /**
+     * BCP-47 tag for Android SpeechRecognizer, or null to leave the device default (English
+     * behaviour unchanged). Hindi and Hinglish both recognise best as hi-IN; the on-device
+     * Moonshine model is English-only, so callers must not use it for these two.
+     */
+    fun sttLanguageTag(context: Context): String? = when (language(context)) {
+        VoiceLanguage.ENGLISH -> null
+        VoiceLanguage.HINDI, VoiceLanguage.HINGLISH_AUTO -> "hi-IN"
+    }
+
+    fun containsDevanagari(text: String): Boolean = text.any { it in 'ऀ'..'ॿ' }
+
+    /**
+     * True when the reply must go through the system TTS instead of an English Piper voice:
+     * Hindi mode, or any Devanagari text (an English neural voice reading Hindi is gibberish).
+     */
+    fun useSystemTts(context: Context, text: String): Boolean =
+        language(context) == VoiceLanguage.HINDI || containsDevanagari(text)
+
+    /** Locale for the system TTS voice, or null to keep the selected voice's own locale. */
+    fun ttsLocale(context: Context, text: String): Locale? = when {
+        containsDevanagari(text) || language(context) == VoiceLanguage.HINDI ->
+            Locale.Builder().setLanguage("hi").setRegion("IN").build()
+        language(context) == VoiceLanguage.HINGLISH_AUTO ->
+            Locale.Builder().setLanguage("en").setRegion("IN").build()
+        else -> null
+    }
+
+    /** Sample line for the profile preview button, in the chosen language. */
+    fun previewText(context: Context): String {
+        val name = safeName(PersonaOwner.get(context))
+        return when (language(context)) {
+            VoiceLanguage.HINDI ->
+                if (name != null) "नमस्ते $name, मैं ऑरा हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?"
+                else "नमस्ते, मैं ऑरा हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?"
+            VoiceLanguage.HINGLISH_AUTO ->
+                if (name != null) "Hi $name, main AURA hoon. Batao, aaj main tumhari kya help karoon?"
+                else "Hi, main AURA hoon. Batao, aaj main tumhari kya help karoon?"
+            VoiceLanguage.ENGLISH ->
+                if (name != null) "Hi $name, I'm AURA. Tell me what you need and I'll take care of it."
+                else "Hi, I'm AURA. Tell me what you need and I'll take care of it."
+        }
+    }
+
+    /** One honest line for when the network/model is unreachable, in the chosen language. */
+    fun offlineFallback(context: Context): String = when (language(context)) {
+        VoiceLanguage.HINDI -> "माफ़ कीजिए, अभी नेटवर्क नहीं मिल रहा। थोड़ी देर में फिर कोशिश कीजिए।"
+        VoiceLanguage.HINGLISH_AUTO -> "Sorry, abhi network nahi mil raha. Thodi der mein phir try karo."
+        VoiceLanguage.ENGLISH -> "Sorry, I can't reach the network right now. Please try again in a bit."
+    }
+
+    /** True when [t] (or a cause) looks like a connectivity failure rather than a logic error. */
+    fun isNetworkFailure(t: Throwable?): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            if (cur is UnknownHostException || cur is SocketTimeoutException ||
+                cur is ConnectException
+            ) return true
+            val msg = cur.message?.lowercase().orEmpty()
+            if (cur is IOException && (
+                    "network" in msg || "timeout" in msg || "timed out" in msg ||
+                        "unable to resolve" in msg || "connection" in msg || "offline" in msg
+                    )
+            ) return true
+            cur = cur.cause
+        }
+        return false
+    }
+
+    // ── Persona prompt ───────────────────────────────────────────────────────
+
+    /** The saved persona prompt (Settings shows it; the model receives it via [promptInstruction]). */
+    fun personaPrompt(context: Context): String =
+        prefs(context).getString(KEY_PERSONA_PROMPT, null)?.takeIf { it.isNotBlank() }
+            ?: buildPersonaPrompt(context).also {
+                prefs(context).edit().putString(KEY_PERSONA_PROMPT, it).apply()
+            }
+
+    /** Rebuild + save the persona prompt after any input (profile/intensity/name/language) changes. */
+    fun refreshPersonaPrompt(context: Context) {
+        prefs(context).edit().putString(KEY_PERSONA_PROMPT, buildPersonaPrompt(context)).apply()
+    }
+
+    /**
+     * Language rule + persona, appended to the system instruction by both prompt planes.
+     * Kept short: Persona/ProfileBlock already carry identity and the allowed-language list;
+     * this only adds the reply-language behaviour and the chosen voice character.
+     */
+    fun promptInstruction(context: Context): String {
+        val languageRule = when (language(context)) {
+            VoiceLanguage.ENGLISH ->
+                "Reply in English. If the user speaks Hindi or Hinglish, still answer in simple English."
+            VoiceLanguage.HINDI ->
+                "Reply in Hindi, the way it is spoken every day. If the user mixes in English " +
+                    "words, you may keep those words, but the reply stays Hindi."
+            VoiceLanguage.HINGLISH_AUTO ->
+                "Follow the user's language exactly: if they speak Hindi, reply in Hindi; if " +
+                    "they speak Hinglish (Hindi and English mixed in one sentence), reply in the " +
+                    "same Hinglish mix and proportion; if they speak English, reply in English. " +
+                    "Never force pure Hindi or pure English on a Hinglish speaker."
+        }
+        return "# Voice language and character\n$languageRule\n${personaPrompt(context)}"
+    }
+
+    private fun buildPersonaPrompt(context: Context): String {
+        val name = safeName(PersonaOwner.get(context))
+        val intensity = personaIntensity(context)
+        val address = if (name != null) {
+            "Address the user as $name now and then, naturally, not in every sentence. "
+        } else {
+            ""
+        }
+        val warmth = when {
+            intensity < 0.34f ->
+                "Keep the tone polite and to the point, with only a little warmth. "
+            intensity < 0.67f ->
+                "Keep the tone warm and friendly, like a helpful friend. " +
+                    "Now and then ask one short follow-up question about what they just said. "
+            else ->
+                "Keep the tone soft, caring and friendly, like a close friend who genuinely " +
+                    "looks out for them. Speak gently and unhurriedly. Ask a caring follow-up " +
+                    "question when it fits, remember what they told you earlier in the " +
+                    "conversation and refer back to it naturally, and check in on how they are " +
+                    "doing when the moment is right. "
+        }
+        val character = when (profile(context)) {
+            VoiceProfile.FEMALE ->
+                "Your voice character is a caring, friendly female companion. $warmth"
+            VoiceProfile.MALE ->
+                "Your voice character is a calm, friendly male companion. $warmth"
+            VoiceProfile.NEUTRAL ->
+                "Your voice character is a neutral, friendly companion. $warmth"
+        }
+        // Hard fence, stated in the prompt itself: caring means platonic, always.
+        return character + address +
+            "This warmth is purely friendly and platonic: never romantic, flirtatious or " +
+            "sexual, and if the conversation turns that way, deflect lightly and move on."
+    }
+
+    /** Same untrusted-name guard as Persona: letters/spaces only, short, few words. */
+    private fun safeName(raw: String?): String? {
+        val cleaned = raw
+            ?.replace(Regex("""\s+"""), " ")
+            ?.filter { it.isLetter() || it == ' ' || it == '\'' || it == '-' }
+            ?.trim()
+            ?.ifBlank { null }
+            ?: return null
+        if (cleaned.length > 40) return null
+        val words = cleaned.split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty() || words.size > 3) return null
+        return words.joinToString(" ")
+    }
+}
