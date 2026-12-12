@@ -73,9 +73,11 @@ import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.AuraWhiteLogo
 import com.aura.aura_ui.presentation.components.BloodDot
+import com.aura.aura_ui.presentation.components.LiquidGlass
+import com.aura.aura_ui.presentation.components.ambientGlow
+import com.aura.aura_ui.presentation.components.liquidGlass
 import com.aura.aura_ui.ui.theme.Capsule
 import com.aura.aura_ui.ui.theme.CapsuleScheme
-import com.aura.aura_ui.ui.theme.heroBrush
 import java.util.Calendar
 
 // ============================================================================
@@ -142,6 +144,7 @@ fun AuraHomeScreen(
     onOpenActivity: () -> Unit,
     onOpenBrowser: () -> Unit,
     onFixHealth: () -> Unit,
+    onOpenNotes: () -> Unit = {},
     modifier: Modifier = Modifier,
     runActive: Boolean = false,
 ) {
@@ -160,7 +163,7 @@ fun AuraHomeScreen(
             else -> "Late night"
         }
     }
-    // "Aaj ki baatein": the last commands actually given (persisted by
+    // Recent activity: the last commands actually given (persisted by
     // RecentCommandsStore from the overlay's executeAgent funnel). Hydrated
     // here so a cold start shows them; the flow keeps the list live when a
     // command finishes while Home is behind the overlay.
@@ -170,11 +173,11 @@ fun AuraHomeScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(cs.canvas),
+            .ambientGlow(),
     ) {
         // 20.dp = Mono.ScreenH, the same horizontal rhythm every other
         // screen sits on (Home was 18, a hair tighter than the rest).
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
             Spacer(Modifier.height(14.dp))
 
             // ── Top row: brand (left) · Activity entry (right).
@@ -184,8 +187,8 @@ fun AuraHomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AuraLogoBubble(size = 42.dp, activeRun = runActive)
-                    AuraWordmark(color = cs.ink, fontSize = 24.sp)
+                    AuraLogoBubble(size = 43.dp, activeRun = runActive)
+                    AuraWordmark(color = cs.ink, fontSize = 25.sp)
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -225,6 +228,8 @@ fun AuraHomeScreen(
                                 Spacer(Modifier.height(12.dp))
                                 HealthBanner(cs = cs, issue = health.firstIssue, onFix = onFixHealth)
                             }
+                            Spacer(Modifier.height(12.dp))
+                            DailyBriefingCard(cs = cs, onOpenNotes = onOpenNotes)
                             // Real history beats example prompts: once the
                             // user has said anything, their last commands sit
                             // right under the hero, tap to run again. Hidden
@@ -250,8 +255,12 @@ fun AuraHomeScreen(
                         ) {
                             Text(
                                 "TRY SAYING",
-                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
-                                color = cs.sub,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 3.4.sp,
+                                ),
+                                color = LiquidGlass.InkFaint,
                             )
                             Spacer(Modifier.height(10.dp * fit))
                             Box(modifier = Modifier.fillMaxWidth()) {
@@ -301,13 +310,13 @@ private fun AuraBrowserButton(cs: CapsuleScheme, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = Capsule.ShapePill,
-        color = cs.cardSoft,
-        border = androidx.compose.foundation.BorderStroke(1.dp, cs.line),
+        color = androidx.compose.ui.graphics.Color.Transparent,
         interactionSource = interaction,
-        modifier = Modifier.auraPressScale(interaction, pressedScale = 0.95f),
+        modifier = Modifier.height(43.dp).auraPressScale(interaction, pressedScale = 0.95f)
+            .liquidGlass(Capsule.ShapePill, strong = true),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -332,10 +341,10 @@ private fun CircleIconButton(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = cs.cardSoft,
-        border = androidx.compose.foundation.BorderStroke(1.dp, cs.line),
+        color = androidx.compose.ui.graphics.Color.Transparent,
         interactionSource = interaction,
-        modifier = Modifier.size(42.dp).auraPressScale(interaction, pressedScale = 0.92f),
+        modifier = Modifier.size(43.dp).auraPressScale(interaction, pressedScale = 0.92f)
+            .liquidGlass(CircleShape, strong = true),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = contentDescription, tint = cs.ink, modifier = Modifier.size(19.dp))
@@ -354,17 +363,25 @@ private fun HeroCard(
     runActive: Boolean,
     fit: Float,
 ) {
-    Surface(shape = Capsule.ShapeHero, color = androidx.compose.ui.graphics.Color.Transparent, border = androidx.compose.foundation.BorderStroke(1.dp, cs.line), modifier = Modifier.fillMaxWidth()) {
-        Box(modifier = Modifier.background(cs.heroBrush())) {
+    Surface(
+        shape = Capsule.ShapeHero,
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.fillMaxWidth().liquidGlass(Capsule.ShapeHero),
+    ) {
+        Box {
             HeroDoodles(cs)
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 22.dp * fit),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 28.dp * fit),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(
                         greeting.uppercase(),
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.2.sp),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 3.4.sp,
+                        ),
                         color = cs.sub,
                     )
                     if (runActive) BloodDot(size = 6.dp)
@@ -375,9 +392,9 @@ private fun HeroCard(
                     style = MaterialTheme.typography.displaySmall.copy(
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 30.sp,
-                        lineHeight = 36.sp,
-                        letterSpacing = 0.2.sp,
+                        fontSize = 34.sp,
+                        lineHeight = 39.sp,
+                        letterSpacing = 0.1.sp,
                     ),
                     color = cs.ink,
                     textAlign = TextAlign.Center,
@@ -435,13 +452,13 @@ private fun TalkPill(cs: CapsuleScheme, fit: Float, onClick: () -> Unit) {
                 onClick()
             },
             shape = Capsule.ShapePill,
-            color = cs.capsule,
-            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)),
+            color = androidx.compose.ui.graphics.Color.Transparent,
             interactionSource = interaction,
-            modifier = Modifier.fillMaxWidth().auraPressScale(interaction, pressedScale = 0.985f),
+            modifier = Modifier.fillMaxWidth().auraPressScale(interaction, pressedScale = 0.985f)
+                .liquidGlass(Capsule.ShapePill, strong = true),
         ) {
             Row(
-                modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                modifier = Modifier.padding(start = 20.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -450,10 +467,26 @@ private fun TalkPill(cs: CapsuleScheme, fit: Float, onClick: () -> Unit) {
                     color = cs.sub,
                     modifier = Modifier.weight(1f),
                 )
+                // Preview mic: solid white circle, dark glyph.
                 Box(
-                    modifier = Modifier.size(44.dp).clip(CircleShape).background(cs.accent),
+                    modifier = Modifier.size(47.dp).clip(CircleShape)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(
+                                    androidx.compose.ui.graphics.Color.White,
+                                    androidx.compose.ui.graphics.Color(0xFFD9D9DF),
+                                ),
+                            ),
+                        ),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Default.Mic, contentDescription = null, tint = cs.onAccent, modifier = Modifier.size(20.dp)) }
+                ) {
+                    Icon(
+                        Icons.Default.Mic,
+                        contentDescription = null,
+                        tint = androidx.compose.ui.graphics.Color(0xFF101014),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
@@ -464,25 +497,35 @@ private fun HealthBanner(cs: CapsuleScheme, issue: String, onFix: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onFix,
-        shape = Capsule.ShapeCard,
-        color = cs.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, cs.line),
+        shape = Capsule.ShapePill,
+        color = androidx.compose.ui.graphics.Color.Transparent,
         interactionSource = interaction,
-        modifier = Modifier.fillMaxWidth().auraPressScale(interaction, pressedScale = 0.985f),
+        modifier = Modifier.fillMaxWidth().auraPressScale(interaction, pressedScale = 0.985f)
+            .liquidGlass(Capsule.ShapePill),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 17.dp, vertical = 15.dp),
+            modifier = Modifier.padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
-            BloodDot()
+            BloodDot(size = 9.dp)
             Text(
                 issue,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                 color = cs.ink,
                 modifier = Modifier.weight(1f),
             )
-            Text("Fix", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = cs.ink)
+            Box(
+                modifier = Modifier.height(38.dp).liquidGlass(Capsule.ShapePill, strong = true)
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "Fix",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = cs.ink,
+                )
+            }
         }
     }
 }
@@ -502,7 +545,7 @@ private const val HOME_DESIGN_HEIGHT_DP = 620f
 private const val HOME_MIN_WIDTH_PER_SCALE_DP = 250f
 
 /**
- * "Aaj ki baatein" — the last few commands the user actually gave, newest
+ * Recent activity — the last few commands the user actually gave, newest
  * first, each with when it was said. A tap re-runs the command through the
  * exact same seeded-overlay path as the quick chips below (it runs as if
  * typed/spoken again, and moves back to the top of this list). Rendered only
@@ -519,7 +562,7 @@ private fun RecentCommandsSection(
     val now = remember(commands) { System.currentTimeMillis() }
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            "AAJ KI BAATEIN",
+            "RECENT ACTIVITY",
             style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
             color = cs.sub,
             modifier = Modifier.padding(start = 4.dp),
@@ -527,9 +570,8 @@ private fun RecentCommandsSection(
         Spacer(Modifier.height(8.dp))
         Surface(
             shape = Capsule.ShapeCard,
-            color = cs.card,
-            border = androidx.compose.foundation.BorderStroke(1.dp, cs.line),
-            modifier = Modifier.fillMaxWidth(),
+            color = androidx.compose.ui.graphics.Color.Transparent,
+            modifier = Modifier.fillMaxWidth().liquidGlass(Capsule.ShapeCard),
         ) {
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 commands.forEachIndexed { index, command ->
@@ -595,7 +637,7 @@ private fun RecentCommandRow(
             )
             Icon(
                 imageVector = Icons.Default.Refresh,
-                contentDescription = "Dobara chalao",
+                contentDescription = "Run again",
                 tint = cs.sub,
                 modifier = Modifier.size(15.dp),
             )
@@ -604,7 +646,7 @@ private fun RecentCommandRow(
 }
 
 /**
- * One-tap Hinglish commands. A tap opens the chat overlay seeded with the
+ * One-tap example commands. A tap opens the chat overlay seeded with the
  * command, which runs exactly as if typed (see AuraOverlayService seed
  * handling) — no separate fake flow. Horizontally scrollable so the row
  * never squeezes on narrow phones.
@@ -613,10 +655,10 @@ private fun RecentCommandRow(
 private fun QuickCommandChips(cs: CapsuleScheme, onCommand: (String?) -> Unit) {
     val haptic = rememberHapticFeedback()
     val commands = listOf(
-        "WhatsApp kholo",
-        "Screenshot lo",
-        "Settings kholo",
-        "Torch on karo",
+        "Open WhatsApp",
+        "Take a screenshot",
+        "Open Settings",
+        "Turn on the torch",
     )
     Row(
         modifier = Modifier
@@ -632,13 +674,13 @@ private fun QuickCommandChips(cs: CapsuleScheme, onCommand: (String?) -> Unit) {
                     onCommand(command)
                 },
                 shape = Capsule.ShapePill,
-                color = cs.cardSoft,
-                border = androidx.compose.foundation.BorderStroke(1.dp, cs.line),
+                color = androidx.compose.ui.graphics.Color.Transparent,
                 interactionSource = interaction,
-                modifier = Modifier.auraPressScale(interaction, pressedScale = 0.95f),
+                modifier = Modifier.auraPressScale(interaction, pressedScale = 0.95f)
+                    .liquidGlass(Capsule.ShapePill, strong = true),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
