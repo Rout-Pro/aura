@@ -143,6 +143,8 @@ import com.aura.aura_ui.presentation.components.AiDisclaimer
 import com.aura.aura_ui.presentation.components.AuraLogoBubble
 import com.aura.aura_ui.presentation.components.AuraWordmark
 import com.aura.aura_ui.presentation.components.AuraSwitch
+import com.aura.aura_ui.presentation.components.ambientGlow
+import com.aura.aura_ui.presentation.components.liquidGlass
 import com.aura.aura_ui.presentation.components.MonoCardGroup
 import com.aura.aura_ui.presentation.components.MonoDivider
 import com.aura.aura_ui.presentation.components.MonoRow
@@ -236,12 +238,12 @@ fun OnboardingScreen(
     // Standard Ink / TextOnInk button colors matching AURA
     val buttonBg = if (scheme.isDark) Color.White else Mono.Ink
     val buttonFg = if (scheme.isDark) Mono.Ink else Mono.TextOnInk
-    val onboardingCanvas = Color(0xFF000000) // preview: pure black
+    // Ambient liquid-glass backdrop (preview blobs) behind every step.
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(onboardingCanvas)
+            .ambientGlow()
             .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
             .padding(horizontal = if (step == 0) 0.dp else 20.dp),
     ) {
@@ -485,7 +487,7 @@ fun OnboardingAnimationCard(
     onWebViewCreated: ((WebView) -> Unit)? = null,
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(26.dp),
         color = Color.Transparent,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -530,7 +532,7 @@ private fun PermissionItemRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable { onToggle() }
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -544,7 +546,7 @@ private fun PermissionItemRow(
             Box(
                 modifier = Modifier
                     .size(32.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(13.dp))
                     .background(scheme.chip),
                 contentAlignment = Alignment.Center,
             ) {
@@ -564,6 +566,7 @@ private fun PermissionItemRow(
         AuraSwitch(
             checked = granted,
             onCheckedChange = { onToggle() },
+            showStateLabel = true,
         )
     }
 }
@@ -577,21 +580,20 @@ private fun FloatingReasonCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = Color(0x12FFFFFF),
-        border = BorderStroke(1.dp, Color(0x12FFFFFF)),
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
         shadowElevation = 2.dp,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(24.dp)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(7.dp))
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(11.dp))
                     .background(Color(0x1CFFFFFF)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -599,7 +601,7 @@ private fun FloatingReasonCard(
                     icon,
                     contentDescription = null,
                     tint = Color(0xFFF5F5F7),
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(17.dp),
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -607,7 +609,7 @@ private fun FloatingReasonCard(
                     text = title,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         letterSpacing = (-0.2).sp,
                     ),
                     color = Color(0xFFF5F5F7),
@@ -616,8 +618,8 @@ private fun FloatingReasonCard(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 8.5.sp,
-                        lineHeight = 11.sp,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
                     ),
                     color = Color(0xFF98989F),
                     maxLines = 2,
@@ -901,7 +903,7 @@ private fun UserProfileAndOAuthStep(
 
         // Profile Input Card
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(26.dp),
             color = scheme.card,
             border = BorderStroke(1.dp, scheme.outline.copy(alpha = 0.4f)),
             modifier = Modifier.fillMaxWidth(),
@@ -956,7 +958,7 @@ private fun UserProfileAndOAuthStep(
 
         // Google OAuth Card
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(26.dp),
             color = scheme.card,
             border = BorderStroke(1.dp, scheme.outline.copy(alpha = 0.4f)),
             modifier = Modifier.fillMaxWidth(),
@@ -1075,7 +1077,7 @@ private fun VoiceQuickSetupCard(scheme: com.aura.aura_ui.ui.theme.MonoScheme) {
     var profile by remember { mutableStateOf(VoicePreferences.profile(context)) }
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(26.dp),
         color = scheme.card,
         border = BorderStroke(1.dp, scheme.outline.copy(alpha = 0.4f)),
         modifier = Modifier.fillMaxWidth(),
@@ -1106,7 +1108,7 @@ private fun VoiceQuickSetupCard(scheme: com.aura.aura_ui.ui.theme.MonoScheme) {
                         color = scheme.textPrimary,
                     )
                     Text(
-                        text = "Language aur awaaz — baad mein Settings se badal sakte ho",
+                        text = "Language and voice — you can change these later in Settings",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.textSecondary,
                     )
@@ -1196,7 +1198,7 @@ private fun RestrictedSettingsStep() {
 
         if (Build.VERSION.SDK_INT >= 33) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = scheme.card,
                 border = BorderStroke(1.dp, scheme.outline.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth(),
@@ -1283,11 +1285,10 @@ private fun AccessibilityPermissionStep(
     ) {
         // 1. Top Card with Clean Permission Row
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = scheme.card.copy(alpha = 0.96f),
-            border = BorderStroke(1.dp, scheme.outline.copy(alpha = 0.5f)),
+            shape = RoundedCornerShape(26.dp),
+            color = Color.Transparent,
             shadowElevation = 3.dp,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
         ) {
             PermissionItemRow(
                 title = "Accessibility Service",
@@ -1365,11 +1366,10 @@ private fun VoiceAndOverlayPermissionStep(
     ) {
         // 1. Top Card that Morphs: First Mic -> Then Overlay once granted
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = scheme.card.copy(alpha = 0.96f),
-            border = BorderStroke(1.dp, scheme.outline.copy(alpha = 0.5f)),
+            shape = RoundedCornerShape(26.dp),
+            color = Color.Transparent,
             shadowElevation = 3.dp,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
         ) {
             AnimatedContent(
                 targetState = if (!micGranted) 0 else 1,
@@ -1459,11 +1459,10 @@ private fun KeyboardPermissionStep(
     ) {
         // 1. Top Card with Clean Permission Row
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = scheme.card.copy(alpha = 0.96f),
-            border = BorderStroke(1.dp, scheme.outline.copy(alpha = 0.5f)),
+            shape = RoundedCornerShape(26.dp),
+            color = Color.Transparent,
             shadowElevation = 3.dp,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
         ) {
             PermissionItemRow(
                 title = "AURA Virtual Keyboard",
@@ -1541,11 +1540,10 @@ private fun NotificationsPermissionStep(
     ) {
         // 1. Top Card that Morphs: First Push -> Then Live Alerts once granted
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = scheme.card.copy(alpha = 0.96f),
-            border = BorderStroke(1.dp, scheme.outline.copy(alpha = 0.5f)),
+            shape = RoundedCornerShape(26.dp),
+            color = Color.Transparent,
             shadowElevation = 3.dp,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp)),
         ) {
             AnimatedContent(
                 targetState = if (!notifGranted) 0 else 1,
