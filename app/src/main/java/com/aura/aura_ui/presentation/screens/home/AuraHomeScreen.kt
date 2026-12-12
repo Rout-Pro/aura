@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.aura.aura_ui.agent.conversation.PersonaOwner
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -58,6 +60,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.aura.aura_ui.presentation.components.AiDisclaimer
 import com.aura.aura_ui.presentation.components.AuraLogoBubble
+import com.aura.aura_ui.presentation.components.AuraWordmark
+import com.aura.aura_ui.presentation.utils.AuraHapticType
+import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.AuraWhiteLogo
 import com.aura.aura_ui.presentation.components.BloodDot
 import com.aura.aura_ui.ui.theme.Capsule
@@ -164,14 +169,7 @@ fun AuraHomeScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     AuraLogoBubble(size = 42.dp, activeRun = runActive)
-                    Text(
-                        "aura",
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.5).sp,
-                        ),
-                        color = cs.ink,
-                    )
+                    AuraWordmark(color = cs.ink, fontSize = 24.sp)
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -251,6 +249,8 @@ fun AuraHomeScreen(
                         }
 
                         Column {
+                            QuickCommandChips(cs = cs, onCommand = onStartChat)
+                            Spacer(Modifier.height(12.dp))
                             TalkPill(cs = cs, fit = fit, onClick = { onStartChat(null) })
                             Spacer(Modifier.height(14.dp))
                             AiDisclaimer(smallText = true)
@@ -336,7 +336,13 @@ private fun HeroCard(
                 Spacer(Modifier.height(14.dp * fit))
                 Text(
                     text = "Tell me\nwhat's next.",
-                    style = MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 30.sp,
+                        lineHeight = 36.sp,
+                        letterSpacing = 0.2.sp,
+                    ),
                     color = cs.ink,
                     textAlign = TextAlign.Center,
                 )
@@ -384,9 +390,13 @@ private fun HeroDoodles(cs: CapsuleScheme) {
 /** The charcoal talk pill — the dark object inside the light hero. */
 @Composable
 private fun TalkPill(cs: CapsuleScheme, fit: Float, onClick: () -> Unit) {
+    val haptic = rememberHapticFeedback()
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Surface(
-            onClick = onClick,
+            onClick = {
+                haptic(AuraHapticType.LIGHT)
+                onClick()
+            },
             shape = Capsule.ShapePill,
             color = cs.capsule,
             border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)),
@@ -398,7 +408,7 @@ private fun TalkPill(cs: CapsuleScheme, fit: Float, onClick: () -> Unit) {
             ) {
                 Text(
                     "Talk to AURA…",
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                     color = cs.sub,
                     modifier = Modifier.weight(1f),
                 )
@@ -450,3 +460,59 @@ internal fun homeScale(bodyHeightDp: Float, widthDp: Float): Float =
 /** Natural height of the home body (hero, marquee, talk pill, disclaimer) at scale 1. */
 private const val HOME_DESIGN_HEIGHT_DP = 620f
 private const val HOME_MIN_WIDTH_PER_SCALE_DP = 250f
+
+/**
+ * One-tap Hinglish commands. A tap opens the chat overlay seeded with the
+ * command, which runs exactly as if typed (see AuraOverlayService seed
+ * handling) — no separate fake flow. Horizontally scrollable so the row
+ * never squeezes on narrow phones.
+ */
+@Composable
+private fun QuickCommandChips(cs: CapsuleScheme, onCommand: (String?) -> Unit) {
+    val haptic = rememberHapticFeedback()
+    val commands = listOf(
+        "WhatsApp kholo",
+        "Screenshot lo",
+        "Settings kholo",
+        "Torch on karo",
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        commands.forEach { command ->
+            Surface(
+                onClick = {
+                    haptic(AuraHapticType.LIGHT)
+                    onCommand(command)
+                },
+                shape = Capsule.ShapePill,
+                color = cs.cardSoft,
+                border = androidx.compose.foundation.BorderStroke(1.dp, cs.line),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Bolt,
+                        contentDescription = null,
+                        tint = cs.sub,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = command,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = cs.ink,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
