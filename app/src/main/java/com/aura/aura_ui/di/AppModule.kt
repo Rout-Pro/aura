@@ -18,6 +18,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import com.aura.aura_ui.BuildConfig
 import com.aura.aura_ui.network.ConnectionManager
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -121,16 +122,22 @@ object AppModule {
     @Provides
     @Singleton
     fun provideOkHttpClient(): OkHttpClient {
-        val loggingInterceptor = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.HEADERS // BODY is too verbose for large screenshots
-        }
-        return OkHttpClient.Builder()
+        val builder = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(180, TimeUnit.SECONDS)  // AURA tasks can take 60-120 s
             .writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
-            .addInterceptor(loggingInterceptor)
-            .build()
+        // Header logging on every LLM call is debug tooling: in release it only
+        // costs CPU/log IO on the network threads and leaks request metadata
+        // into logcat. BODY stays off everywhere (too verbose for screenshots).
+        if (BuildConfig.DEBUG) {
+            builder.addInterceptor(
+                HttpLoggingInterceptor().apply {
+                    level = HttpLoggingInterceptor.Level.HEADERS
+                },
+            )
+        }
+        return builder.build()
     }
 
     @Provides
