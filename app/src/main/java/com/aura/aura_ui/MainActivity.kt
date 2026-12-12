@@ -54,7 +54,6 @@ import com.aura.aura_ui.presentation.permissions.PermissionRequestStore
 import com.aura.aura_ui.presentation.permissions.isPermanentlyDenied
 import com.aura.aura_ui.presentation.screens.*
 import com.aura.aura_ui.presentation.screens.onboarding.OnboardingScreen
-import com.aura.aura_ui.services.AssistantForegroundService
 import com.aura.aura_ui.services.WakeWordListeningService
 import com.aura.aura_ui.ui.theme.*
 import dagger.hilt.android.AndroidEntryPoint
@@ -280,19 +279,20 @@ class MainActivity : FragmentActivity() {
         // Initialize onboarding preferences
         OnboardingPreferences.init(this)
 
-        // Start visual feedback overlay service (no-op without overlay access).
-        // Note: no accessibility status probe here — its result was discarded,
-        // and the IPC + per-service logging ran on the main thread before the
-        // first frame on every cold start.
-        startVisualFeedbackService()
-
-        // Phase 8: ALWAYS start the foreground service when the user opens the
-        // app so the on-device MCP server boots and begins listening on 8765 —
-        // regardless of keep-alive (which only governs whether it survives the
-        // app being closed). Without this, a new install would never start the
-        // server until the user manually toggled keep-alive ON, leading to
-        // confusing "/mcp connection refused" failures.
-        AssistantForegroundService.ensureMcpServerRunning(this)
+        // Visual-feedback overlay + MCP foreground service: started staggered
+        // and AFTER the first frame by DeferredServiceStarter, and not at all
+        // until onboarding is complete. Firing both synchronously here queued
+        // their main-thread work (full-screen overlay window add, notification
+        // channel + startForeground, pref listeners) ahead of the first frame
+        // on every cold start — worst when returning from a system permission
+        // screen after the OEM killed the process, i.e. mid-onboarding, when
+        // neither service is needed yet. Phase 8's guarantee is preserved:
+        // opening the app still always boots the MCP server (keep-alive only
+        // governs whether it survives the app being closed), just ~1.6 s in
+        // instead of before the UI exists. Note: no accessibility status probe
+        // here either — its result was discarded, and the IPC + per-service
+        // logging ran on the main thread before the first frame.
+        com.aura.aura_ui.services.DeferredServiceStarter.schedule(this)
 
         // OAuth redirect from a third-party MCP server's sign-in (Sub-project #2). If this launch
         // is the aura://mcp/oauth callback, capture the code and stop — no UI flow to resume.
@@ -380,6 +380,10 @@ class MainActivity : FragmentActivity() {
                     onDone = {
                         OnboardingPreferences.completeOnboarding()
                         showAppShell()
+                        // Onboarding held the services back (see onCreate);
+                        // now that it's done, start them staggered behind
+                        // the Home transition.
+                        com.aura.aura_ui.services.DeferredServiceStarter.schedule(this@MainActivity)
                     },
                 )
             }
@@ -844,18 +848,6 @@ class MainActivity : FragmentActivity() {
      */
     private fun checkAccessibilityService(): Boolean =
         PermissionRegistry.byId("accessibility")?.isGranted(this) ?: false
-
-    /**
-     * Start visual feedback overlay service
-     */
-    private fun startVisualFeedbackService() {
-        if (com.aura.aura_ui.overlay.VisualFeedbackOverlayService.canDrawOverlays(this)) {
-            startService(Intent(this, com.aura.aura_ui.overlay.VisualFeedbackOverlayService::class.java))
-            Log.i(TAG, "Visual feedback overlay service started")
-        } else {
-            Log.w(TAG, "Overlay permission not granted, visual feedback disabled")
-        }
-    }
 
     /**
      * Runtime permissions AURA needs for voice chat that are not granted yet.
