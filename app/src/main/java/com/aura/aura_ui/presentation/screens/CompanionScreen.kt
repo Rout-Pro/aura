@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import com.aura.aura_ui.presentation.components.AuraScreenScaffold
+import com.aura.aura_ui.presentation.components.liquidGlass
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -28,7 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.aura.aura_ui.presentation.components.AuraSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.aura.aura_ui.agent.conversation.PersonaOwner
@@ -125,7 +126,7 @@ fun CompanionScreen(
 
             // ── Voice mode: two mutually-exclusive switches over one boolean ──────
             Text("VOICE MODE", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-            Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
+            Surface(shape = RoundedCornerShape(26.dp), color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp))) {
                 Column {
                     ModeRow(
                         title = "Use Gemini Live",
@@ -150,7 +151,7 @@ fun CompanionScreen(
             }
 
             // ── Assistant Voice (moved here from Settings) ────────────────────────
-            Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
+            Surface(shape = RoundedCornerShape(26.dp), color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp))) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -226,6 +227,6 @@ private fun ModeRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
+        AuraSwitch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange, showStateLabel = true)
     }
 }
