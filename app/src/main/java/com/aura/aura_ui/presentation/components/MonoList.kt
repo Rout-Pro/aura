@@ -1,6 +1,9 @@
 package com.aura.aura_ui.presentation.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +18,15 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ripple
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -121,7 +127,9 @@ fun MonoCardGroup(
         shape = Mono.ShapeCard,
         color = scheme.card,
         border = androidx.compose.foundation.BorderStroke(1.dp, scheme.divider),
-        modifier = modifier.fillMaxWidth(),
+        // Fade + rise once on entry; layer-phase only, so scrolling a settled
+        // list pays nothing for it.
+        modifier = modifier.fillMaxWidth().auraEnter(),
     ) {
         Column {
             ColumnScopeMarker(scheme).content()
@@ -206,7 +214,14 @@ fun ColumnScopeMarker.MonoRow(
         }
     }
     if (onClick != null) {
-        Surface(onClick = onClick, color = Color.Transparent, modifier = modifier.fillMaxWidth()) {
+        val interaction = remember { MutableInteractionSource() }
+        Surface(
+            onClick = onClick,
+            color = Color.Transparent,
+            interactionSource = interaction,
+            indication = ripple(color = Color.White.copy(alpha = 0.18f)),
+            modifier = modifier.fillMaxWidth().auraPressScale(interaction, pressedScale = 0.985f),
+        ) {
             rowContent()
         }
     } else {
@@ -260,23 +275,36 @@ fun MonoSegmented(
         Row(modifier = Modifier.padding(3.dp)) {
             options.forEachIndexed { i, label ->
                 val selected = i == selectedIndex
-                Surface(
-                    onClick = { onSelect(i) },
-                    shape = Mono.ShapePill,
-                    color = when {
+                val segmentInteraction = remember { MutableInteractionSource() }
+                val segmentColor by animateColorAsState(
+                    targetValue = when {
                         selected && scheme.isDark -> Color(0x24FFFFFF)
                         selected -> Mono.Ink
                         else -> Color.Transparent
                     },
+                    animationSpec = tween(180),
+                    label = "segmentBg",
+                )
+                val segmentTextColor by animateColorAsState(
+                    targetValue = when {
+                        selected && scheme.isDark -> Color.White
+                        selected -> Mono.TextOnInk
+                        else -> scheme.textSecondary
+                    },
+                    animationSpec = tween(180),
+                    label = "segmentText",
+                )
+                Surface(
+                    onClick = { onSelect(i) },
+                    shape = Mono.ShapePill,
+                    color = segmentColor,
+                    interactionSource = segmentInteraction,
+                    modifier = Modifier.auraPressScale(segmentInteraction, pressedScale = 0.96f),
                 ) {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = when {
-                            selected && scheme.isDark -> Color.White
-                            selected -> Mono.TextOnInk
-                            else -> scheme.textSecondary
-                        },
+                        color = segmentTextColor,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                     )
                 }
