@@ -6,7 +6,9 @@ import android.os.Build
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -102,6 +104,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -193,7 +196,27 @@ fun OnboardingScreen(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var step by remember { mutableIntStateOf(0) }
+    val context0 = LocalContext.current
+    // The step survives process death. OEM battery managers routinely kill
+    // the process while the user is away in system settings granting a
+    // permission; a bare `remember` then restarted the wizard at the landing
+    // step (or, with the return transition racing a cold start, looked like
+    // a crash) and the user never reached the next permission. Persisted in
+    // prefs so a launcher relaunch also resumes mid-flow; cleared onDone.
+    var step by rememberSaveable {
+        mutableIntStateOf(
+            runCatching {
+                context0.getSharedPreferences("aura_onboarding", android.content.Context.MODE_PRIVATE)
+                    .getInt("step", 0)
+            }.getOrDefault(0).coerceIn(0, STEP_COUNT - 1),
+        )
+    }
+    LaunchedEffect(step) {
+        runCatching {
+            context0.getSharedPreferences("aura_onboarding", android.content.Context.MODE_PRIVATE)
+                .edit().putInt("step", step).apply()
+        }
+    }
     var keyVerified by remember { mutableStateOf(false) }
     var policyAccepted by remember { mutableStateOf(false) }
     val scheme = rememberMonoScheme()
@@ -231,10 +254,12 @@ fun OnboardingScreen(
     // silently never shows, which reads as a frozen row.
     var permanentlyDenied by remember {
         mutableStateOf(
-            com.aura.aura_ui.presentation.permissions.permanentlyDeniedIds(
-                context,
-                onlyIds = setOf("microphone", "notifications"),
-            ),
+            runCatching {
+                com.aura.aura_ui.presentation.permissions.permanentlyDeniedIds(
+                    context,
+                    onlyIds = setOf("microphone", "notifications"),
+                )
+            }.getOrDefault(emptySet()),
         )
     }
     val currentStep by rememberUpdatedState(step)
@@ -257,6 +282,7 @@ fun OnboardingScreen(
     val runtimeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { results ->
+      runCatching {
         refreshPermissions.intValue++
         val activity = context.findActivity()
         // Only the permissions this dialog actually asked about can have
@@ -286,16 +312,29 @@ fun OnboardingScreen(
             .map { it.id }
             .toSet()
         permanentlyDenied = (permanentlyDenied - justGranted) + newlyDenied
+      }.onFailure {
+        android.util.Log.e("Onboarding", "Runtime permission result handling failed", it)
+        refreshPermissions.intValue++
+      }
     }
 
     // Ask for a runtime permission, or — when Android has stopped showing the
     // dialog — open the app's system page where it can still be allowed.
     fun requestRuntime(perm: AuraPermission) {
-        if (perm.id in permanentlyDenied) {
-            openAppPermissionSettings(context)
-        } else {
-            PermissionRequestStore.markRequested(context, perm.id)
-            runtimeLauncher.launch(perm.runtimePermissions.toTypedArray())
+        // Launching a permission dialog can throw if the activity is mid-
+        // transition (returning from system settings); fall back to the
+        // app's system page instead of crashing the wizard.
+        val launched = runCatching {
+            if (perm.id in permanentlyDenied) {
+                openAppPermissionSettings(context)
+            } else {
+                PermissionRequestStore.markRequested(context, perm.id)
+                runtimeLauncher.launch(perm.runtimePermissions.toTypedArray())
+            }
+        }
+        if (launched.isFailure) {
+            android.util.Log.e("Onboarding", "Permission request launch failed", launched.exceptionOrNull())
+            runCatching { openAppPermissionSettings(context) }
         }
     }
 
@@ -310,7 +349,7 @@ fun OnboardingScreen(
     // if the user moves to the next step within the debounce window.
     LaunchedEffect(userName) {
         delay(400)
-        VoicePreferences.refreshPersonaPrompt(context)
+        runCatching { VoicePreferences.refreshPersonaPrompt(context) }
     }
 
     val signInSkippable = !isSignedIn
@@ -452,26 +491,26 @@ fun OnboardingScreen(
                 3 -> RestrictedSettingsStep()
                 4 -> AccessibilityPermissionStep(
                     refreshTrigger = refreshPermissions,
-                    onOpenSystem = { openPermissionSystemPage(context, it, onScreenCapture = {}) },
+                    onOpenSystem = { perm -> runCatching { openPermissionSystemPage(context, perm, onScreenCapture = {}) } },
                     onAutoAdvance = { if (step == 4) step = 5 },
                 )
                 5 -> VoiceAndOverlayPermissionStep(
                     refreshTrigger = refreshPermissions,
                     permanentlyDenied = permanentlyDenied,
                     onRequestRuntime = { requestRuntime(it) },
-                    onOpenSystem = { openPermissionSystemPage(context, it, onScreenCapture = {}) },
+                    onOpenSystem = { perm -> runCatching { openPermissionSystemPage(context, perm, onScreenCapture = {}) } },
                     onAutoAdvance = { if (step == 5) step = 6 },
                 )
                 6 -> KeyboardPermissionStep(
                     refreshTrigger = refreshPermissions,
-                    onOpenSystem = { openPermissionSystemPage(context, it, onScreenCapture = {}) },
+                    onOpenSystem = { perm -> runCatching { openPermissionSystemPage(context, perm, onScreenCapture = {}) } },
                     onAutoAdvance = { if (step == 6) step = 7 },
                 )
                 7 -> NotificationsPermissionStep(
                     refreshTrigger = refreshPermissions,
                     permanentlyDenied = permanentlyDenied,
                     onRequestRuntime = { requestRuntime(it) },
-                    onOpenSystem = { openPermissionSystemPage(context, it, onScreenCapture = {}) },
+                    onOpenSystem = { perm -> runCatching { openPermissionSystemPage(context, perm, onScreenCapture = {}) } },
                     onAutoAdvance = { if (step == 7) step = 8 },
                 )
                 8 -> GeminiKeyStep(onVerifiedChanged = { keyVerified = it })
@@ -585,7 +624,9 @@ private fun rememberPermissionGranted(
     refreshTrigger: State<Int>,
 ): Boolean {
     val context = LocalContext.current
-    var granted by remember(perm.id) { mutableStateOf(perm.isGranted(context)) }
+    var granted by remember(perm.id) {
+        mutableStateOf(PermissionRegistry.isGrantedSafe(perm, context))
+    }
     val refresh = refreshTrigger.value
     var firstRefresh by remember(perm.id) { mutableStateOf(true) }
     LaunchedEffect(refresh) {
@@ -594,7 +635,7 @@ private fun rememberPermissionGranted(
             firstRefresh = false
             return@LaunchedEffect
         }
-        val now = withContext(Dispatchers.IO) { perm.isGranted(context) }
+        val now = withContext(Dispatchers.IO) { PermissionRegistry.isGrantedSafe(perm, context) }
         if (now != granted) granted = now
     }
     return granted
@@ -657,11 +698,15 @@ fun OnboardingAnimationCard(
     }
     LaunchedEffect(resumed, webView, freeze) {
         val view = webView ?: return@LaunchedEffect
+        // Guarded: onPause/onResume on a WebView that is being destroyed by
+        // the step transition (auto-advance right after a permission grant)
+        // can throw on some WebView providers, and an uncaught throw here
+        // crashed the app instead of showing the next permission step.
         if (!resumed || frozen) {
-            view.onPause()
+            runCatching { view.onPause() }
         } else {
             delay(300)
-            if (!frozen) view.onResume()
+            if (!frozen) runCatching { view.onResume() }
         }
     }
     Surface(
@@ -672,7 +717,15 @@ fun OnboardingAnimationCard(
         if (created) {
             AndroidView(
                 factory = { context ->
-                    WebView(context).apply {
+                    // WebView construction itself can throw when the WebView
+                    // provider is updating/disabled; the animation is
+                    // decorative, so degrade to an empty view and keep the
+                    // permission flow alive.
+                    val createdView = runCatching { WebView(context) }.getOrElse {
+                        android.util.Log.e("Onboarding", "WebView unavailable", it)
+                        return@AndroidView View(context)
+                    }
+                    createdView.apply {
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -680,7 +733,31 @@ fun OnboardingAnimationCard(
                         setBackgroundColor(0x00000000)
                         isVerticalScrollBarEnabled = false
                         isHorizontalScrollBarEnabled = false
-                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                        // No explicit hardware layer: a full-screen hardware
+                        // layer per permission step, stacked on the glass
+                        // backdrop during the return transition, is what
+                        // froze/killed the flow on low-memory phones.
+                        webViewClient = object : WebViewClient() {
+                            // CRITICAL: if the WebView renderer process dies
+                            // (OOM while returning from system settings),
+                            // Android kills the whole app unless this returns
+                            // true. The animation is decorative — swallow the
+                            // renderer death, drop the view, keep onboarding
+                            // (and the next permission step) alive.
+                            override fun onRenderProcessGone(
+                                view: WebView?,
+                                detail: RenderProcessGoneDetail?,
+                            ): Boolean {
+                                android.util.Log.e(
+                                    "Onboarding",
+                                    "Animation WebView renderer gone (crash=" +
+                                        (detail?.didCrash()) + "); continuing without it",
+                                )
+                                if (webView === view) webView = null
+                                runCatching { view?.destroy() }
+                                return true
+                            }
+                        }
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
@@ -697,9 +774,14 @@ fun OnboardingAnimationCard(
                 // Destroy instead of leaking: previously every step's WebView (and
                 // its running animation) stayed alive for the rest of onboarding.
                 onRelease = { view ->
-                    view.stopLoading()
-                    view.destroy()
                     if (webView === view) webView = null
+                    if (view is WebView) {
+                        runCatching { view.stopLoading() }
+                        runCatching { view.onPause() }
+                        runCatching { (view.parent as? ViewGroup)?.removeView(view) }
+                        runCatching { view.removeAllViews() }
+                        runCatching { view.destroy() }
+                    }
                 },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -1509,6 +1591,33 @@ private fun RestrictedSettingsStep() {
     }
 }
 
+/**
+ * Auto-advance once [ready], but only while the activity is actually
+ * RESUMED and after a short settle. Firing the step change while the
+ * activity was still returning from a system permission screen (transition
+ * running, WebViews being created/destroyed) is the path that crashed /
+ * froze right after "Display over other apps" was granted — the next
+ * permission step never appeared. Retries briefly; Skip always remains.
+ */
+@Composable
+private fun AutoAdvanceWhenReady(ready: Boolean, onAutoAdvance: () -> Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val advance by rememberUpdatedState(onAutoAdvance)
+    LaunchedEffect(ready) {
+        if (!ready) return@LaunchedEffect
+        repeat(20) {
+            delay(300)
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                runCatching { advance() }
+                return@LaunchedEffect
+            }
+        }
+        // Still not resumed after ~6 s: advance anyway so the flow can
+        // never trap the user on a granted step.
+        runCatching { advance() }
+    }
+}
+
 // ── Step 4: Accessibility Service (anim_accessibility.html) ──────────────────
 @Composable
 private fun AccessibilityPermissionStep(
@@ -1520,12 +1629,7 @@ private fun AccessibilityPermissionStep(
     val perm = remember { PermissionRegistry.byId("accessibility")!! }
     val granted = rememberPermissionGranted(perm, refreshTrigger)
 
-    LaunchedEffect(granted) {
-        if (granted) {
-            delay(250)
-            onAutoAdvance()
-        }
-    }
+    AutoAdvanceWhenReady(granted, onAutoAdvance)
 
     Column(
         modifier = Modifier
@@ -1606,12 +1710,7 @@ private fun VoiceAndOverlayPermissionStep(
     val overlayGranted = rememberPermissionGranted(overlayPerm, refreshTrigger)
 
     // Strictly auto-advance only when BOTH are granted
-    LaunchedEffect(micGranted, overlayGranted) {
-        if (micGranted && overlayGranted) {
-            delay(250)
-            onAutoAdvance()
-        }
-    }
+    AutoAdvanceWhenReady(micGranted && overlayGranted, onAutoAdvance)
 
     Column(
         modifier = Modifier
@@ -1709,12 +1808,7 @@ private fun KeyboardPermissionStep(
     val perm = remember { PermissionRegistry.byId("aura_keyboard")!! }
     val granted = rememberPermissionGranted(perm, refreshTrigger)
 
-    LaunchedEffect(granted) {
-        if (granted) {
-            delay(250)
-            onAutoAdvance()
-        }
-    }
+    AutoAdvanceWhenReady(granted, onAutoAdvance)
 
     Column(
         modifier = Modifier
@@ -1795,12 +1889,7 @@ private fun NotificationsPermissionStep(
     val accessGranted = rememberPermissionGranted(notifAccessPerm, refreshTrigger)
 
     // Auto-advance only when notifications permissions are granted
-    LaunchedEffect(notifGranted, accessGranted) {
-        if (notifGranted && accessGranted) {
-            delay(250)
-            onAutoAdvance()
-        }
-    }
+    AutoAdvanceWhenReady(notifGranted && accessGranted, onAutoAdvance)
 
     Column(
         modifier = Modifier
