@@ -21,8 +21,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ripple
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -73,7 +71,7 @@ fun MonoTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = if (onBack != null) 8.dp else 24.dp, vertical = 14.dp),
+            .padding(horizontal = if (onBack != null) 8.dp else 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
@@ -93,9 +91,10 @@ fun MonoTopBar(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineMedium.copy(
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.8).sp,
+                    letterSpacing = (-0.2).sp,
                 ),
                 color = scheme.textPrimary,
             )
@@ -116,9 +115,13 @@ fun MonoTopBar(
 fun MonoSectionLabel(text: String, scheme: MonoScheme, modifier: Modifier = Modifier) {
     Text(
         text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp),
-        color = scheme.textSecondary,
-        modifier = modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.5.sp,
+        ),
+        color = LiquidGlass.InkFaint,
+        modifier = modifier.padding(start = 4.dp, top = 20.dp, bottom = 9.dp),
     )
 }
 
@@ -131,11 +134,11 @@ fun MonoCardGroup(
 ) {
     Surface(
         shape = Mono.ShapeCard,
-        color = scheme.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.divider),
-        // Fade + rise once on entry; layer-phase only, so scrolling a settled
-        // list pays nothing for it.
-        modifier = modifier.fillMaxWidth().auraEnter(),
+        color = Color.Transparent,
+        // Frosted glass (preview .glass): translucent fill + hairline +
+        // specular top edge over the ambient backdrop. Fade + rise once on
+        // entry; layer-phase only, so scrolling a settled list pays nothing.
+        modifier = modifier.fillMaxWidth().auraEnter().liquidGlass(Mono.ShapeCard),
     ) {
         Column {
             ColumnScopeMarker(scheme).content()
@@ -152,7 +155,7 @@ fun ColumnScopeMarker.MonoDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 68.dp)
+            .padding(start = 69.dp)
             .height(1.dp)
             .background(scheme.divider),
     )
@@ -175,28 +178,32 @@ fun ColumnScopeMarker.MonoRow(
     val contentColor = if (destructive) Mono.Blood else scheme.textPrimary
     val rowContent: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {
             Surface(
                 shape = Mono.ShapeChip,
                 color = if (destructive) Mono.BloodContainer else scheme.chip,
-                modifier = Modifier.size(36.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (destructive) Mono.Blood.copy(alpha = 0.35f) else LiquidGlass.StrokeSoft,
+                ),
+                modifier = Modifier.size(40.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = if (destructive) Mono.Blood else scheme.chipContent,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
                     color = contentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -240,35 +247,21 @@ fun ColumnScopeMarker.MonoRow(
 }
 
 /**
- * Capsule switch (2026-07-10): ON = ink track with white thumb (cream track +
- * ink thumb in dark theme) — the black-object-on-light language, no iOS green.
- * Nullable [onCheckedChange] renders a read-only (disabled) switch.
+ * The shared toggle (see [AuraSwitch]): green ON track, opaque dark-grey
+ * OFF track, white knob, visible border in both states — readable on glass
+ * and on light surfaces alike. Nullable [onCheckedChange] renders read-only.
  */
 @Composable
 fun MonoSwitch(
     checked: Boolean,
     onCheckedChange: ((Boolean) -> Unit)?,
     scheme: MonoScheme,
+    showStateLabel: Boolean = false,
 ) {
-    val onTrack = Mono.ToggleGreen
-    val onThumb = Color.White
-    Switch(
+    AuraSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = onThumb,
-            checkedTrackColor = onTrack,
-            checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = Color.White,
-            uncheckedTrackColor = if (scheme.isDark) Mono.ToggleTrackOffDark else Mono.ToggleTrackOff,
-            uncheckedBorderColor = Color.Transparent,
-            // Disabled (read-only) colors mirror the enabled ones so a locked-on
-            // permission switch still reads clearly as on.
-            disabledCheckedThumbColor = onThumb,
-            disabledCheckedTrackColor = onTrack.copy(alpha = 0.9f),
-            disabledUncheckedThumbColor = Color.White,
-            disabledUncheckedTrackColor = if (scheme.isDark) Mono.ToggleTrackOffDark else Mono.ToggleTrackOff,
-        ),
+        showStateLabel = showStateLabel,
     )
 }
 
@@ -281,14 +274,14 @@ fun MonoSegmented(
     scheme: MonoScheme,
     modifier: Modifier = Modifier,
 ) {
-    Surface(shape = Mono.ShapePill, color = Color(0x14FFFFFF), border = androidx.compose.foundation.BorderStroke(1.dp, scheme.divider), modifier = modifier) {
-        Row(modifier = Modifier.padding(3.dp)) {
+    Surface(shape = Mono.ShapePill, color = Color.Transparent, modifier = modifier.liquidGlass(Mono.ShapePill)) {
+        Row(modifier = Modifier.padding(4.dp)) {
             options.forEachIndexed { i, label ->
                 val selected = i == selectedIndex
                 val segmentInteraction = remember { MutableInteractionSource() }
                 val segmentColor by animateColorAsState(
                     targetValue = when {
-                        selected && scheme.isDark -> Color(0x24FFFFFF)
+                        selected && scheme.isDark -> Color(0x33FFFFFF)
                         selected -> Mono.Ink
                         else -> Color.Transparent
                     },
