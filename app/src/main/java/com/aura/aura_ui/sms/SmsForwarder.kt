@@ -1,0 +1,317 @@
+package com.aura.aura_ui.sms
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+/**
+ * Forwards incoming SMS to a webhook and/or a Telegram bot, with a persisted
+ * offline queue and exponential-backoff retries.
+ *
+ * Queue item shape: {from, body, ts, sub, attempts, nextAt, webhookDone, telegramDone}
+ */
+object SmsForwarder {
+
+    private const val TAG = "SmsForwarder"
+    private const val MAX_ATTEMPTS = 5
+    private const val MAX_QUEUE = 200
+    private const val RETRY_BASE_MS = 60_000L
+    private const val CONNECT_TIMEOUT_MS = 15_000
+    private const val READ_TIMEOUT_MS = 15_000
+    private const val TELEGRAM_MAX_CHARS = 3500
+    private const val RETRY_ALARM_REQUEST = 7301
+
+    private val worker: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "remote-sms-forward").apply { isDaemon = true }
+    }
+
+    @Volatile
+    private var flushing = false
+
+    @Volatile
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    // ------------------------------------------------------------------ public
+
+    fun forward(
+        context: Context,
+        sender: String,
+        body: String,
+        timestamp: Long,
+        subscriptionId: Int
+    ) {
+        val app = context.applicationContext
+        if (SmsKeywords.looksLikeOtp(body) && !SmsConfig.forwardOtpMessages) {
+            Log.i(TAG, "OTP-like SMS not forwarded (forwardOtpMessages is off)")
+            return
+        }
+        if (SmsConfig.webhookUrl.isBlank() && !telegramConfigured()) {
+            Log.i(TAG, "no webhook / telegram configured")
+            return
+        }
+        val item = JSONObject()
+            .put("from", sender)
+            .put("body", body)
+            .put("ts", timestamp)
+            .put("sub", subscriptionId)
+            .put("attempts", 0)
+            .put("nextAt", 0L)
+            .put("webhookDone", false)
+            .put("telegramDone", false)
+        enqueue(item)
+        flushAsync(app)
+    }
+
+    fun flushAsync(context: Context) {
+        val app = context.applicationContext
+        worker.execute {
+            try {
+                flushBlocking(app)
+            } catch (t: Throwable) {
+                Log.e(TAG, "flush failed", t)
+            }
+        }
+    }
+
+    /** Runs on the caller's thread; used by the retry receiver and boot receiver. */
+    fun flushBlocking(context: Context) {
+        if (!hasNetwork(context)) {
+            Log.i(TAG, "no network, retry later")
+            scheduleRetry(context, RETRY_BASE_MS)
+            return
+        }
+        val queue = SmsConfig.queue()
+        if (queue.length() == 0) return
+        if (flushing) return
+        flushing = true
+        try {
+            val remaining = JSONArray()
+            var needRetry = false
+            var earliestRetry = Long.MAX_VALUE
+            val now = System.currentTimeMillis()
+
+            for (i in 0 until queue.length()) {
+                val item = queue.optJSONObject(i) ?: continue
+                val nextAt = item.optLong("nextAt", 0L)
+                if (nextAt > now) {
+                    remaining.put(item)
+                    earliestRetry = minOf(earliestRetry, nextAt)
+                    needRetry = true
+                    continue
+                }
+                if (deliver(context, item)) {
+                    Log.i(TAG, "forwarded SMS from ${item.optString("from")}")
+                    continue
+                }
+                val attempts = item.optInt("attempts", 0) + 1
+                if (attempts >= MAX_ATTEMPTS) {
+                    Log.w(TAG, "dropping SMS from ${item.optString("from")} after $attempts attempts")
+                    SmsNotifier.notify(
+                        context,
+                        9201,
+                        "SMS forward failed",
+                        "Dropped a message from ${item.optString("from")} after $attempts attempts."
+                    )
+                    continue
+                }
+                val delay = RETRY_BASE_MS * (1L shl (attempts - 1).coerceIn(0, 5))
+                item.put("attempts", attempts)
+                item.put("nextAt", System.currentTimeMillis() + delay)
+                remaining.put(item)
+                earliestRetry = minOf(earliestRetry, item.optLong("nextAt"))
+                needRetry = true
+            }
+
+            while (remaining.length() > MAX_QUEUE) remaining.remove(0)
+            SmsConfig.saveQueue(remaining)
+
+            if (needRetry) {
+                val wait = if (earliestRetry == Long.MAX_VALUE) RETRY_BASE_MS
+                else (earliestRetry - System.currentTimeMillis()).coerceAtLeast(30_000L)
+                scheduleRetry(context, wait)
+            }
+        } finally {
+            flushing = false
+        }
+    }
+
+    fun startNetworkWatch(context: Context) {
+        if (networkCallback != null) return
+        val app = context.applicationContext
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                Log.i(TAG, "network available, flushing queue")
+                flushAsync(app)
+            }
+        }
+        try {
+            cm.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        } catch (t: Throwable) {
+            Log.w(TAG, "network watch failed: ${t.message}")
+        }
+    }
+
+    // ---------------------------------------------------------------- delivery
+
+    private fun deliver(context: Context, item: JSONObject): Boolean {
+        val webhook = SmsConfig.webhookUrl
+        if (webhook.isNotBlank() && !item.optBoolean("webhookDone", false)) {
+            if (postJson(webhook, buildWebhookPayload(item).toString())) {
+                item.put("webhookDone", true)
+            }
+        }
+
+        val token = SmsConfig.telegramBotToken
+        val chat = SmsConfig.telegramChatId
+        if (token.isNotBlank() && chat.isNotBlank() && !item.optBoolean("telegramDone", false)) {
+            val url = "https://api.telegram.org/bot$token/sendMessage"
+            if (postJson(url, buildTelegramPayload(chat, item).toString())) {
+                item.put("telegramDone", true)
+            }
+        }
+
+        val webhookOk = webhook.isBlank() || item.optBoolean("webhookDone", false)
+        val telegramOk = token.isBlank() || chat.isBlank() || item.optBoolean("telegramDone", false)
+        return webhookOk && telegramOk
+    }
+
+    private fun buildWebhookPayload(item: JSONObject): JSONObject {
+        val ts = item.optLong("ts", System.currentTimeMillis())
+        return JSONObject()
+            .put("event", "sms_received")
+            .put("from", item.optString("from"))
+            .put("body", item.optString("body"))
+            .put("timestamp", ts)
+            .put("timestampIso", isoTime(ts))
+            .put("subscriptionId", item.optInt("sub", -1))
+            .put("device", Build.MODEL ?: "")
+    }
+
+    private fun buildTelegramPayload(chatId: String, item: JSONObject): JSONObject {
+        val from = item.optString("from")
+        val ts = item.optLong("ts", System.currentTimeMillis())
+        var text = "SMS from $from (${isoTime(ts)})\n\n${item.optString("body")}"
+        if (text.length > TELEGRAM_MAX_CHARS) text = text.take(TELEGRAM_MAX_CHARS) + "..."
+        return JSONObject()
+            .put("chat_id", chatId)
+            .put("text", text)
+            .put("disable_web_page_preview", true)
+    }
+
+    private fun postJson(url: String, json: String): Boolean {
+        var connection: HttpURLConnection? = null
+        return try {
+            val c = URL(url).openConnection() as HttpURLConnection
+            connection = c
+            c.requestMethod = "POST"
+            c.connectTimeout = CONNECT_TIMEOUT_MS
+            c.readTimeout = READ_TIMEOUT_MS
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            c.setRequestProperty("User-Agent", "RemoteSms/1.0 (Android)")
+            val bytes = json.toByteArray(Charsets.UTF_8)
+            c.setFixedLengthStreamingMode(bytes.size)
+            c.outputStream.use { it.write(bytes) }
+            val code = c.responseCode
+            if (code in 200..299) {
+                true
+            } else {
+                Log.w(TAG, "POST $url -> HTTP $code")
+                false
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "POST $url failed: ${t.message}")
+            false
+        } finally {
+            try {
+                connection?.disconnect()
+            } catch (t: Throwable) {
+                Log.w(TAG, "disconnect failed: ${t.message}")
+            }
+        }
+    }
+
+    // ----------------------------------------------------------------- helpers
+
+    private fun enqueue(item: JSONObject) {
+        val queue = SmsConfig.queue()
+        queue.put(item)
+        while (queue.length() > MAX_QUEUE) queue.remove(0)
+        SmsConfig.saveQueue(queue)
+    }
+
+    private fun telegramConfigured(): Boolean =
+        SmsConfig.telegramBotToken.isNotBlank() && SmsConfig.telegramChatId.isNotBlank()
+
+    private fun hasNetwork(context: Context): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            cm?.activeNetwork != null
+        } catch (t: Throwable) {
+            Log.w(TAG, "network check failed: ${t.message}")
+            true
+        }
+    }
+
+    private fun scheduleRetry(context: Context, delayMs: Long) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(context, RemoteSmsRetryReceiver::class.java)
+        val pi = PendingIntent.getBroadcast(
+            context.applicationContext,
+            RETRY_ALARM_REQUEST,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        try {
+            am.set(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + delayMs.coerceAtLeast(15_000L), pi)
+        } catch (t: Throwable) {
+            Log.w(TAG, "retry alarm failed: ${t.message}")
+        }
+    }
+
+    private fun isoTime(ts: Long): String {
+        return try {
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(Date(ts))
+        } catch (t: Throwable) {
+            ts.toString()
+        }
+    }
+}
+
+/** Cheap OTP detector so verification codes stay on the phone by default. */
+object SmsKeywords {
+
+    private val OTP_WORDS = arrayOf(
+        "otp", "one time password", "one-time password", "verification code",
+        "verification otp", "login code", "authentication code", "security code",
+        "do not share", "do not disclose", "valid for", "expires in"
+    )
+
+    private val CODE_PATTERN = Regex("\\b\\d{4,8}\\b")
+
+    fun looksLikeOtp(body: String): Boolean {
+        if (body.isBlank()) return false
+        val lower = body.lowercase(Locale.US)
+        for (word in OTP_WORDS) {
+            if (lower.contains(word)) return true
+        }
+        val hasCode = CODE_PATTERN.containsMatchIn(body)
+        return hasCode && (lower.contains("code") || lower.contains("pin") || lower.contains("otp"))
+    }
+}
