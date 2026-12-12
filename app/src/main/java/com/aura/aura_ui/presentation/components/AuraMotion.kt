@@ -1,19 +1,13 @@
 package com.aura.aura_ui.presentation.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.delay
 
 // ============================================================================
 // AURA MOTION — the shared micro-animation language (2026-12-12 lag/polish pass).
@@ -50,20 +44,12 @@ fun Modifier.auraPressScale(
 }
 
 /**
- * One-shot entry: fade + gentle rise (~10dp) over 240ms when the element first
- * enters composition. [delayMillis] staggers siblings. Runs once per
- * composition lifetime — scrolling a settled list never replays it.
+ * Entry animation REMOVED (2026-12-12 ghosting fix): this used to fade+rise
+ * list groups in over 240ms, but LazyColumn disposes off-screen items, so
+ * scrolling back re-entered composition and replayed the fade — rows
+ * ghosted/flickered mid-scroll in Settings/Agent. Content now appears
+ * instantly at full alpha; press-scale and the dock spring carry the motion.
+ * Kept as a no-op so call sites stay unchanged.
  */
 @Composable
-fun Modifier.auraEnter(delayMillis: Int = 0): Modifier {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        if (delayMillis > 0) delay(delayMillis.toLong())
-        progress.animateTo(1f, tween(durationMillis = 240, easing = FastOutSlowInEasing))
-    }
-    return this.graphicsLayer {
-        val p = progress.value
-        alpha = 0.35f + 0.65f * p
-        translationY = (1f - p) * 28f
-    }
-}
+fun Modifier.auraEnter(delayMillis: Int = 0): Modifier = this
