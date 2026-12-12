@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.screens
 
+import com.aura.aura_ui.presentation.components.ambientGlow
+
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,7 +61,7 @@ fun McpSessionLogScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(scheme.canvas),
+            .ambientGlow(),
     ) {
         // Header: title + subtitle on the left, retention-settings gear on the right.
         Row(
