@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.screens
 
+import com.aura.aura_ui.presentation.components.liquidGlass
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.aura.aura_ui.presentation.components.AuraSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -83,7 +85,7 @@ fun McpServersScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
+                Surface(shape = RoundedCornerShape(26.dp), color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp))) {
                     Column {
                         state.servers.forEachIndexed { index, row ->
                             ServerRowItem(
@@ -104,7 +106,7 @@ fun McpServersScreen(
             }
 
             Text("ADD SERVER", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-            Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
+            Surface(shape = RoundedCornerShape(26.dp), color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp))) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -178,7 +180,7 @@ private fun ServerRowItem(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = enabled, onCheckedChange = onToggle)
+        AuraSwitch(checked = enabled, onCheckedChange = onToggle, showStateLabel = true)
         Spacer(Modifier.width(4.dp))
         IconButton(onClick = onDelete) {
             Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
