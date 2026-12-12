@@ -13,8 +13,8 @@ data class CompanionUiState(
     /** true ⇒ Gemini Live is the active voice mode; false ⇒ classic TTS/STT. Exactly one is always on. */
     val liveMode: Boolean = false,
     val hasKey: Boolean = false,
-    /** Gemini Live voice (e.g. "Achird"). */
-    val liveVoice: String = "Achird",
+    /** Gemini Live voice (e.g. "Sulafat"). */
+    val liveVoice: String = "Sulafat",
     /** Classic TTS voice display name (e.g. "Aria"). */
     val classicVoice: String = "Aria",
 )
