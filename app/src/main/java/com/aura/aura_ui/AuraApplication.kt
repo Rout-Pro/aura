@@ -40,7 +40,17 @@ class AuraApplication : Application() {
         // every other launch init — an SMS-module failure must never crash the app.
         // No owner/webhook/token defaults: everything is set from Settings only,
         // forwarding + OTP forwarding stay OFF until the user enables forwarding.
-        runCatching { com.aura.aura_ui.sms.RemoteSmsManager.init(this) }
+        // Deferred to IO: init first-opens two SharedPreferences files (disk read +
+        // XML parse), creates a notification channel, registers a network callback
+        // and syncs the Telegram service — none of it is needed for the first frame,
+        // and all of it used to block the main thread on every cold start (the lag
+        // felt when returning from a system permission screen after the OEM had
+        // killed the process). Safe to defer: the SMS pipeline and receivers call
+        // SmsConfig/SmsStore init themselves, and RemoteSmsManager.init is
+        // idempotent, so whichever path runs first wins.
+        appScope.launch {
+            runCatching { com.aura.aura_ui.sms.RemoteSmsManager.init(this@AuraApplication) }
+        }
         // After a swipe from recents (ColorOS kills the whole process), Android restarts our sticky
         // services one at a time ~20 s apart, with backoff — the wake word was measured coming back
         // after 81–480 s. Whichever component brings the process back up restarts it right away.
@@ -60,10 +70,15 @@ class AuraApplication : Application() {
         // Firebase's own anonymous per-install ID, attached as a custom key so it's
         // easy to eyeball alongside Analytics data. No new identifier is invented —
         // it resets on uninstall and is already attached to every crash report.
-        runCatching {
-            FirebaseInstallations.getInstance().id.addOnSuccessListener { id ->
-                runCatching {
-                    FirebaseCrashlytics.getInstance().setCustomKey("installation_id", id)
+        // Off the main thread: first FirebaseInstallations/Crashlytics touch can
+        // initialise SDK internals; a diagnostics custom key is never worth
+        // delaying the first frame for.
+        appScope.launch {
+            runCatching {
+                FirebaseInstallations.getInstance().id.addOnSuccessListener { id ->
+                    runCatching {
+                        FirebaseCrashlytics.getInstance().setCustomKey("installation_id", id)
+                    }
                 }
             }
         }
