@@ -90,6 +90,8 @@ import com.aura.aura_ui.presentation.screens.agent.HooksScreen
 import com.aura.aura_ui.presentation.screens.agent.ToolsScreen
 import androidx.compose.ui.graphics.Color
 import com.aura.aura_ui.presentation.components.auraPressScale
+import com.aura.aura_ui.presentation.utils.AuraHapticType
+import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -98,6 +100,7 @@ import com.aura.aura_ui.presentation.screens.legal.LicensesScreen
 import com.aura.aura_ui.presentation.screens.legal.PrivacyPolicyScreen
 import com.aura.aura_ui.presentation.screens.legal.TermsScreen
 import com.aura.aura_ui.presentation.screens.settings.MonoSettingsScreen
+import com.aura.aura_ui.presentation.screens.settings.RemoteSmsSettingsScreen
 import com.aura.aura_ui.presentation.screens.settings.PermissionsHealthScreen
 import com.aura.aura_ui.ui.theme.Mono
 import com.aura.aura_ui.ui.theme.MonoScheme
@@ -139,6 +142,7 @@ object AuraRoutes {
     const val SETTINGS_RESTRICTED_APPS = "settings/restricted_apps"
     const val SETTINGS_PERMISSIONS = "settings/permissions"
     const val SETTINGS_EDGE_LIGHT = "settings/edge_light"
+    const val SETTINGS_REMOTE_SMS = "settings/remote_sms"
     const val SETTINGS_PRIVACY = "settings/privacy"
     const val SETTINGS_TERMS = "settings/terms"
     const val SETTINGS_LICENSES = "settings/licenses"
@@ -225,6 +229,7 @@ fun AuraAppShell(
             remember(edgeContext) { EdgeLightPrefs.hydrate(edgeContext) }
             val edgeSettings by EdgeLightPrefs.settings.collectAsState()
             val voiceStatus by VoiceStatusRegistry.status.collectAsState()
+            val edgeAudioLevel by VoiceStatusRegistry.audioLevel.collectAsState()
             val automationActive by AutomationPillRegistry.active.collectAsState()
             val edgeState = when (voiceStatus) {
                 AuraStatus.Listening -> EdgeLightAgentState.LISTENING
@@ -331,6 +336,7 @@ fun AuraAppShell(
                     onOpenLicenses = { navController.navigate(AuraRoutes.SETTINGS_LICENSES) },
                     onOpenRestrictedApps = { navController.navigate(AuraRoutes.SETTINGS_RESTRICTED_APPS) },
                     onOpenEdgeLight = { navController.navigate(AuraRoutes.SETTINGS_EDGE_LIGHT) },
+                    onOpenRemoteSms = { navController.navigate(AuraRoutes.SETTINGS_REMOTE_SMS) },
                     onOpenEvalSuite = if (BuildConfig.DEBUG) {
                         { navController.navigate(AuraRoutes.EVAL_SUITE) }
                     } else {
@@ -414,6 +420,9 @@ fun AuraAppShell(
             composable(AuraRoutes.SETTINGS_EDGE_LIGHT) {
                 EdgeLightSettingsScreen(onNavigateBack = { navController.navigateUp() })
             }
+            composable(AuraRoutes.SETTINGS_REMOTE_SMS) {
+                RemoteSmsSettingsScreen(onNavigateBack = { navController.navigateUp() })
+            }
             composable(AuraRoutes.SETTINGS_TRUSTED_DEVICES) {
                 TrustedDevicesScreen(onNavigateBack = { navController.navigateUp() })
             }
@@ -440,7 +449,7 @@ fun AuraAppShell(
     EdgeLightOverlay(
         settings = edgeSettings,
         agentState = edgeState,
-        audioLevel = 0f,
+        audioLevel = edgeAudioLevel,
     )
     }
         }
@@ -466,6 +475,7 @@ private val routeTitles = mapOf(
     AuraRoutes.SETTINGS_TAVILY to "Search key",
     AuraRoutes.SETTINGS_PERMISSIONS to "Permissions",
     AuraRoutes.SETTINGS_EDGE_LIGHT to "Edge Light",
+    AuraRoutes.SETTINGS_REMOTE_SMS to "Remote SMS",
     AuraRoutes.SETTINGS_PRIVACY to "Privacy",
     AuraRoutes.SETTINGS_TERMS to "Terms",
     AuraRoutes.SETTINGS_LICENSES to "Licences",
@@ -529,6 +539,7 @@ private fun CapsuleContext(
     capsule: com.aura.aura_ui.ui.theme.CapsuleScheme,
     onBack: () -> Unit,
 ) {
+    val haptic = rememberHapticFeedback()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -546,7 +557,10 @@ private fun CapsuleContext(
                 .clickable(
                     interactionSource = backInteraction,
                     indication = ripple(color = Color.White.copy(alpha = 0.35f)),
-                    onClick = onBack,
+                    onClick = {
+                        haptic(AuraHapticType.LIGHT)
+                        onBack()
+                    },
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -632,6 +646,7 @@ private fun CapsuleTabItem(
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val haptic = rememberHapticFeedback()
     val tint by animateColorAsState(
         targetValue = if (selected) capsule.onCapsule else capsule.onCapsuleDim,
         animationSpec = tween(160),
@@ -650,7 +665,10 @@ private fun CapsuleTabItem(
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = Color.White.copy(alpha = 0.30f)),
-            ) { onSelect(tab.route) },
+            ) {
+                if (!selected) haptic(AuraHapticType.LIGHT)
+                onSelect(tab.route)
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
     ) {
