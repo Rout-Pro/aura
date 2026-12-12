@@ -106,6 +106,29 @@ private fun presetStyle(preset: EdgeLightPreset): EdgeLightStyle = when (preset)
         baseDurationMs = 8_000,
         motion = EdgeLightMotion.SWEEP,
     )
+    EdgeLightPreset.SUNSET -> EdgeLightStyle(
+        palette = listOf(
+            Color(0xFFFF8A3D), Color(0xFFFF4E7A), Color(0xFFB04DFF),
+            Color(0xFFFFC24B),
+        ),
+        baseDurationMs = 7_000,
+        motion = EdgeLightMotion.SWEEP,
+    )
+    EdgeLightPreset.OCEAN -> EdgeLightStyle(
+        palette = listOf(
+            Color(0xFF1565D8), Color(0xFF00B4C8), Color(0xFF0E7C86),
+            Color(0xFF38E1C6),
+        ),
+        baseDurationMs = 8_500,
+        motion = EdgeLightMotion.SWEEP,
+    )
+    EdgeLightPreset.MONO_WHITE -> EdgeLightStyle(
+        // Two near-identical whites: a one-colour sweep gradient is not
+        // legal, and the hair of warmth keeps the breathing visible.
+        palette = listOf(Color(0xFFFFFFFF), Color(0xFFE9E9EE)),
+        baseDurationMs = 4_200,
+        motion = EdgeLightMotion.BREATHE,
+    )
     EdgeLightPreset.MUSIC_SYNC -> EdgeLightStyle(
         palette = listOf(
             Color(0xFF8B5CF6), Color(0xFFEC4899), Color(0xFFF97316), Color(0xFFD946EF),
@@ -188,7 +211,16 @@ fun EdgeLightOverlay(
 ) {
     if (!settings.enabled) return
 
-    val style = if (settings.autoMode) autoStyle(agentState) else presetStyle(settings.preset)
+    // An active agent state ALWAYS wins over the chosen preset: listening
+    // must read green, thinking purple-pink, speaking orange — even if the
+    // user picked a decorative preset or turned auto mode off. Only the
+    // idle glow follows the preset/auto choice. (User report 2026-12-12:
+    // white edge while listening.)
+    val style = if (settings.autoMode || agentState != EdgeLightAgentState.IDLE) {
+        autoStyle(agentState)
+    } else {
+        presetStyle(settings.preset)
+    }
     val durationMs = (style.baseDurationMs / settings.speed.coerceIn(0.25f, 2.5f))
         .toInt()
         .coerceAtLeast(300)
