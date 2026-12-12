@@ -22,7 +22,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.aura.aura_ui.presentation.components.AuraScreenScaffold
 import com.aura.aura_ui.presentation.components.AuraSwitch
-import GlassActionButton
+import com.aura.aura_ui.presentation.components.GlassActionButton
 import com.aura.aura_ui.presentation.components.GlassIconWell
 
 // ============================================================================
