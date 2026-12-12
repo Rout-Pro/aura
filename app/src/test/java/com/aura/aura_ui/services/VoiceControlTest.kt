@@ -89,4 +89,30 @@ class VoiceControlTest {
     fun `drop the call is a task and not a command`() {
         assertNull(VoiceControl.parse("drop the call"))
     }
+
+    @Test
+    fun `hindi and hinglish commands count`() {
+        assertEquals(VoiceControl.Command.PAUSE, VoiceControl.parse("ruko"))
+        assertEquals(VoiceControl.Command.PAUSE, VoiceControl.parse("zara ruko"))
+        assertEquals(VoiceControl.Command.STOP, VoiceControl.parse("band karo"))
+        assertEquals(VoiceControl.Command.STOP, VoiceControl.parse("band karo na"))
+        assertEquals(VoiceControl.Command.RESUME, VoiceControl.parse("chalu karo"))
+        assertEquals(VoiceControl.Command.DROP, VoiceControl.parse("rehne do"))
+        assertEquals(VoiceControl.Command.OPEN_SETTINGS, VoiceControl.parse("settings kholo"))
+    }
+
+    @Test
+    fun `devanagari commands count`() {
+        // Matras are combining marks, not letters — they must survive the filter.
+        assertEquals(VoiceControl.Command.PAUSE, VoiceControl.parse("रुको।"))
+        assertEquals(VoiceControl.Command.STOP, VoiceControl.parse("बंद करो"))
+        assertEquals(VoiceControl.Command.RESUME, VoiceControl.parse("आगे बढ़ो"))
+        assertEquals(VoiceControl.Command.OPEN_SETTINGS, VoiceControl.parse("सेटिंग्स खोलो"))
+    }
+
+    @Test
+    fun `hindi command with an object is a task`() {
+        assertNull(VoiceControl.parse("video band karo"))
+        assertNull(VoiceControl.parse("gaana roko"))
+    }
 }
