@@ -44,7 +44,7 @@ import com.aura.aura_ui.ui.theme.MonoScheme
  * dark palette separately.
  */
 @Composable
-fun rememberMonoScheme(): MonoScheme = Mono.scheme(dark = false)
+fun rememberMonoScheme(): MonoScheme = Mono.scheme(dark = true) // black minimal glass (approved preview)
 
 /**
  * Large-title top bar with optional back button, on the canvas.
@@ -104,9 +104,9 @@ fun MonoTopBar(
 fun MonoSectionLabel(text: String, scheme: MonoScheme, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp),
         color = scheme.textSecondary,
-        modifier = modifier.padding(start = 8.dp, top = 18.dp, bottom = 8.dp),
+        modifier = modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp),
     )
 }
 
@@ -120,6 +120,7 @@ fun MonoCardGroup(
     Surface(
         shape = Mono.ShapeCard,
         color = scheme.card,
+        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.divider),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column {
@@ -160,21 +161,21 @@ fun ColumnScopeMarker.MonoRow(
     val contentColor = if (destructive) Mono.Blood else scheme.textPrimary
     val rowContent: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Surface(
                 shape = Mono.ShapeChip,
                 color = if (destructive) Mono.BloodContainer else scheme.chip,
-                modifier = Modifier.size(38.dp),
+                modifier = Modifier.size(36.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = if (destructive) Mono.Blood else scheme.chipContent,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -224,8 +225,8 @@ fun MonoSwitch(
     onCheckedChange: ((Boolean) -> Unit)?,
     scheme: MonoScheme,
 ) {
-    val onTrack = if (scheme.isDark) Color(0xFFF0EDE5) else Color(0xFF1C1A17)
-    val onThumb = if (scheme.isDark) Color(0xFF1C1A17) else Color.White
+    val onTrack = Mono.ToggleGreen
+    val onThumb = Color.White
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
@@ -255,7 +256,7 @@ fun MonoSegmented(
     scheme: MonoScheme,
     modifier: Modifier = Modifier,
 ) {
-    Surface(shape = Mono.ShapePill, color = scheme.chip, modifier = modifier) {
+    Surface(shape = Mono.ShapePill, color = Color(0x14FFFFFF), border = androidx.compose.foundation.BorderStroke(1.dp, scheme.divider), modifier = modifier) {
         Row(modifier = Modifier.padding(3.dp)) {
             options.forEachIndexed { i, label ->
                 val selected = i == selectedIndex
@@ -263,7 +264,7 @@ fun MonoSegmented(
                     onClick = { onSelect(i) },
                     shape = Mono.ShapePill,
                     color = when {
-                        selected && scheme.isDark -> Color.White
+                        selected && scheme.isDark -> Color(0x24FFFFFF)
                         selected -> Mono.Ink
                         else -> Color.Transparent
                     },
@@ -272,11 +273,11 @@ fun MonoSegmented(
                         text = label,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = when {
-                            selected && scheme.isDark -> Mono.Ink
+                            selected && scheme.isDark -> Color.White
                             selected -> Mono.TextOnInk
                             else -> scheme.textSecondary
                         },
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                     )
                 }
             }
