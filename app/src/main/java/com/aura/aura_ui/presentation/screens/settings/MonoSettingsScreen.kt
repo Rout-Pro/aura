@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Hearing
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Insights
@@ -74,6 +75,7 @@ import com.aura.aura_ui.presentation.components.AuraWordmark
 import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.AuraSwitch
+import com.aura.aura_ui.presentation.components.liquidGlass
 import com.aura.aura_ui.presentation.components.MonoCardGroup
 import com.aura.aura_ui.presentation.components.MonoDivider
 import com.aura.aura_ui.presentation.components.MonoRow
@@ -107,6 +109,7 @@ fun MonoSettingsScreen(
     onOpenRestrictedApps: () -> Unit = {},
     onOpenEdgeLight: () -> Unit = {},
     onOpenRemoteSms: () -> Unit = {},
+    onOpenNotes: () -> Unit = {},
     /**
      * Debug builds only. Null in release, which is what keeps the eval cockpit out of a shipped
      * app: the row cannot render if the callback does not exist, so there is no way to reach the
@@ -215,6 +218,7 @@ fun MonoSettingsScreen(
                     subtitle = if (screenCaptureAvailable) "Enabled for this session" else "Let the agent see the screen",
                     trailing = {
                         AuraSwitch(
+                            showStateLabel = true,
                             checked = screenCaptureAvailable,
                             onCheckedChange = { enabled ->
                                 if (enabled && !screenCaptureAvailable) onRequestScreenCapture()
@@ -256,7 +260,7 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Forum,
                 title = "Remote SMS",
-                subtitle = "Owner commands, SMS forwarding aur auto-reply",
+                subtitle = "Owner commands, SMS forwarding and auto-reply",
                 onClick = onOpenRemoteSms,
             )
         }
@@ -265,10 +269,18 @@ fun MonoSettingsScreen(
         MonoSectionLabel("Preferences", scheme)
         MonoCardGroup(scheme) {
             MonoRow(
+                icon = Icons.Outlined.EditNote,
+                title = "Quick Notes",
+                subtitle = "Type or dictate notes, stored only on this device",
+                onClick = onOpenNotes,
+            )
+            MonoDivider()
+            MonoRow(
                 icon = Icons.Outlined.Hearing,
                 title = "\"Wake up AURA\" wake word",
                 trailing = {
                     AuraSwitch(
+                        showStateLabel = true,
                         checked = wakeWordEnabled,
                         onCheckedChange = { enabled ->
                             ThemeManager.updateWakeWord(enabled)
@@ -287,6 +299,7 @@ fun MonoSettingsScreen(
                 title = "Notifications",
                 trailing = {
                     AuraSwitch(
+                        showStateLabel = true,
                         checked = notifications,
                         onCheckedChange = ThemeManager::updateNotifications,
                     )
@@ -314,6 +327,7 @@ fun MonoSettingsScreen(
                 trailing = {
                     val haptic = rememberHapticFeedback()
                     AuraSwitch(
+                        showStateLabel = true,
                         checked = haptics,
                         onCheckedChange = { enabled ->
                             ThemeManager.updateHapticFeedback(enabled)
@@ -337,6 +351,7 @@ fun MonoSettingsScreen(
                 subtitle = "White glow around the screen while AURA is open or working",
                 trailing = {
                     AuraSwitch(
+                        showStateLabel = true,
                         checked = edgeGlow,
                         onCheckedChange = ThemeManager::updateEdgeGlow,
                     )
@@ -356,6 +371,7 @@ fun MonoSettingsScreen(
                     "Never your tasks, screen or messages.",
                 trailing = {
                     AuraSwitch(
+                        showStateLabel = true,
                         checked = diagnosticsEnabled,
                         onCheckedChange = { DiagnosticsStore.setEnabled(context, it) },
                     )
@@ -467,11 +483,11 @@ private fun ProfileHeaderCard(
     Surface(
         onClick = onClick,
         shape = Mono.ShapeCard,
-        color = scheme.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.divider),
+        color = androidx.compose.ui.graphics.Color.Transparent,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp),
+            .padding(top = 4.dp)
+            .liquidGlass(Mono.ShapeCard),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
