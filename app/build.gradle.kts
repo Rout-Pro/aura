@@ -159,8 +159,12 @@ android {
             // Debug signing when no release keystore is configured (CI), so
             // the slim APK stays installable without a release keystore.
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // CRASH FIX (2026-12-12): the R8-minified slim build crashed on launch
+            // on a real device. Minify/shrink are OFF until the keep rules are
+            // proven on-device — a bigger APK that opens beats a slim one that
+            // doesn't. proguard-rules.pro stays in place for when this returns.
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -195,7 +199,8 @@ android {
             // workflow only ever uploads the arm64 split).
             // NOTE: this replaces ndk.abiFilters entirely — AGP errors when
             // both are set. Do not re-add abiFilters.
-            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            // arm64 only for the crash-fix build: one deliverable, faster CI.
+            include("arm64-v8a")
             isUniversalApk = false
         }
     }
