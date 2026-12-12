@@ -15,8 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Hearing
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -34,6 +37,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,7 +65,13 @@ import com.aura.aura_ui.presentation.components.MonoCardGroup
 import com.aura.aura_ui.presentation.components.MonoDivider
 import com.aura.aura_ui.presentation.components.MonoRow
 import com.aura.aura_ui.presentation.components.MonoSectionLabel
+import com.aura.aura_ui.data.preferences.ThemeManager
+import com.aura.aura_ui.data.preferences.VoiceLanguage
+import com.aura.aura_ui.data.preferences.VoicePreferences
+import com.aura.aura_ui.data.preferences.VoiceProfile
 import com.aura.aura_ui.presentation.components.MonoSegmented
+import com.aura.aura_ui.presentation.components.MonoSwitch
+import com.aura.aura_ui.services.WakeWordListeningService
 import com.aura.aura_ui.presentation.components.MonoTopBar
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
 import com.aura.aura_ui.presentation.utils.AuraHapticType
@@ -126,21 +137,27 @@ fun VoiceSettingsScreen(modifier: Modifier = Modifier) {
             subtitle = "In use: " + if (liveInUse) "Gemini Live" else "On-device",
             scheme = scheme,
         )
-        MonoSegmented(
-            options = listOf("On-device", "Gemini Live"),
-            selectedIndex = tab,
-            onSelect = { tab = it },
-            scheme = scheme,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .padding(bottom = 4.dp),
-        )
-        when (tab) {
-            0 -> OnDeviceTab(scheme)
-            else -> GeminiLiveTab(scheme, companion)
+        // One scroll for everything: language/persona/hands-free are shared by both
+        // engines, so they sit above the engine tabs instead of being duplicated in each.
+        LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            item { LanguagePersonaSection(scheme) }
+            item { HandsFreeSection(scheme) }
+            item {
+                MonoSectionLabel("Engine", scheme)
+                MonoSegmented(
+                    options = listOf("On-device", "Gemini Live"),
+                    selectedIndex = tab,
+                    onSelect = { tab = it },
+                    scheme = scheme,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+            if (tab == 0) onDeviceItems(scheme) else geminiLiveItems(scheme, companion)
         }
     }
 }
+
+private fun LazyListScope.onDeviceItems(scheme: MonoScheme) { item { OnDeviceTab(scheme) } }
 
 @Composable
 private fun OnDeviceTab(scheme: MonoScheme) {
@@ -164,15 +181,13 @@ private fun OnDeviceTab(scheme: MonoScheme) {
         playingId = null
     }
 
-    LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        item {
+    Column {
+
             MonoSectionLabel("Speech recognition", scheme)
             MonoCardGroup(scheme) {
                 ModelRow(LocalVoiceModels.MOONSHINE, Icons.Default.Mic, "Moonshine", "Understands what you say")
             }
             Hint("Everything runs on this phone — nothing is sent anywhere. Download once, over Wi-Fi.", scheme)
-        }
-        item {
             MonoSectionLabel("Voice", scheme)
             if (selectedState != LocalVoiceModels.State.Ready) {
                 Hint("Download ${selected.name} to hear it. Until then the phone's built-in voice speaks.", scheme)
@@ -197,7 +212,6 @@ private fun OnDeviceTab(scheme: MonoScheme) {
                 }
             }
             Spacer(Modifier.height(32.dp))
-        }
     }
 }
 
@@ -328,6 +342,10 @@ private fun ConfirmDeleteDialog(name: String, approxMb: Int, onDismiss: () -> Un
     )
 }
 
+private fun LazyListScope.geminiLiveItems(scheme: MonoScheme, companion: CompanionConfig) {
+    item { GeminiLiveTab(scheme, companion) }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GeminiLiveTab(scheme: MonoScheme, companion: CompanionConfig) {
@@ -337,14 +355,12 @@ private fun GeminiLiveTab(scheme: MonoScheme, companion: CompanionConfig) {
     var selected by remember { mutableStateOf(companion.voice()) }
     val selectedVoice = GEMINI_LIVE_VOICES.firstOrNull { it.name == selected }
 
-    LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        item {
+    Column {
+
             MonoSectionLabel("Model", scheme)
             MonoCardGroup(scheme) {
                 LiveModelPicker(scheme, companion, Modifier.padding(16.dp))
             }
-        }
-        item {
             MonoSectionLabel("Voice", scheme)
             MonoCardGroup(scheme) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -369,7 +385,6 @@ private fun GeminiLiveTab(scheme: MonoScheme, companion: CompanionConfig) {
             }
             Hint("Gemini voices play only inside a Live session; there is no offline preview.", scheme)
             Spacer(Modifier.height(32.dp))
-        }
     }
 }
 
@@ -497,5 +512,250 @@ private fun LiveModelPicker(scheme: MonoScheme, cfg: CompanionConfig, modifier: 
             )
         }
         error?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Mono.Blood) }
+    }
+}
+
+/**
+ * Language + voice profile/persona, shared by both engines. Every choice persists through
+ * [VoicePreferences] immediately; profile taps also move the Piper/Gemini voice selection so
+ * the engines never disagree with the persona.
+ */
+@Composable
+private fun LanguagePersonaSection(scheme: MonoScheme) {
+    val context = LocalContext.current
+    val haptic = rememberHapticFeedback()
+    var language by remember { mutableStateOf(VoicePreferences.language(context)) }
+    var profile by remember { mutableStateOf(VoicePreferences.profile(context)) }
+    var speed by remember { mutableStateOf(VoicePreferences.speed(context)) }
+    var pitch by remember { mutableStateOf(VoicePreferences.pitch(context)) }
+    var intensity by remember { mutableStateOf(VoicePreferences.personaIntensity(context)) }
+    var playing by remember { mutableStateOf<VoiceProfile?>(null) }
+    // Preview through the same engine replies use (system TTS for Hindi, Piper/system else).
+    val tts = remember { AuraTTSManager(context) }
+    DisposableEffect(Unit) { onDispose { tts.release() } }
+
+    fun preview(p: VoiceProfile) {
+        playing = p
+        tts.speak(VoicePreferences.previewText(context), p.localVoiceId) {
+            if (playing == p) playing = null
+        }
+    }
+
+    Column {
+        MonoSectionLabel("Language", scheme)
+        MonoCardGroup(scheme) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MonoSegmented(
+                    options = listOf("English", "Hindi", "Hinglish auto"),
+                    selectedIndex = language.ordinal,
+                    onSelect = { i ->
+                        haptic(AuraHapticType.LIGHT)
+                        language = VoiceLanguage.entries[i]
+                        VoicePreferences.setLanguage(context, language)
+                    },
+                    scheme = scheme,
+                )
+                Text(
+                    text = language.blurb,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.textSecondary,
+                )
+            }
+        }
+        if (language != VoiceLanguage.ENGLISH) {
+            Hint(
+                "Hindi listening uses this phone's Hindi speech recognizer (hi-IN) — the " +
+                    "downloadable Moonshine model is English-only. Hindi replies use the " +
+                    "phone's Hindi voice; if none is installed, Android falls back to its " +
+                    "default voice.",
+                scheme,
+            )
+        }
+
+        MonoSectionLabel("Voice profile", scheme)
+        MonoCardGroup(scheme) {
+            VoiceProfile.entries.forEachIndexed { i, p ->
+                if (i > 0) MonoDivider()
+                MonoRow(
+                    icon = if (p == profile) Icons.Default.CheckCircle
+                    else Icons.Default.RecordVoiceOver,
+                    title = p.label,
+                    subtitle = p.blurb,
+                    onClick = {
+                        haptic(AuraHapticType.LIGHT)
+                        profile = p
+                        VoicePreferences.setProfile(context, p)
+                        preview(p)
+                    },
+                    trailing = {
+                        IconButton(onClick = {
+                            if (playing == p) {
+                                tts.stop(); playing = null
+                            } else {
+                                // Preview must sound like the profile, so select it first.
+                                profile = p
+                                VoicePreferences.setProfile(context, p)
+                                preview(p)
+                            }
+                        }) {
+                            Icon(
+                                imageVector = if (playing == p) Icons.Default.Stop
+                                else Icons.Default.PlayArrow,
+                                contentDescription = "Preview ${p.label} voice",
+                                tint = scheme.textPrimary,
+                            )
+                        }
+                    },
+                )
+            }
+        }
+
+        MonoSectionLabel("Persona", scheme)
+        MonoCardGroup(scheme) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SliderRow(
+                    label = "Caring / friendly",
+                    valueText = "${(intensity * 100).toInt()}%",
+                    value = intensity,
+                    range = 0f..1f,
+                    scheme = scheme,
+                ) { v ->
+                    intensity = v
+                    VoicePreferences.setPersonaIntensity(context, v)
+                }
+                Text(
+                    text = VoicePreferences.personaPrompt(context),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.textSecondary,
+                )
+            }
+        }
+        Hint(
+            "Saved and sent with the system prompt. Warmth stays friendly and platonic. " +
+                "Gemini Live picks it up on the next session.",
+            scheme,
+        )
+
+        MonoSectionLabel("Speed & pitch", scheme)
+        MonoCardGroup(scheme) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SliderRow(
+                    label = "Speed",
+                    valueText = "%.2f×".format(speed),
+                    value = speed,
+                    range = VoicePreferences.SPEED_MIN..VoicePreferences.SPEED_MAX,
+                    scheme = scheme,
+                ) { v ->
+                    speed = v
+                    VoicePreferences.setSpeed(context, v)
+                }
+                SliderRow(
+                    label = "Pitch",
+                    valueText = "%.2f×".format(pitch),
+                    value = pitch,
+                    range = VoicePreferences.PITCH_MIN..VoicePreferences.PITCH_MAX,
+                    scheme = scheme,
+                ) { v ->
+                    pitch = v
+                    VoicePreferences.setPitch(context, v)
+                }
+            }
+        }
+        Hint(
+            "Speed applies to every voice. Pitch applies to the phone's built-in voice " +
+                "(Hindi replies and previews); downloaded Piper voices keep their own pitch.",
+            scheme,
+        )
+    }
+}
+
+/** Wake word + continuous hands-free toggles, surfaced here as well as in Settings. */
+@Composable
+private fun HandsFreeSection(scheme: MonoScheme) {
+    val context = LocalContext.current
+    val wakeWordEnabled by ThemeManager.enableWakeWord.collectAsState()
+    var continuous by remember { mutableStateOf(VoicePreferences.continuousMode(context)) }
+
+    Column {
+        MonoSectionLabel("Hands-free", scheme)
+        MonoCardGroup(scheme) {
+            MonoRow(
+                icon = Icons.Default.Hearing,
+                title = "\"Wake up AURA\" wake word",
+                subtitle = "Always listening for the wake phrase",
+                trailing = {
+                    MonoSwitch(
+                        checked = wakeWordEnabled,
+                        onCheckedChange = { enabled ->
+                            ThemeManager.updateWakeWord(enabled)
+                            if (enabled) WakeWordListeningService.start(context)
+                            else WakeWordListeningService.stop(context)
+                        },
+                        scheme = scheme,
+                    )
+                },
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Default.Mic,
+                title = "Continuous conversation",
+                subtitle = "Mic re-opens after every reply and stays open",
+                trailing = {
+                    MonoSwitch(
+                        checked = continuous,
+                        onCheckedChange = { enabled ->
+                            continuous = enabled
+                            VoicePreferences.setContinuousMode(context, enabled)
+                        },
+                        scheme = scheme,
+                    )
+                },
+            )
+        }
+        Hint(
+            "Say \"ruko\" / \"pause\" to pause, \"band karo\" / \"stop\" to stop, " +
+                "\"chalu karo\" / \"continue\" to resume, \"settings kholo\" for settings. " +
+                "Wake word needs microphone permission and uses battery while listening.",
+            scheme,
+        )
+    }
+}
+
+@Composable
+private fun SliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    scheme: MonoScheme,
+    onChange: (Float) -> Unit,
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.textPrimary,
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.textSecondary,
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = scheme.textPrimary,
+                activeTrackColor = scheme.textPrimary,
+                inactiveTrackColor = scheme.divider,
+            ),
+        )
     }
 }
