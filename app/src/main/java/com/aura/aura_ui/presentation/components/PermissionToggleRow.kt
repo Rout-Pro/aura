@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aura.aura_ui.presentation.permissions.AuraPermission
 import com.aura.aura_ui.presentation.permissions.ToggleAction
 import com.aura.aura_ui.presentation.permissions.toggleAction
@@ -56,18 +57,23 @@ fun PermissionToggleRow(
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(scheme.chip),
+                .size(40.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(scheme.chip)
+                .androidx.compose.foundation.border(
+                    1.dp,
+                    LiquidGlass.StrokeSoft,
+                    RoundedCornerShape(13.dp),
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = scheme.chipContent, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = scheme.chipContent, modifier = Modifier.size(19.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     permission.title,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
                     color = scheme.textPrimary,
                 )
                 if (!granted) BloodDot(size = 6.dp)
@@ -94,6 +100,7 @@ fun PermissionToggleRow(
             }
         }
         AuraSwitch(
+            showStateLabel = true,
             checked = ui.checked,
             onCheckedChange = { desired ->
                 when (toggleAction(permission, granted, desired)) {
