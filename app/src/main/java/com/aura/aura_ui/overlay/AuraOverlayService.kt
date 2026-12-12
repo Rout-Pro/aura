@@ -771,6 +771,25 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // Someone opening AURA and asking for something IS the hand-back; making them say
         // "continue" first, to continue nothing, is a dead end dressed up as safety.
         if (lock.isPausedByHuman) lock.resume()
+
+        // Eval-harness tasks are not the user's commands: they must not land
+        // in "Aaj ki baatein" on Home, and must not set real reminders.
+        val isUserCommand = harnessTaskText != text
+        if (isUserCommand) {
+            // Home's recent-commands list. Recorded HERE, the one funnel voice,
+            // typed, quick-chip and re-run commands all pass through — after
+            // ask_user answers and control utterances ("pause") were peeled
+            // off above, so only real, repeatable commands are stored.
+            runCatching {
+                com.aura.aura_ui.data.preferences.RecentCommandsStore.record(this, text)
+            }.onFailure { Log.w(TAG, "recent command not recorded: ${it.message}") }
+
+            // Reminder fast-path: "10 minute baad yaad dilana" is set locally
+            // into the same store/scheduler the agent's set_reminder tool uses,
+            // instead of hoping the model calls the tool. Anything the parser
+            // is not sure about falls through to the agent unchanged.
+            if (handleVoiceReminder(text)) return
+        }
         lock.noteTaskStarted(text)
 
         val remember = harnessTaskText != text
@@ -837,6 +856,42 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // Speak the answer (a Q&A reply, or the automation's completion summary). TTS
         // owns the terminal phase: RESPONDING while speaking → IDLE when done.
         respondWithVoice(reply)
+    }
+
+    /**
+     * Set a clear relative-time reminder ("10 minute baad mujhe paani peene ka
+     * yaad dilana") without an LLM round trip, into the same commitment store
+     * + [com.aura.aura_ui.agent.memory.ReminderScheduler] the agent's
+     * set_reminder tool writes to — one reminder system, two doors.
+     *
+     * @return true when the reminder was stored and confirmed out loud, so the
+     *   caller must not start an agent run. False (not a reminder shape, or
+     *   the store failed) leaves the utterance to the agent exactly as before;
+     *   nothing is shown or spoken on that path, so a failure can never read
+     *   as a reminder that was set but will not ring.
+     */
+    private suspend fun handleVoiceReminder(text: String): Boolean {
+        val parsed = com.aura.aura_ui.agent.memory.VoiceReminderParser.parse(text)
+            ?: return false
+        val dueAt = System.currentTimeMillis() + parsed.delayMs
+        val stored = runCatching {
+            com.aura.aura_ui.agent.memory.memoryService(this).remind(parsed.text, dueAt)
+        }.onFailure { Log.w(TAG, "voice reminder not stored: ${it.message}") }
+            .isSuccess
+        if (!stored) return false
+
+        val delay = com.aura.aura_ui.agent.memory.VoiceReminderParser
+            .spokenDelay(parsed.delayMs, parsed.hindi)
+        val reply = if (parsed.hindi) {
+            "Theek hai, $delay baad yaad dila dungi: ${parsed.text}"
+        } else {
+            "Done, I'll remind you in $delay: ${parsed.text}"
+        }
+        Log.i(TAG, "Voice reminder set for +${parsed.delayMs}ms: \"${parsed.text}\"")
+        conversationViewModel.addUserMessage(text)
+        conversationViewModel.addAssistantMessage(reply)
+        respondWithVoice(reply)
+        return true
     }
 
     /**
@@ -974,6 +1029,13 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             conversationViewModel.updatePhase(ConversationPhase.IDLE)
             return
         }
+        // On hold the reply stays text-only (already in the chat); speaking
+        // it would defeat the hold. Mute does NOT silence AURA — call mute
+        // is mic-only.
+        if (com.aura.aura_ui.services.VoiceSessionControls.held) {
+            conversationViewModel.updatePhase(ConversationPhase.IDLE)
+            return
+        }
         conversationViewModel.updatePhase(ConversationPhase.THINKING)
         // Half-duplex: the mic stays closed while AURA speaks. Replies play as loud media audio,
         // which the hardware echo canceller ignores, so an open mic would hear AURA and cut it off.
@@ -1005,6 +1067,14 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      * can continue hands-free; wind down to IDLE if they don't.
      */
     private fun startFollowUpWindow() {
+        // Muted/held: no follow-up mic. The call controls stay up (muted/held
+        // count as an active session) so Unmute/Resume can reopen it.
+        if (com.aura.aura_ui.services.VoiceSessionControls.muted ||
+            com.aura.aura_ui.services.VoiceSessionControls.held
+        ) {
+            conversationViewModel.updatePhase(ConversationPhase.IDLE)
+            return
+        }
         // "band karo"/"stop" must actually stop: no follow-up mic after that reply,
         // even in continuous mode.
         if (suppressFollowUpOnce) {
@@ -1167,6 +1237,12 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      */
     private fun startCascadeListening(phase: ConversationPhase = ConversationPhase.LISTENING): Boolean {
         if (liveActive()) return false
+        // Muted/held from the notification: the mic stays closed until the
+        // user unmutes/resumes (or taps the mic, which clears both).
+        if (com.aura.aura_ui.services.VoiceSessionControls.muted ||
+            com.aura.aura_ui.services.VoiceSessionControls.held
+        ) return false
+        if (sttActive) return true
         // Moonshine is English-only: Hindi/Hinglish must use the hi-IN SpeechRecognizer
         // path (VoiceCaptureController), never this cascade.
         if (!isAgentConfigured() || !localStt.isUsableForChosenLanguage() || !localStt.hasMicPermission()) return false
@@ -1281,6 +1357,10 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
 
         windowManager = windowManagerContext().getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+        // Call-style notification controls (Mute/Hold/End) drive this
+        // service's session through VoiceSessionControls.
+        com.aura.aura_ui.services.VoiceSessionControls.register(sessionControlsHandler)
 
         // Create notification channel
         createNotificationChannel()
@@ -1546,6 +1626,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        com.aura.aura_ui.services.VoiceSessionControls.unregister(sessionControlsHandler)
         super.onDestroy()
         
         // Cleanup
@@ -1754,6 +1835,10 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             }
 
             if (voiceCaptureController != null) {
+                // Muted/held session: showing the panel must not reopen the mic.
+                if (com.aura.aura_ui.services.VoiceSessionControls.muted ||
+                    com.aura.aura_ui.services.VoiceSessionControls.held
+                ) return@launch
                 // A fresh session is already greeting and will open the mic itself.
                 if (conversationViewModel.state.value.conversationState != ConversationPhase.IDLE) return@launch
                 if (!startCascadeListening()) {
@@ -1824,6 +1909,9 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
             _isOverlayVisible.value = false
             _isMinimized.value = false
+            // The conversation ends with the panel: mute/hold never leak
+            // into the next session or pin the call controls up.
+            com.aura.aura_ui.services.VoiceSessionControls.reset()
             updateNotification(false)
 
             Log.i(TAG, "Overlay hidden")
@@ -1912,6 +2000,133 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         }
     }
     
+    /**
+     * End the voice session and dismiss the panel — the overlay's own
+     * dismiss button and the notification's End button share this exact
+     * teardown, so the two can never drift apart.
+     */
+    private fun dismissVoiceSession() {
+        val phase = conversationViewModel.state.value.conversationState
+        Log.i(TAG, "dismissVoiceSession phase=$phase sttActive=$sttActive")
+        // Cancel any ongoing operation and hide
+        when (phase) {
+            ConversationPhase.LISTENING -> {
+                followUpJob?.cancel()
+                if (sttActive) {
+                    sttActive = false
+                    localStt.cancel()
+                    audioAmplitude.floatValue = 0f
+                }
+                if (liveActive()) liveCancelCapture() else voiceCaptureController?.cancelCapture()
+                conversationViewModel.resetToIdle()
+            }
+            ConversationPhase.THINKING, ConversationPhase.RESPONDING -> {
+                interruptTurn(cancelRun = true)
+                conversationViewModel.resetToIdle()
+            }
+            else -> { }
+        }
+        // Restore the non-focusable window so the dismissed/minimized overlay
+        // never holds the global input/focus channel.
+        deactivateTextInput()
+        // Always return to PASSIVE so wake word re-arms after dismiss
+        ListeningModeController.getInstance(this@AuraOverlayService).transitionToPassive()
+        hide(this@AuraOverlayService)
+    }
+
+    // ── Call-style session controls (notification Mute/Hold/End) ──────────
+
+    private val sessionControlsHandler =
+        object : com.aura.aura_ui.services.VoiceSessionControls.Handler {
+            override fun onMuteChanged(muted: Boolean) = runOnMain { applyMute(muted) }
+            override fun onHoldChanged(held: Boolean) = runOnMain { applyHold(held) }
+            override fun onEndSession() = runOnMain {
+                Log.i(TAG, "End pressed on notification — ending voice session")
+                dismissVoiceSession()
+                // Panel was already gone (attach-only instance): don't leave a
+                // stale phase pinning the call controls up.
+                if (!_isOverlayVisible.value) {
+                    com.aura.aura_ui.services.VoiceStatusRegistry.set(
+                        com.aura.aura_ui.services.AuraStatus.Idle,
+                    )
+                    com.aura.aura_ui.services.VoiceStatusRegistry.setAudioLevel(0f)
+                }
+            }
+        }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block()
+        else Handler(Looper.getMainLooper()).post(block)
+    }
+
+    /**
+     * Notification Mute/Unmute. Live: gate the mic stream in the controller
+     * (session stays up). Cascade/legacy: stop the open capture without
+     * running it; unmute reopens the mic if the session is sitting idle.
+     * Mute never silences AURA's own voice — that is what Hold is for.
+     */
+    private fun applyMute(muted: Boolean) {
+        Log.i(TAG, "applyMute($muted) live=${liveActive()}")
+        if (liveActive()) {
+            companionLiveController?.setMicMuted(muted)
+            return
+        }
+        if (muted) {
+            followUpJob?.cancel()
+            when {
+                sttActive -> {
+                    sttActive = false
+                    localStt.cancel()
+                    audioAmplitude.floatValue = 0f
+                    if (conversationViewModel.state.value.conversationState ==
+                        ConversationPhase.LISTENING
+                    ) {
+                        conversationViewModel.updatePhase(ConversationPhase.IDLE)
+                    }
+                }
+                conversationViewModel.state.value.conversationState ==
+                    ConversationPhase.LISTENING -> voiceCaptureController?.cancelCapture()
+            }
+        } else {
+            reopenMicIfIdle()
+        }
+    }
+
+    /**
+     * Notification Hold/Resume. Live: gate mic + drop model audio in the
+     * controller. Cascade/legacy: silence capture and any reply in flight
+     * (the agent run itself is left alone; its reply lands text-only via
+     * [respondWithVoice]'s hold gate). Resume reopens the mic if idle.
+     */
+    private fun applyHold(held: Boolean) {
+        Log.i(TAG, "applyHold($held) live=${liveActive()}")
+        if (liveActive()) {
+            companionLiveController?.setHeld(held)
+            return
+        }
+        if (held) {
+            interruptTurn(cancelRun = false)
+            val phase = conversationViewModel.state.value.conversationState
+            if (phase == ConversationPhase.LISTENING ||
+                phase == ConversationPhase.RESPONDING
+            ) {
+                conversationViewModel.updatePhase(ConversationPhase.IDLE)
+            }
+        } else {
+            reopenMicIfIdle()
+        }
+    }
+
+    /** Unmute/Resume: reopen the mic only from a genuinely idle, visible panel. */
+    private fun reopenMicIfIdle() {
+        if (!_isOverlayVisible.value || _isMinimized.value) return
+        if (com.aura.aura_ui.services.VoiceSessionControls.muted ||
+            com.aura.aura_ui.services.VoiceSessionControls.held
+        ) return
+        if (conversationViewModel.state.value.conversationState != ConversationPhase.IDLE) return
+        if (!startCascadeListening()) voiceCaptureController?.startCapture()
+    }
+
     /**
      * Restore the overlay after automation completes.
      * Ensures execution on main thread since it modifies views.
@@ -2704,65 +2919,57 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
         // Create callbacks
         val overlayCallbacks = VoiceAssistantCallbacks(
-            onDismiss = {
-                Log.i(TAG, "onDismiss phase=${conversationState.conversationState} sttActive=$sttActive")
-                // Cancel any ongoing operation and hide
-                when (conversationState.conversationState) {
-                    ConversationPhase.LISTENING -> {
-                        followUpJob?.cancel()
-                        if (sttActive) {
-                            sttActive = false
-                            localStt.cancel()
-                            audioAmplitude.floatValue = 0f
-                        }
-                        if (liveActive()) liveCancelCapture() else voiceCaptureController?.cancelCapture()
-                        conversationViewModel.resetToIdle()
-                    }
-                    ConversationPhase.THINKING, ConversationPhase.RESPONDING -> {
-                        interruptTurn(cancelRun = true)
-                        conversationViewModel.resetToIdle()
-                    }
-                    else -> { }
-                }
-                // Restore the non-focusable window so the dismissed/minimized overlay
-                // never holds the global input/focus channel.
-                deactivateTextInput()
-                // Always return to PASSIVE so wake word re-arms after dismiss
-                ListeningModeController.getInstance(this@AuraOverlayService).transitionToPassive()
-                hide(this@AuraOverlayService)
-            },
+            onDismiss = { dismissVoiceSession() },
             onMicClick = {
                 val phase = conversationState.conversationState
                 Log.i(TAG, "onMicClick phase=$phase sttActive=$sttActive")
-                when {
-                    // In-progress push-to-talk capture → stop + transcribe (manual stop;
-                    // voice-activity detection also auto-stops). Works from any phase.
-                    sttActive -> stopListeningAndRun()
-                    // Gemini Live owns the mic when active.
-                    liveActive() && phase == ConversationPhase.LISTENING -> liveCancelCapture()
-                    liveActive() -> liveStartCapture()
-                    // Legacy Android STT mid-listen → stop.
-                    phase == ConversationPhase.LISTENING -> voiceCaptureController?.stopCapture()
-                    // Tap while AURA talks or works = "stop and listen to me" (there is no voice
-                    // barge-in). A pending ask_user question keeps its run: the user is answering it.
-                    phase == ConversationPhase.THINKING || phase == ConversationPhase.RESPONDING -> {
-                        val answering = AskUserBroker.shared.pending.value != null
-                        interruptTurn(cancelRun = !answering)
-                        if (!answering) {
-                            releaseAgentControl()
-                            // A cancelled run never completes its steps; drop them or they spin forever.
-                            conversationViewModel.clearAgentSteps()
-                        }
-                        conversationViewModel.resetToIdle()
-                        if (!startCascadeListening()) voiceCaptureController?.startCapture()
+                // Muted/held from the notification: a mic tap means "I want
+                // to talk" — clear both (the handler reopens the mic) instead
+                // of the mid-session mic behaviour below, which would end a
+                // muted Live session. Mid-think/reply the tap keeps its
+                // interrupt meaning, just with the flags cleared first.
+                if ((com.aura.aura_ui.services.VoiceSessionControls.muted ||
+                        com.aura.aura_ui.services.VoiceSessionControls.held) &&
+                    phase != ConversationPhase.THINKING &&
+                    phase != ConversationPhase.RESPONDING
+                ) {
+                    com.aura.aura_ui.services.VoiceSessionControls.clearMuteAndHold()
+                } else {
+                    if (com.aura.aura_ui.services.VoiceSessionControls.muted ||
+                        com.aura.aura_ui.services.VoiceSessionControls.held
+                    ) {
+                        com.aura.aura_ui.services.VoiceSessionControls.clearMuteAndHold()
                     }
-                    // Otherwise START. Treat IDLE *and* a stale ERROR (from the retired
-                    // Python connection) as "ready to listen".
-                    else -> {
-                        // Cascade (Silero VAD → Moonshine → agent) once the speech model
-                        // is downloaded, else Android's on-device SpeechRecognizer.
-                        if (!startCascadeListening()) {
-                            voiceCaptureController?.startCapture()
+                    when {
+                        // In-progress push-to-talk capture → stop + transcribe (manual stop;
+                        // voice-activity detection also auto-stops). Works from any phase.
+                        sttActive -> stopListeningAndRun()
+                        // Gemini Live owns the mic when active.
+                        liveActive() && phase == ConversationPhase.LISTENING -> liveCancelCapture()
+                        liveActive() -> liveStartCapture()
+                        // Legacy Android STT mid-listen → stop.
+                        phase == ConversationPhase.LISTENING -> voiceCaptureController?.stopCapture()
+                        // Tap while AURA talks or works = "stop and listen to me" (there is no voice
+                        // barge-in). A pending ask_user question keeps its run: the user is answering it.
+                        phase == ConversationPhase.THINKING || phase == ConversationPhase.RESPONDING -> {
+                            val answering = AskUserBroker.shared.pending.value != null
+                            interruptTurn(cancelRun = !answering)
+                            if (!answering) {
+                                releaseAgentControl()
+                                // A cancelled run never completes its steps; drop them or they spin forever.
+                                conversationViewModel.clearAgentSteps()
+                            }
+                            conversationViewModel.resetToIdle()
+                            if (!startCascadeListening()) voiceCaptureController?.startCapture()
+                        }
+                        // Otherwise START. Treat IDLE *and* a stale ERROR (from the retired
+                        // Python connection) as "ready to listen".
+                        else -> {
+                            // Cascade (Silero VAD → Moonshine → agent) once the speech model
+                            // is downloaded, else Android's on-device SpeechRecognizer.
+                            if (!startCascadeListening()) {
+                                voiceCaptureController?.startCapture()
+                            }
                         }
                     }
                 }
