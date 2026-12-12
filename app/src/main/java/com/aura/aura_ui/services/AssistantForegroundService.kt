@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import javax.inject.Inject
 
@@ -98,7 +99,7 @@ class AssistantForegroundService : LifecycleService() {
      * [onDestroy]. Reachable from the local network only (see `WebRtcTransport`). The bridges
      * passed in keep `:mcp-server` from reaching into app internals.
      */
-    private val mcpServerController by lazy {
+    private val mcpControllerDelegate = lazy {
         // Phase 10B — share one ScreenshotBridge between the server and
         // the session logger so they both see the same MediaProjection.
         val sharedScreenshotBridge = AppScreenshotBridge(applicationContext)
@@ -193,6 +194,8 @@ class AssistantForegroundService : LifecycleService() {
         )
     }
 
+    private val mcpServerController: McpServerController by mcpControllerDelegate
+
     // Distinct from AuraOverlayService's NOTIFICATION_ID = 1001 — they're both
     // foreground services in the same package, so notification IDs must not collide
     // or they'll overwrite each other.
@@ -275,7 +278,7 @@ class AssistantForegroundService : LifecycleService() {
                 if (RemoteGateManager.isBlocked()) {
                     Log.e("AuraAgentSpike", "MCP start refused: remote gate is blocking")
                 } else {
-                    mcpServerController.startWebRtc(this@AssistantForegroundService)
+                    startMcpServerAsync()
                 }
                 return
             }
@@ -509,56 +512,48 @@ class AssistantForegroundService : LifecycleService() {
         // The on-device MCP server, reachable from the local network only. Started
         // here so a PC that is already paired reconnects without the user opening
         // the app. Failure is non-fatal: voice still works, and MCP Center shows why.
-        if (RemoteGateManager.isBlocked()) {
-            // Blocked (kill switch, blocklist, version floor): no MCP server. GateEnforcer
-            // also stops this service; this covers the start that races it.
-            Log.w("AssistantService", "Remote gate blocks AURA — not starting the MCP server")
-        } else {
-            runCatching { mcpServerController.startWebRtc(this) }
-                .onFailure { Log.w("AssistantService", "WebRTC MCP auto-start failed (non-fatal)", it) }
-        }
-
-        // Perception warm-up + per-device EP calibration off the critical path.
-        // First launch benchmarks XNNPACK/NNAPI/CPU and persists the winner;
-        // later launches just rebuild it. Non-fatal — perceive_screen still works
-        // (it lazily prepares) if this fails.
+        //
+        // Construction + start run on Dispatchers.Default, NOT the main thread:
+        // building the controller wires ~15 bridges (browser, deep links, trusted
+        // clients, perception…) and startWebRtc binds a LAN socket synchronously.
+        // All of that used to run inside onCreate on the main thread, competing
+        // with the first frame on every cold start — a large share of the lag
+        // felt when returning from a system permission screen. The foreground
+        // notification above is already posted, so nothing here is time-critical.
+        // The health/approval/chip collectors start only after construction, so
+        // they cannot block the main thread on the lazy either.
         lifecycleScope.launch(Dispatchers.Default) {
+            val controller = mcpServerController
+            if (RemoteGateManager.isBlocked()) {
+                // Blocked (kill switch, blocklist, version floor): no MCP server. GateEnforcer
+                // also stops this service; this covers the start that races it.
+                Log.w("AssistantService", "Remote gate blocks AURA — not starting the MCP server")
+            } else {
+                runCatching { controller.startWebRtc(this@AssistantForegroundService) }
+                    .onFailure { Log.w("AssistantService", "WebRTC MCP auto-start failed (non-fatal)", it) }
+            }
+
+            // Perception warm-up + per-device EP calibration off the critical path.
+            // First launch benchmarks XNNPACK/NNAPI/CPU and persists the winner;
+            // later launches just rebuild it. Non-fatal — perceive_screen still works
+            // (it lazily prepares) if this fails.
             runCatching { perceptionBridge.warmUp() }
                 .onFailure { Log.w("AssistantService", "Perception warm-up failed (non-fatal)", it) }
-        }
 
-        // Phase 10B — daily cleanup of session logs older than the retention window.
-        // Idempotent via WorkManager unique-name + KEEP policy: safe to call every boot.
-        com.aura.aura_ui.mcp.log.McpLogCleanupWorker.schedule(applicationContext)
-
-        // M2 — daily memory consolidation (30-day TTL decay + de-dup + cap). Same
-        // idempotent unique-name/KEEP pattern as the log cleanup above.
-        com.aura.aura_ui.agent.memory.MemoryConsolidationWorker.schedule(applicationContext)
-
-        // Mirror the controller's health flow into the process-global registry so
-        // the MCP Center screen sees state changes even after this service dies
-        // and gets revived. Cheap forwarder — one collector for the lifetime of
-        // the service.
-        lifecycleScope.launch {
-            mcpServerController.health.collect { state ->
-                com.aura.aura_ui.mcp.McpHealthRegistry.publish(state)
+            // Phase 10B — daily cleanup of session logs older than the retention window.
+            // Idempotent via WorkManager unique-name + KEEP policy: safe to call every boot.
+            // Here rather than onCreate: first WorkManager.getInstance() does disk IO.
+            runCatching {
+                com.aura.aura_ui.mcp.log.McpLogCleanupWorker.schedule(applicationContext)
             }
-        }
-        
-        lifecycleScope.launch {
-            mcpServerController.webRtcApprovalRequest.collect { request ->
-                com.aura.aura_ui.mcp.McpHealthRegistry.publishApprovalRequest(request)
-                // The in-app dialog only exists while the MCP Center screen is on
-                // screen. A pairing request can arrive while the user is in any
-                // other app (or the phone is locked), so it also needs a system
-                // notification with its own Approve/Deny actions — not just a
-                // Compose dialog nobody is looking at.
-                if (request != null) {
-                    McpApprovalNotifier.show(this@AssistantForegroundService, request)
-                } else {
-                    McpApprovalNotifier.clear(this@AssistantForegroundService)
-                }
+
+            // M2 — daily memory consolidation (30-day TTL decay + de-dup + cap). Same
+            // idempotent unique-name/KEEP pattern as the log cleanup above.
+            runCatching {
+                com.aura.aura_ui.agent.memory.MemoryConsolidationWorker.schedule(applicationContext)
             }
+
+            withContext(Dispatchers.Main) { startMcpCollectors(controller) }
         }
 
         // Register ACTION_USER_PRESENT dynamically (manifest registration is
@@ -647,6 +642,64 @@ class AssistantForegroundService : LifecycleService() {
             }
         }
 
+
+        // Remote kill switch / blocklist / version floor: refresh on service start and
+        // every 15 min so a change reaches an install that stays running, not just fresh
+        // launches. A blocking result is acted on by GateEnforcer, which stops this
+        // service (and with it the MCP server), the wake word and the overlay.
+        lifecycleScope.launch {
+            while (isActive) {
+                remoteGateManager.refresh()
+                delay(GATE_RECHECK_INTERVAL_MS)
+            }
+        }
+    }
+
+    /**
+     * Start (or restart) the MCP server off the main thread: first access
+     * constructs the whole bridge stack and startWebRtc binds a socket
+     * synchronously. Explicit user/debug actions only — the auto-start path
+     * in onCreate does the same inside its background init.
+     */
+    private fun startMcpServerAsync() {
+        lifecycleScope.launch(Dispatchers.Default) {
+            runCatching { mcpServerController.startWebRtc(this@AssistantForegroundService) }
+                .onFailure { Log.w("AssistantService", "WebRTC MCP start failed (non-fatal)", it) }
+        }
+    }
+
+    /**
+     * Health / approval / chip collectors. Started on the main thread only
+     * after the controller has been constructed off it (see onCreate), so
+     * first access to the lazy never blocks the UI thread.
+     */
+    private fun startMcpCollectors(controller: McpServerController) {
+        // Mirror the controller's health flow into the process-global registry so
+        // the MCP Center screen sees state changes even after this service dies
+        // and gets revived. Cheap forwarder — one collector for the lifetime of
+        // the service.
+        lifecycleScope.launch {
+            controller.health.collect { state ->
+                com.aura.aura_ui.mcp.McpHealthRegistry.publish(state)
+            }
+        }
+        
+        lifecycleScope.launch {
+            controller.webRtcApprovalRequest.collect { request ->
+                com.aura.aura_ui.mcp.McpHealthRegistry.publishApprovalRequest(request)
+                // The in-app dialog only exists while the MCP Center screen is on
+                // screen. A pairing request can arrive while the user is in any
+                // other app (or the phone is locked), so it also needs a system
+                // notification with its own Approve/Deny actions — not just a
+                // Compose dialog nobody is looking at.
+                if (request != null) {
+                    McpApprovalNotifier.show(this@AssistantForegroundService, request)
+                } else {
+                    McpApprovalNotifier.clear(this@AssistantForegroundService)
+                }
+            }
+        }
+
         // Phase 9 — drive the Promoted Ongoing chip from the MCP server's
         // health combined with the live [AuraStatus] from [statusController].
         // The status controller is fed by [StatusToolPhaseSink] which fires
@@ -672,7 +725,7 @@ class AssistantForegroundService : LifecycleService() {
                 ActivitySnapshot(toolStatus, voiceStatus, automation, controls)
             }
             combine(
-                mcpServerController.health,
+                controller.health,
                 activity,
                 AppVisibilityRegistry.appInForeground,
                 com.aura.aura_ui.mcp.McpConnectionRegistry.clients,
@@ -724,17 +777,6 @@ class AssistantForegroundService : LifecycleService() {
                     notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
                 )
-            }
-        }
-
-        // Remote kill switch / blocklist / version floor: refresh on service start and
-        // every 15 min so a change reaches an install that stays running, not just fresh
-        // launches. A blocking result is acted on by GateEnforcer, which stops this
-        // service (and with it the MCP server), the wake word and the overlay.
-        lifecycleScope.launch {
-            while (isActive) {
-                remoteGateManager.refresh()
-                delay(GATE_RECHECK_INTERVAL_MS)
             }
         }
     }
@@ -896,12 +938,12 @@ class AssistantForegroundService : LifecycleService() {
                 if (RemoteGateManager.isBlocked()) {
                     com.aura.aura_ui.remote.GateEnforcer.openBlockScreen(this@AssistantForegroundService)
                 } else {
-                    mcpServerController.startWebRtc(this@AssistantForegroundService)
+                    startMcpServerAsync()
                 }
             }
             ACTION_MCP_STOP -> {
                 Log.i("AssistantService", "ACTION_MCP_STOP")
-                mcpServerController.stop()
+                if (mcpControllerDelegate.isInitialized()) mcpServerController.stop()
                 com.aura.aura_ui.mcp.McpHealthRegistry.publish(com.aura.mcp.McpServerHealth.Stopped)
                 com.aura.aura_ui.mcp.McpConnectionRegistry.clearAll()
                 // The MCP Center "Stop" button means "turn the server off" — the FGS
@@ -924,15 +966,15 @@ class AssistantForegroundService : LifecycleService() {
                 com.aura.aura_ui.mcp.McpConnectionRegistry.clearAll()
                 // startWebRtc is idempotent — it tears down the old transport first.
                 if (RemoteGateManager.isBlocked()) {
-                    mcpServerController.stop()
+                    if (mcpControllerDelegate.isInitialized()) mcpServerController.stop()
                 } else {
-                    mcpServerController.startWebRtc(this@AssistantForegroundService)
+                    startMcpServerAsync()
                 }
             }
             ACTION_MCP_DISCONNECT -> {
                 val key = intent.getStringExtra(EXTRA_SESSION_KEY)
                 Log.i("AssistantService", "ACTION_MCP_DISCONNECT key=$key")
-                if (!key.isNullOrEmpty()) {
+                if (!key.isNullOrEmpty() && mcpControllerDelegate.isInitialized()) {
                     mcpServerController.disconnectSession(key)
                     // The intercept's finally{} will call onDisconnect → registry
                     // remove(), but do a defensive remove here too so the UI
@@ -960,11 +1002,15 @@ class AssistantForegroundService : LifecycleService() {
                 Log.i("AssistantService", "ACTION_MCP_APPROVE_CONNECTION")
                 // The request's own onApprove() clears webRtcApprovalRequest back to
                 // null, which the collector below turns into McpApprovalNotifier.clear().
-                mcpServerController.webRtcApprovalRequest.value?.onApprove()
+                if (mcpControllerDelegate.isInitialized()) {
+                    mcpServerController.webRtcApprovalRequest.value?.onApprove()
+                }
             }
             ACTION_MCP_DENY_CONNECTION -> {
                 Log.i("AssistantService", "ACTION_MCP_DENY_CONNECTION")
-                mcpServerController.webRtcApprovalRequest.value?.onDeny()
+                if (mcpControllerDelegate.isInitialized()) {
+                    mcpServerController.webRtcApprovalRequest.value?.onDeny()
+                }
             }
             null -> {
                 // Service was restarted by START_STICKY after process kill.
@@ -984,7 +1030,10 @@ class AssistantForegroundService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        mcpServerController.stop()
+        // If background init never ran (gate-blocked start, immediate stop),
+        // do not construct the whole MCP stack on the main thread just to
+        // stop a server that never started.
+        if (mcpControllerDelegate.isInitialized()) mcpServerController.stop()
         // Tell the UI the server is gone — even if it's just this service dying
         // for restart, the registry should never lie about current state.
         com.aura.aura_ui.mcp.McpHealthRegistry.publish(com.aura.mcp.McpServerHealth.Stopped)
