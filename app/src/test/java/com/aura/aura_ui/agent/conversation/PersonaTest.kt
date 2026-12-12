@@ -241,5 +241,69 @@ class PersonaTest {
         assertTrue(low.contains("skip the jokes completely"))
     }
 
+    // ── character modes (v6 personality) ─────────────────────────────────────
+
+    @Test fun `no mode keeps the persona byte-identical`() {
+        assertEquals(anonymous, Persona.text(ownerName = null, mode = null))
+    }
+
+    @Test fun `female mode is warm and caring but firmly platonic`() {
+        val t = Persona.modeInstruction(PersonaMode.FEMALE, 0.9f).lowercase()
+        assertTrue(t.contains("warm, caring female companion"))
+        assertTrue(t.contains("purely friendly and platonic"))
+        assertTrue(t.contains("never romantic"))
+        assertTrue(t.contains("no pet names"))
+        // Natural Hinglish, not translated stiffness: mix mirroring + feminine self-forms.
+        assertTrue(t.contains("hinglish"))
+        assertTrue(t.contains("main kar dungi"))
+        assertTrue(t.contains("follow-up question"))
+    }
+
+    @Test fun `every mode refuses to pretend to be a person or build dependence`() {
+        for (mode in PersonaMode.entries) {
+            val t = Persona.modeInstruction(mode, 0.6f).lowercase()
+            assertTrue("$mode must stay platonic", t.contains("platonic"))
+            assertTrue("$mode must not claim to be a person", t.contains("not a real person"))
+            assertTrue("$mode must not build dependence", t.contains("without creating dependence"))
+            assertTrue("$mode must not invent memories", t.contains("never recite"))
+        }
+    }
+
+    @Test fun `male and neutral modes are clearly distinct from female`() {
+        val male = Persona.modeInstruction(PersonaMode.MALE, 0.6f).lowercase()
+        val neutral = Persona.modeInstruction(PersonaMode.NEUTRAL, 0.6f).lowercase()
+        assertTrue(male.contains("calm, steady male companion"))
+        assertTrue(male.contains("main kar dunga"))
+        assertTrue(neutral.contains("neutral, friendly companion"))
+        assertFalse(neutral.contains("female companion"))
+        assertFalse(male.contains("female companion"))
+    }
+
+    @Test fun `intensity scales warmth in every mode`() {
+        val plain = Persona.modeInstruction(PersonaMode.FEMALE, 0.1f).lowercase()
+        val warm = Persona.modeInstruction(PersonaMode.FEMALE, 0.9f).lowercase()
+        assertTrue(plain.contains("keep the warmth light"))
+        assertTrue(warm.contains("soft, caring and unhurried"))
+        assertFalse(plain.contains("soft, caring and unhurried"))
+    }
+
+    @Test fun `mode text keeps TTS hygiene and never guesses the user's gender`() {
+        for (mode in PersonaMode.entries) {
+            val t = Persona.modeInstruction(mode, 0.6f)
+            assertFalse(t.contains("- "))
+            assertFalse(t.contains("#"))
+            assertFalse(
+                "$mode uses gendered pronouns for the user",
+                Regex("""\b(he|him|his|she|her|hers)\b""", RegexOption.IGNORE_CASE).containsMatchIn(t),
+            )
+        }
+    }
+
+    @Test fun `persona with a mode carries the mode section once`() {
+        val out = Persona.text(ownerName = null, mode = PersonaMode.FEMALE, intensity = 0.6f)
+        assertTrue(out.contains("warm, caring female companion"))
+        assertTrue(out.contains(Persona.SENTINEL))
+    }
+
     private fun assertEquals(a: String, b: String) = org.junit.Assert.assertEquals(a, b)
 }
