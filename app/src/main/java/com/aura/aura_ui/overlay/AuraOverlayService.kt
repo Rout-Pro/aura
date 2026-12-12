@@ -814,7 +814,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             failure = t
             // Network down/slow: one honest line in the user's language instead of a
             // raw provider error read aloud.
-            if ($VP.isNetworkFailure(t)) $VP.offlineFallback(applicationContext)
+            if (com.aura.aura_ui.data.preferences.VoicePreferences.isNetworkFailure(t)) com.aura.aura_ui.data.preferences.VoicePreferences.offlineFallback(applicationContext)
             else t.message ?: "The on-device agent hit an error. Check Settings → Agent Brain."
         }
         com.aura.aura_ui.telemetry.AuraAnalytics.agentTask(
@@ -877,7 +877,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     putExtra("NAVIGATE_TO_SETTINGS", true)
                 }
                 startActivity(intent)
-                when ($VP.language(applicationContext)) {
+                when (com.aura.aura_ui.data.preferences.VoicePreferences.language(applicationContext)) {
                     com.aura.aura_ui.data.preferences.VoiceLanguage.HINDI ->
                         "सेटिंग्स खोल रही हूँ।"
                     com.aura.aura_ui.data.preferences.VoiceLanguage.HINGLISH_AUTO ->
@@ -1031,7 +1031,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             AskUserBroker.shared.pending.first { it == null }
             // Continuous conversation: the mic stays open until the user says
             // "band karo"/"stop" or dismisses the overlay — no idle wind-down.
-            if ($VP.continuousMode(applicationContext)) return@launch
+            if (com.aura.aura_ui.data.preferences.VoicePreferences.continuousMode(applicationContext)) return@launch
             kotlinx.coroutines.delay(FOLLOW_UP_WINDOW_MS)
             // Nothing said → wind down to IDLE.
             if (sttActive &&
@@ -3023,10 +3023,10 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // English needs the Moonshine cascade to listen afterwards; Hindi/Hinglish
         // listen through the hi-IN recognizer, so no model download gates the greeting.
         if (!localStt.isUsableForChosenLanguage() &&
-            $VP.sttLanguageTag(applicationContext) == null
+            com.aura.aura_ui.data.preferences.VoicePreferences.sttLanguageTag(applicationContext) == null
         ) return
         val name = com.aura.aura_ui.agent.conversation.PersonaOwner.get(applicationContext)
-        val greeting = when ($VP.language(applicationContext)) {
+        val greeting = when (com.aura.aura_ui.data.preferences.VoicePreferences.language(applicationContext)) {
             com.aura.aura_ui.data.preferences.VoiceLanguage.HINDI ->
                 if (name != null) "नमस्ते $name, बताइए आज मैं आपकी क्या मदद करूँ?"
                 else "नमस्ते, बताइए आज मैं आपकी क्या मदद करूँ?"
