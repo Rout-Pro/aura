@@ -117,6 +117,17 @@
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- Owner SMS commands BLINK / FLASHLIGHT (torch only, no camera capture).
+         VIBRATE, POST_NOTIFICATIONS, MODIFY_AUDIO_SETTINGS,
+         ACCESS_NOTIFICATION_POLICY and QUERY_ALL_PACKAGES (OPEN command)
+         are already declared above. -->
+    <uses-permission android:name="android.permission.FLASHLIGHT" />
+    <!-- Owner SMS commands HOME/NOTIFICATIONS/QUICKSETTINGS/LOCK (accessibility
+         global actions), WAKE (WAKE_LOCK + TURN_SCREEN_ON), SAY (TTS),
+         ALARM/TIMER (SET_ALARM), CALLBACK (ACTION_DIAL, no CALL_PHONE),
+         BRIGHTNESS (WRITE_SETTINGS), DND (ACCESS_NOTIFICATION_POLICY),
+         MUSIC/YOUTUBE/SEARCH/NOTE/APPS/UPTIME/CHARGING/SIM need no extra
+         permission beyond those already declared above — none added here. -->
 
     <application
         android:name=".AuraApplication"
@@ -368,6 +379,24 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- 5) Telegram command channel: long-polls the owner's own bot
+             (getUpdates) and runs the same commands as owner SMS. Runs ONLY
+             while the "Telegram commands" toggle is ON and a bot token +
+             chat id are saved in Settings. specialUse (not dataSync, whose
+             6-hour/day cap on Android 15+ would kill polling);
+             FOREGROUND_SERVICE + FOREGROUND_SERVICE_SPECIAL_USE are already
+             declared above. -->
+        <service
+            android:name=".sms.TelegramCommandService"
+            android:enabled="true"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="telegram_remote_commands" />
+        </service>
 
     </application>
 
