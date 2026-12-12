@@ -1,11 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12+. Pairing tokens stay on this device: change together with
-     AppTrustedClients and backup_rules.xml. -->
+     AppTrustedClients and backup_rules.xml. Remote SMS config (owner number,
+     webhook, Telegram token) and the stored SMS log likewise never leave the
+     device via cloud backup or device transfer. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="aura_mcp_trust.xml" />
+        <exclude domain="sharedpref" path="remote_sms_config.xml" />
+        <exclude domain="sharedpref" path="remote_sms_store.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="aura_mcp_trust.xml" />
+        <exclude domain="sharedpref" path="remote_sms_config.xml" />
+        <exclude domain="sharedpref" path="remote_sms_store.xml" />
     </device-transfer>
 </data-extraction-rules>
