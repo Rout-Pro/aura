@@ -95,6 +95,11 @@ class WakeWordListeningService : Service() {
         fun start(context: Context) {
             // A blocked install must not keep the microphone open (see GateEnforcer).
             if (com.aura.aura_ui.remote.RemoteGateManager.isBlocked()) return
+            // Already listening: AuraApplication, the accessibility rebind and
+            // MainActivity can all ask within seconds of a process restart.
+            // A repeat start only re-delivers onStartCommand on the main
+            // thread (notification update, detector checks) for no change.
+            if (instance?.isWakeWordEnabled == true) return
             val intent = Intent(context, WakeWordListeningService::class.java).apply {
                 action = ACTION_START
             }
