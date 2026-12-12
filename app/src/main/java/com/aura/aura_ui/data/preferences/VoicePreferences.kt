@@ -9,6 +9,16 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
 
+/**
+ * Where AURA's voice plays. AUTO prefers a connected Bluetooth/wired headset and falls back
+ * to the phone speaker; PHONE_SPEAKER always uses the loudspeaker even with earbuds connected.
+ * Read by AudioOutputRouter on every routing decision, so a change applies to the next reply.
+ */
+enum class AudioOutputMode(val label: String, val blurb: String) {
+    AUTO("Auto", "Bluetooth first, phone speaker otherwise"),
+    PHONE_SPEAKER("Phone speaker", "Always the loudspeaker"),
+}
+
 /** Reply/listening language the user picked in Settings → Voice (or onboarding quick setup). */
 enum class VoiceLanguage(val label: String, val blurb: String) {
     ENGLISH("English", "Speak and reply in English"),
@@ -53,6 +63,7 @@ object VoicePreferences {
     private const val KEY_PITCH = "voice_pitch"
     private const val KEY_INTENSITY = "persona_intensity"
     private const val KEY_CONTINUOUS = "continuous_mode"
+    private const val KEY_AUDIO_OUTPUT = "audio_output_mode"
     private const val KEY_PERSONA_PROMPT = "persona_prompt"
     // Owned by VoiceSettingsScreen / CompanionConfig; written here only to keep engines in sync.
     private const val KEY_SELECTED_VOICE = "selected_voice_id"
@@ -127,6 +138,15 @@ object VoicePreferences {
 
     fun setContinuousMode(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_CONTINUOUS, enabled).apply()
+    }
+
+    /** Voice output routing choice (Settings → Voice → Audio output). Default Auto. */
+    fun audioOutputMode(context: Context): AudioOutputMode =
+        runCatching { AudioOutputMode.valueOf(prefs(context).getString(KEY_AUDIO_OUTPUT, null) ?: "") }
+            .getOrDefault(AudioOutputMode.AUTO)
+
+    fun setAudioOutputMode(context: Context, mode: AudioOutputMode) {
+        prefs(context).edit().putString(KEY_AUDIO_OUTPUT, mode.name).apply()
     }
 
     fun effectiveRate(context: Context): Float =
