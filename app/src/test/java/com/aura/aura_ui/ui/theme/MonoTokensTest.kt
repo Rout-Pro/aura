@@ -16,7 +16,7 @@ class MonoTokensTest {
     }
 
     @Test
-    fun `standard screen horizontal padding is 24dp`() {
-        assertEquals(24.dp, Mono.ScreenH)
+    fun `standard screen horizontal padding is 20dp`() {
+        assertEquals(20.dp, Mono.ScreenH)
     }
 }
