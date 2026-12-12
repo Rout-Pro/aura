@@ -30,8 +30,14 @@ fun memoryService(context: Context): EncryptedMemoryService =
  *
  * Fail-soft: any error → "" → the prompt is byte-for-byte what it was before this existed.
  */
-internal fun profileBlockOrEmpty(context: Context): String =
-    runCatching { ProfileBlock.render(UserProfileStore(context).load()) }.getOrDefault("")
+internal fun profileBlockOrEmpty(context: Context): String = runCatching {
+    // Profile (name/languages) + the Settings → Voice reply-language rule and persona,
+    // so the classic agent lane speaks with the same character as Gemini Live.
+    listOf(
+        ProfileBlock.render(UserProfileStore(context).load()),
+        com.aura.aura_ui.data.preferences.VoicePreferences.promptInstruction(context),
+    ).filter { it.isNotBlank() }.joinToString("\n\n")
+}.getOrDefault("")
 
 /**
  * The fenced remembered-context block for a run, or null when memory has nothing non-sensitive to
