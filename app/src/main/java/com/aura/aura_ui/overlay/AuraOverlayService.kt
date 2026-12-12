@@ -812,7 +812,10 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             Log.e(TAG, "On-device agent run failed: ${t.message}", t)
             releaseAgentControl()
             failure = t
-            t.message ?: "The on-device agent hit an error. Check Settings → Agent Brain."
+            // Network down/slow: one honest line in the user's language instead of a
+            // raw provider error read aloud.
+            if ($VP.isNetworkFailure(t)) $VP.offlineFallback(applicationContext)
+            else t.message ?: "The on-device agent hit an error. Check Settings → Agent Brain."
         }
         com.aura.aura_ui.telemetry.AuraAnalytics.agentTask(
             this, source, if (failure == null) "done" else "failed", steps, toolFailures,
@@ -850,6 +853,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             com.aura.aura_ui.services.VoiceControl.Command.STOP,
             -> {
                 lock.pause()
+                suppressFollowUpOnce = true
                 "Paused. Say continue when you're ready."
             }
 
@@ -864,6 +868,23 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             com.aura.aura_ui.services.VoiceControl.Command.DROP -> {
                 lock.dropTask()
                 "Dropped it. What would you like instead?"
+            }
+
+            com.aura.aura_ui.services.VoiceControl.Command.OPEN_SETTINGS -> {
+                // Same route as the overlay's settings button.
+                val intent = Intent(this@AuraOverlayService, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra("NAVIGATE_TO_SETTINGS", true)
+                }
+                startActivity(intent)
+                when ($VP.language(applicationContext)) {
+                    com.aura.aura_ui.data.preferences.VoiceLanguage.HINDI ->
+                        "सेटिंग्स खोल रही हूँ।"
+                    com.aura.aura_ui.data.preferences.VoiceLanguage.HINGLISH_AUTO ->
+                        "Settings khol rahi hoon."
+                    com.aura.aura_ui.data.preferences.VoiceLanguage.ENGLISH ->
+                        "Opening settings."
+                }
             }
         }
 
@@ -978,8 +999,23 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      * can continue hands-free; wind down to IDLE if they don't.
      */
     private fun startFollowUpWindow() {
-        if (!startCascadeListening(phase = ConversationPhase.LISTENING)) {
+        // "band karo"/"stop" must actually stop: no follow-up mic after that reply,
+        // even in continuous mode.
+        if (suppressFollowUpOnce) {
+            suppressFollowUpOnce = false
             conversationViewModel.updatePhase(ConversationPhase.IDLE)
+            return
+        }
+        if (!startCascadeListening(phase = ConversationPhase.LISTENING)) {
+            // No cascade (Hindi/Hinglish, or Moonshine not downloaded): the hi-IN /
+            // system recognizer is the follow-up mic, so hands-free still works.
+            if (isAgentConfigured() && localStt.hasMicPermission() &&
+                voiceCaptureController != null
+            ) {
+                voiceCaptureController?.startCapture()
+            } else {
+                conversationViewModel.updatePhase(ConversationPhase.IDLE)
+            }
             return
         }
         conversationViewModel.updatePhase(ConversationPhase.LISTENING)
@@ -993,6 +1029,9 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             // first { it == null } returns immediately when nothing pends, so the ordinary
             // follow-up is unchanged. The broker's own 120s deadline bounds this wait.
             AskUserBroker.shared.pending.first { it == null }
+            // Continuous conversation: the mic stays open until the user says
+            // "band karo"/"stop" or dismisses the overlay — no idle wind-down.
+            if ($VP.continuousMode(applicationContext)) return@launch
             kotlinx.coroutines.delay(FOLLOW_UP_WINDOW_MS)
             // Nothing said → wind down to IDLE.
             if (sttActive &&
@@ -1111,6 +1150,9 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     /** Follow-up countdown after TTS finishes; cancelled the moment anyone speaks. */
     private var followUpJob: kotlinx.coroutines.Job? = null
 
+    /** Set by a spoken pause/stop so the confirmation reply doesn't re-open the mic. */
+    private var suppressFollowUpOnce = false
+
     /**
      * Start (or restart) cascade listening. Used by the mic tap and by the follow-up
      * window after TTS ends.
@@ -1119,7 +1161,9 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      */
     private fun startCascadeListening(phase: ConversationPhase = ConversationPhase.LISTENING): Boolean {
         if (liveActive()) return false
-        if (!isAgentConfigured() || !localStt.isModelReady() || !localStt.hasMicPermission()) return false
+        // Moonshine is English-only: Hindi/Hinglish must use the hi-IN SpeechRecognizer
+        // path (VoiceCaptureController), never this cascade.
+        if (!isAgentConfigured() || !localStt.isUsableForChosenLanguage() || !localStt.hasMicPermission()) return false
         conversationViewModel.clearError()
         // Half-duplex: opening the mic always silences AURA first, or it would hear itself.
         if (ttsManagerLazy.isInitialized()) ttsManager.stop()
@@ -2975,14 +3019,32 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      * Skipped when the cascade can't listen afterwards (no speech model / agent / mic permission).
      */
     private fun greetLocally() {
-        if (liveActive() || !isAgentConfigured() || !localStt.isModelReady() || !localStt.hasMicPermission()) return
-        val greeting = when (java.time.LocalTime.now().hour) {
-            in 5..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            else -> "Good evening"
+        if (liveActive() || !isAgentConfigured() || !localStt.hasMicPermission()) return
+        // English needs the Moonshine cascade to listen afterwards; Hindi/Hinglish
+        // listen through the hi-IN recognizer, so no model download gates the greeting.
+        if (!localStt.isUsableForChosenLanguage() &&
+            $VP.sttLanguageTag(applicationContext) == null
+        ) return
+        val name = com.aura.aura_ui.agent.conversation.PersonaOwner.get(applicationContext)
+        val greeting = when ($VP.language(applicationContext)) {
+            com.aura.aura_ui.data.preferences.VoiceLanguage.HINDI ->
+                if (name != null) "नमस्ते $name, बताइए आज मैं आपकी क्या मदद करूँ?"
+                else "नमस्ते, बताइए आज मैं आपकी क्या मदद करूँ?"
+            com.aura.aura_ui.data.preferences.VoiceLanguage.HINGLISH_AUTO ->
+                if (name != null) "Hi $name, batao aaj main tumhari kya help karoon?"
+                else "Hi, batao aaj main tumhari kya help karoon?"
+            com.aura.aura_ui.data.preferences.VoiceLanguage.ENGLISH -> {
+                val part = when (java.time.LocalTime.now().hour) {
+                    in 5..11 -> "Good morning"
+                    in 12..16 -> "Good afternoon"
+                    else -> "Good evening"
+                }
+                if (name != null) "$part $name. What can I do for you?"
+                else "$part. What can I do for you?"
+            }
         }
-        // Cached: three fixed strings, so after the first open the greeting plays without the model.
-        respondWithVoice("$greeting. What can I do for you?", cache = true)
+        // Cached: fixed strings, so after the first open the greeting plays without the model.
+        respondWithVoice(greeting, cache = true)
     }
 
     /**
