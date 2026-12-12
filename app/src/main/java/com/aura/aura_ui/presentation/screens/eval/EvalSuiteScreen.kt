@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.screens.eval
 
+import com.aura.aura_ui.presentation.components.ambientGlow
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -83,7 +85,7 @@ fun EvalSuiteScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(scheme.canvas)
+            .ambientGlow()
             .padding(horizontal = 16.dp),
     ) {
         MonoTopBar(
