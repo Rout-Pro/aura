@@ -1,0 +1,236 @@
+package com.aura.aura_ui.automation.registry
+
+/**
+ * What AURA already knows about the apps people actually command by voice.
+ *
+ * This is a *capability* catalog, not a script library: each entry names the
+ * in-app destinations and controls the natural-language layer may drive
+ * deterministically, with the accessibility labels those controls carry in
+ * the real app. Anything not listed here is still launchable through the
+ * registry — it just has no known in-app actions, so in-app work falls to
+ * the model agent as before.
+ *
+ * Hard limits baked into the catalog:
+ *  - No read-messages / read-notifications capability anywhere. WhatsApp
+ *    entries are navigation only (chats/status tabs); nothing here reads a
+ *    conversation or a background notification.
+ *  - Send/post/delete actions carry `requiresConfirmation = true` and are
+ *    only ever fired after the user said the command *and* confirmed.
+ *  - No camera capture, screenshot or location action exists in this file.
+ *    Opening the Camera app is a plain launch; there is deliberately no
+ *    shutter action to tap.
+ *
+ * Deep links are listed only where the scheme is stable and public; they
+ * still pass through `AppDeepLinkBridge.openUri`'s allowlist at fire time.
+ * The curated `deeplink_catalog.json` entries ride along separately on
+ * [RegisteredApp.deepLinks].
+ */
+object KnownApps {
+
+    data class KnownApp(
+        val category: AppCategory,
+        val aliases: List<String> = emptyList(),
+        val actions: List<KnownAction> = emptyList(),
+    )
+
+    // Shared action shapes. Labels cover English UI first (the common case on
+    // Indian phones) plus the Hindi-UI variants where they are stable.
+    private fun reels(labels: List<String> = listOf("Reels", "रील्स")) =
+        KnownAction(id = "open_reels", label = "open Reels", nodeLabels = labels)
+
+    private fun shorts() =
+        KnownAction(id = "open_shorts", label = "open Shorts", nodeLabels = listOf("Shorts", "शॉर्ट्स"))
+
+    private fun like() =
+        KnownAction(id = "like", label = "like the current post", nodeLabels = listOf("Like", "पसंद करें"))
+
+    private fun home(labels: List<String> = listOf("Home", "होम")) =
+        KnownAction(id = "open_home", label = "go to Home tab", nodeLabels = labels)
+
+    private fun search(labels: List<String> = listOf("Search", "खोजें", "Explore and search")) =
+        KnownAction(id = "open_search", label = "open Search", nodeLabels = labels)
+
+    private fun profile(labels: List<String> = listOf("Profile", "प्रोफ़ाइल")) =
+        KnownAction(id = "open_profile", label = "open Profile", nodeLabels = labels)
+
+    private fun send(labels: List<String> = listOf("Send", "भेजें")) = KnownAction(
+        id = "send",
+        label = "send the typed message",
+        nodeLabels = labels,
+        requiresConfirmation = true,
+    )
+
+    private fun post(labels: List<String> = listOf("Post", "Share", "पोस्ट करें")) = KnownAction(
+        id = "post",
+        label = "publish the composed post",
+        nodeLabels = labels,
+        requiresConfirmation = true,
+    )
+
+    private val CATALOG: Map<String, KnownApp> = mapOf(
+        "com.instagram.android" to KnownApp(
+            category = AppCategory.SOCIAL,
+            aliases = listOf("insta", "ig", "instagram"),
+            actions = listOf(
+                reels(),
+                home(),
+                search(listOf("Search and explore", "Explore", "Search")),
+                profile(),
+                like(),
+                post(),
+            ),
+        ),
+        "com.google.android.youtube" to KnownApp(
+            category = AppCategory.VIDEO,
+            aliases = listOf("yt", "youtube"),
+            actions = listOf(
+                shorts(),
+                home(),
+                search(),
+                KnownAction(
+                    id = "open_subscriptions",
+                    label = "open Subscriptions",
+                    nodeLabels = listOf("Subscriptions", "सदस्यताएं"),
+                ),
+                like(),
+            ),
+        ),
+        "com.whatsapp" to KnownApp(
+            category = AppCategory.MESSAGING,
+            aliases = listOf("whatsapp", "wa"),
+            actions = listOf(
+                // Navigation only — deliberately no read/open-conversation action.
+                KnownAction(id = "open_chats", label = "open Chats tab", nodeLabels = listOf("Chats", "चैट")),
+                KnownAction(
+                    id = "open_status",
+                    label = "open Status/Updates tab",
+                    nodeLabels = listOf("Updates", "Status", "स्टेटस"),
+                ),
+                KnownAction(id = "open_calls", label = "open Calls tab", nodeLabels = listOf("Calls", "कॉल")),
+                send(),
+            ),
+        ),
+        "com.whatsapp.w4b" to KnownApp(
+            category = AppCategory.MESSAGING,
+            aliases = listOf("whatsapp business"),
+            actions = listOf(
+                KnownAction(id = "open_chats", label = "open Chats tab", nodeLabels = listOf("Chats", "चैट")),
+                send(),
+            ),
+        ),
+        "com.facebook.katana" to KnownApp(
+            category = AppCategory.SOCIAL,
+            aliases = listOf("fb", "facebook"),
+            actions = listOf(
+                reels(listOf("Reels", "Watch", "Video")),
+                home(),
+                search(),
+                profile(),
+                like(),
+                post(),
+            ),
+        ),
+        "com.android.chrome" to KnownApp(
+            category = AppCategory.BROWSER,
+            aliases = listOf("chrome", "browser"),
+            actions = listOf(
+                KnownAction(
+                    id = "new_tab",
+                    label = "open a new tab",
+                    nodeLabels = listOf("New tab", "नया टैब"),
+                ),
+                search(listOf("Search or type URL", "Search")),
+            ),
+        ),
+        "com.google.android.apps.bard" to KnownApp(
+            category = AppCategory.AI,
+            aliases = listOf("gemini"),
+            actions = listOf(
+                KnownAction(id = "new_chat", label = "start a new chat", nodeLabels = listOf("New chat", "नई चैट")),
+                send(),
+            ),
+        ),
+        "com.openai.chatgpt" to KnownApp(
+            category = AppCategory.AI,
+            aliases = listOf("chatgpt", "chat gpt", "gpt"),
+            actions = listOf(
+                KnownAction(id = "new_chat", label = "start a new chat", nodeLabels = listOf("New chat", "नई चैट")),
+                send(),
+            ),
+        ),
+        "org.telegram.messenger" to KnownApp(
+            category = AppCategory.MESSAGING,
+            aliases = listOf("telegram"),
+            actions = listOf(
+                KnownAction(id = "open_chats", label = "open Chats", nodeLabels = listOf("Chats", "चैट")),
+                send(),
+            ),
+        ),
+        "com.twitter.android" to KnownApp(
+            category = AppCategory.SOCIAL,
+            aliases = listOf("twitter", "x"),
+            actions = listOf(home(), search(), profile(), like(), post(listOf("Post", "पोस्ट करें"))),
+        ),
+        "com.spotify.music" to KnownApp(
+            category = AppCategory.MUSIC,
+            aliases = listOf("spotify"),
+            actions = listOf(home(), search()),
+        ),
+        "com.google.android.gm" to KnownApp(
+            category = AppCategory.PRODUCTIVITY,
+            aliases = listOf("gmail", "mail", "email"),
+            actions = listOf(
+                KnownAction(id = "compose", label = "compose a new email", nodeLabels = listOf("Compose", "लिखें")),
+                send(),
+            ),
+        ),
+        "com.google.android.apps.maps" to KnownApp(
+            category = AppCategory.MAPS,
+            aliases = listOf("maps", "google maps"),
+            actions = listOf(search(listOf("Search here", "Search"))),
+        ),
+        "com.android.vending" to KnownApp(
+            category = AppCategory.SHOPPING,
+            aliases = listOf("play store", "playstore"),
+            actions = listOf(search()),
+        ),
+        "com.google.android.apps.photos" to KnownApp(
+            category = AppCategory.PHOTOS,
+            aliases = listOf("photos", "gallery"),
+            actions = listOf(search(listOf("Search your photos", "Search"))),
+        ),
+        "com.android.settings" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("settings", "setting"),
+            actions = listOf(search(listOf("Search settings", "Search"))),
+        ),
+        // Camera: launch-only by design. No shutter/capture action exists, so
+        // no command in this layer can take a photo.
+        "com.android.camera" to KnownApp(category = AppCategory.SYSTEM, aliases = listOf("camera")),
+        "com.android.camera2" to KnownApp(category = AppCategory.SYSTEM, aliases = listOf("camera")),
+        "com.google.android.GoogleCamera" to KnownApp(category = AppCategory.SYSTEM, aliases = listOf("camera")),
+        "com.android.dialer" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("phone", "dialer", "call"),
+        ),
+        "com.google.android.dialer" to KnownApp(
+            category = AppCategory.SYSTEM,
+            aliases = listOf("phone", "dialer", "call"),
+        ),
+        "com.google.android.apps.messaging" to KnownApp(
+            category = AppCategory.MESSAGING,
+            aliases = listOf("messages", "sms"),
+            actions = listOf(send()),
+        ),
+        "com.android.mms" to KnownApp(
+            category = AppCategory.MESSAGING,
+            aliases = listOf("messages", "sms"),
+            actions = listOf(send()),
+        ),
+    )
+
+    fun forPackage(packageName: String): KnownApp? = CATALOG[packageName]
+
+    /** Packages with known in-app actions — the preamble lists these first. */
+    fun knownPackages(): Set<String> = CATALOG.keys
+}
