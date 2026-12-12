@@ -42,6 +42,15 @@ class LocalSttController(private val context: Context) {
     /** True once the on-device speech model is downloaded. */
     fun isModelReady(): Boolean = MoonshineStt.isAvailable(context)
 
+    /**
+     * True when this (English-only Moonshine) path may be used for the chosen voice
+     * language. Hindi/Hinglish must go through Android's SpeechRecognizer as hi-IN —
+     * feeding Hindi speech to Moonshine returns confident English gibberish.
+     */
+    fun isUsableForChosenLanguage(): Boolean =
+        isModelReady() &&
+            com.aura.aura_ui.data.preferences.VoicePreferences.sttLanguageTag(context) == null
+
     /** True if RECORD_AUDIO is granted (the overlay/service requests it elsewhere). */
     fun hasMicPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
