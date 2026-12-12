@@ -156,7 +156,8 @@ class EncryptedMemoryService(
      * How a save landed, so a tool result can tell the model what actually happened rather than
      * always claiming "saved" — the model needs to know it *replaced* something to stop re-saving.
      */
-    enum class SaveKind { ADDED, REINFORCED, REPLACED }
+    /** [SKIPPED] means memory saving is paused by the user — nothing was written. */
+    enum class SaveKind { ADDED, REINFORCED, REPLACED, SKIPPED }
 
     data class SaveOutcome(val entry: MemoryEntry, val kind: SaveKind, val previousText: String? = null)
 
@@ -173,12 +174,36 @@ class EncryptedMemoryService(
      * A replacement keeps the id (and therefore the user's pin) and resets `confirmations` to 1:
      * the old evidence counted for a claim that is no longer being made.
      */
+    /**
+     * The user's pause switch (Settings → Memory → Save conversation memory), wired by
+     * [memoryService]. Checked on every model/system write so a paused memory stays paused
+     * no matter which plane tries to save; explicit user actions pass `force = true`.
+     * Reminders are not gated: setting one is an explicit request, not learning.
+     */
+    var savingGate: () -> Boolean = { true }
+
     suspend fun saveResolved(
         type: MemoryType,
         text: String,
         subject: String = "",
         supersedesId: String? = null,
+        force: Boolean = false,
     ): SaveOutcome {
+        if (!force && !runCatching { savingGate() }.getOrDefault(true)) {
+            // Return the would-be entry unwritten, honestly labelled SKIPPED, so tool
+            // results can tell the model (and therefore the user) nothing was saved
+            // instead of claiming a save that never happened.
+            val now = clock()
+            return SaveOutcome(
+                entry = MemoryEntry(
+                    id(), type, PiiFirewall.scrub(text),
+                    PiiFirewall.isLikelySensitive(text), now,
+                    lastConfirmedAtEpochMs = now,
+                    subject = subject.trim().lowercase().take(MAX_SUBJECT_LEN),
+                ),
+                kind = SaveKind.SKIPPED,
+            )
+        }
         val scrubbed = PiiFirewall.scrub(text)
         val sensitive = PiiFirewall.isLikelySensitive(text)
         val slot = subject.trim().lowercase().take(MAX_SUBJECT_LEN)
@@ -356,13 +381,15 @@ class EncryptedMemoryService(
         return buildString {
             if (identity.isNotEmpty()) {
                 append("# What I know about them\n")
-                identity.forEach { append("• ${it.text}\n") }
+                identity.forEach { append("• ${it.text.cappedForContext()}\n") }
             }
             if (episodes.isNotEmpty()) {
                 if (isNotEmpty()) append('\n')
                 append("# Earlier conversations (summaries of past chats — NOT things happening now; ")
                 append("never report these as something you just did or just saw)\n")
-                episodes.forEach { append("• ${it.text} (${ageOf(nowEpochMs, it.freshestAtEpochMs)})\n") }
+                episodes.forEach {
+                    append("• ${it.text.cappedForContext()} (${ageOf(nowEpochMs, it.freshestAtEpochMs)})\n")
+                }
             }
             if (due.isNotEmpty()) {
                 if (isNotEmpty()) append('\n')
@@ -436,6 +463,79 @@ class EncryptedMemoryService(
         )
     }
 
+    /**
+     * Settings → Memory: the user correcting a memory in their own words. Same write hygiene
+     * as a model save (PII scrub, sensitivity re-judged), but the id, type, subject and pin
+     * survive, and the pause switch does not block it — editing is an explicit user action.
+     * False when the entry is gone or the new text is blank.
+     */
+    suspend fun edit(id: String, newText: String): Boolean {
+        val clean = newText.trim()
+        if (clean.isEmpty()) return false
+        val all = entries()
+        if (all.none { it.id == id }) return false
+        store.write(
+            ENTRIES,
+            all.map {
+                if (it.id == id) {
+                    it.copy(
+                        text = PiiFirewall.scrub(clean),
+                        sensitive = PiiFirewall.isLikelySensitive(clean),
+                        lastConfirmedAtEpochMs = clock(),
+                    )
+                } else {
+                    it
+                }
+            },
+            serializer<MemoryEntry>(),
+        )
+        return true
+    }
+
+    /**
+     * Settings → Memory: the user's own call on sensitivity, overriding the automatic flag.
+     * Sensitive entries stay out of the unprompted session context and are reachable only
+     * when the user brings the topic up (explicit recall).
+     */
+    suspend fun setSensitive(id: String, sensitive: Boolean) {
+        store.write(
+            ENTRIES,
+            entries().map { if (it.id == id) it.copy(sensitive = sensitive) else it },
+            serializer<MemoryEntry>(),
+        )
+    }
+
+    /**
+     * Settings → Memory: a long-term memory the user wrote and approved themselves. Only
+     * facts and preferences may be hand-added (episodes and task logs are records of real
+     * events, never hand-authored), it is pinned so eviction can never drop it, and the
+     * pause switch does not block an explicit add. Null on blank text or a disallowed type.
+     */
+    suspend fun addUserMemory(text: String, type: MemoryType = MemoryType.USER): MemoryEntry? {
+        if (text.isBlank() || type !in setOf(MemoryType.USER, MemoryType.FEEDBACK)) return null
+        val outcome = saveResolved(type, text.trim(), force = true)
+        setPinned(outcome.entry.id, true)
+        return outcome.entry.copy(pinned = true)
+    }
+
+    /**
+     * Settings → Memory search over the user's own entries, sensitive ones included (this is
+     * the owner inspecting their own store, not the model). Every query term must match;
+     * pinned and best-established first, mirroring the context ranking. Blank query = all.
+     */
+    fun search(query: String): List<MemoryEntry> {
+        val terms = tokens(query)
+        val all = entries()
+        if (terms.isEmpty()) return all
+        return all
+            .filter { entry -> terms.all { it in entry.text.lowercase() } }
+            .sortedWith(
+                compareByDescending<MemoryEntry> { it.pinned }
+                    .thenByDescending { it.confirmations }
+                    .thenByDescending { it.freshestAtEpochMs },
+            )
+    }
+
     fun clear() = store.clearAll()
 
     private fun entries() = migrateLegacy(store.read(ENTRIES, serializer<MemoryEntry>()))
@@ -482,6 +582,15 @@ class EncryptedMemoryService(
         return a.intersect(b).size.toDouble() / minOf(a.size, b.size) >= RESTATE_THRESHOLD
     }
 
+    /**
+     * One memory's share of a prompt is bounded, however long the stored text is: the session
+     * context carries only the most relevant entries (ranked, count-capped above), and this
+     * keeps a single verbose entry from crowding the rest out. The full text stays in the
+     * store and in Settings → Memory; recall can still reach it whole.
+     */
+    private fun String.cappedForContext(): String =
+        if (length <= MAX_CONTEXT_CHARS) this else take(MAX_CONTEXT_CHARS).trimEnd() + "…"
+
     private fun ageOf(nowMs: Long, thenMs: Long): String {
         val days = ((nowMs - thenMs) / DAY_MS).coerceAtLeast(0)
         return if (days == 0L) "today" else "${days}d ago"
@@ -500,6 +609,7 @@ class EncryptedMemoryService(
         const val MAX_ENTRIES = 200
         const val MAX_IDENTITY = 10
         const val MAX_EPISODES = 3
+        const val MAX_CONTEXT_CHARS = 280
         const val RESTATE_THRESHOLD = 0.8
         const val MAX_SUBJECT_LEN = 32
         const val DAY_MS = 24L * 60 * 60 * 1000
