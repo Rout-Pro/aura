@@ -100,6 +100,7 @@ fun MonoSettingsScreen(
     onOpenTerms: () -> Unit,
     onOpenLicenses: () -> Unit,
     onOpenRestrictedApps: () -> Unit = {},
+    onOpenEdgeLight: () -> Unit = {},
     /**
      * Debug builds only. Null in release, which is what keeps the eval cockpit out of a shipped
      * app: the row cannot render if the callback does not exist, so there is no way to reach the
@@ -306,7 +307,14 @@ fun MonoSettingsScreen(
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.BlurOn,
-                title = "Edge lighting",
+                title = "Edge Light",
+                subtitle = "Animated glow effects around the screen edges",
+                onClick = onOpenEdgeLight,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.BlurOn,
+                title = "Automation edge glow",
                 subtitle = "White glow around the screen while AURA is open or working",
                 trailing = {
                     AuraSwitch(
