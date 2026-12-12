@@ -21,6 +21,13 @@ object VoiceStatusRegistry {
     fun set(next: AuraStatus) {
         if (_status.value == next) return
         _status.value = next
+        // Keep the Quick Settings tile's active state/subtitle honest even
+        // when the panel is closed. No-op if the tile was never added, and
+        // guarded: a tile-refresh failure must never break a voice session
+        // (instance is lateinit until AuraApplication.onCreate runs).
+        runCatching {
+            AuraTileService.requestUpdate(com.aura.aura_ui.AuraApplication.instance)
+        }
     }
 
     /**
