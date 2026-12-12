@@ -273,7 +273,10 @@ object PiperSpeaker {
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    // Media normally; voice-communication while a Live session owns the
+                    // route, so this line rides the session's SCO device instead of
+                    // forcing an A2DP profile switch on the earbuds mid-conversation.
+                    .setUsage(com.aura.aura_ui.audio.AudioOutputRouter.speechUsage())
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build(),
             )
@@ -289,7 +292,8 @@ object PiperSpeaker {
             .build()
         // USAGE_MEDIA already follows the media route (Bluetooth A2DP when connected), which
         // is what Auto wants. Only an explicit Phone-speaker choice pins the loudspeaker.
-        if (com.aura.aura_ui.data.preferences.VoicePreferences.audioOutputMode(context) ==
+        if (!com.aura.aura_ui.audio.AudioOutputRouter.isCommSessionActive() &&
+            com.aura.aura_ui.data.preferences.VoicePreferences.audioOutputMode(context) ==
             com.aura.aura_ui.data.preferences.AudioOutputMode.PHONE_SPEAKER
         ) {
             runCatching {
