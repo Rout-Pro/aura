@@ -58,6 +58,7 @@ import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -430,12 +431,13 @@ private fun MonoBottomBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 28.dp, vertical = 14.dp)
+            .padding(horizontal = 20.dp, vertical = 12.dp)
             .navigationBarsPadding(),
     ) {
         Surface(
             shape = RoundedCornerShape(percent = 50),
             color = capsule.capsule,
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
             shadowElevation = 14.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -515,7 +517,7 @@ private fun CapsuleTabs(
             ) {
                 val itemWidth = maxWidth / bottomTabs.size
                 val highlightX by animateDpAsState(
-                    targetValue = itemWidth * selectedIndex + (itemWidth - 44.dp) / 2,
+                    targetValue = itemWidth * selectedIndex + (itemWidth - 64.dp) / 2,
                     animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
                     label = "navHighlight",
                 )
@@ -524,9 +526,9 @@ private fun CapsuleTabs(
                 Box(
                     modifier = Modifier
                         .offset(x = highlightX)
-                        .size(44.dp)
+                        .size(width = 64.dp, height = 44.dp)
                         .clip(Mono.ShapePill)
-                        .background(Color.White.copy(alpha = 0.10f)),
+                        .background(Color.White.copy(alpha = 0.14f)),
                 )
 
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -550,13 +552,15 @@ private fun CapsuleTabs(
                                 tint = if (selected) capsule.onCapsule else capsule.onCapsuleDim,
                                 modifier = Modifier.size(21.dp),
                             )
-                            Spacer(Modifier.height(3.dp))
-                            // The vermilion presence dot — the capsule's only color.
-                            Box(
-                                modifier = Modifier
-                                    .size(4.dp)
-                                    .clip(Mono.ShapePill)
-                                    .background(if (selected) capsule.accent else Color.Transparent),
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                ),
+                                color = if (selected) capsule.onCapsule else capsule.onCapsuleDim,
+                                maxLines = 1,
                             )
                         }
                     }
