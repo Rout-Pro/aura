@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Launcher shortcut icon: black-glass field, white sliders. -->
+    <path
+        android:fillColor="#141417"
+        android:pathData="M0,0h108v108h-108z" />
+    <path
+        android:fillColor="#F5F5F7"
+        android:pathData="M28,36h52v5h-52zM28,51.5h52v5h-52zM28,67h52v5h-52z" />
+    <path
+        android:fillColor="#F5F5F7"
+        android:pathData="M66,38.5m-8,0a8,8 0 1,0 16,0a8,8 0 1,0 -16,0M42,54m-8,0a8,8 0 1,0 16,0a8,8 0 1,0 -16,0M60,69.5m-8,0a8,8 0 1,0 16,0a8,8 0 1,0 -16,0" />
+    <path
+        android:fillColor="#141417"
+        android:pathData="M66,38.5m-3.2,0a3.2,3.2 0 1,0 6.4,0a3.2,3.2 0 1,0 -6.4,0M42,54m-3.2,0a3.2,3.2 0 1,0 6.4,0a3.2,3.2 0 1,0 -6.4,0M60,69.5m-3.2,0a3.2,3.2 0 1,0 6.4,0a3.2,3.2 0 1,0 -6.4,0" />
+</vector>
