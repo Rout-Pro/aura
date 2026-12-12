@@ -391,6 +391,16 @@ class AssistantForegroundService : LifecycleService() {
         private const val GATE_RECHECK_INTERVAL_MS = 15L * 60L * 1000L
 
 
+        /**
+         * True while an instance is alive in this process. Lets callers
+         * (MainActivity via DeferredServiceStarter, BootReceiver) skip a
+         * redundant start instead of delivering another onStartCommand —
+         * which re-read prefs on the main thread — on every app open.
+         */
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
         /** Called from BootReceiver when keep-alive is enabled and device booted. */
         fun startConnectionOnly(context: Context) {
             val intent = Intent(context, AssistantForegroundService::class.java).apply {
@@ -436,6 +446,16 @@ class AssistantForegroundService : LifecycleService() {
          * duplicate `onCreate`, no second MCP server bind.
          */
         fun ensureMcpServerRunning(context: Context) {
+            // Already up: another start would only deliver onStartCommand,
+            // whose handler re-reads prefs on the main thread. The MCP
+            // server itself is started once in onCreate (background), so
+            // there is nothing to re-ensure. (startConnectionOnly stays
+            // unguarded: BootReceiver/keep-alive revival may still need to
+            // re-arm the legacy WebSocket on a live instance.)
+            if (isRunning) {
+                Log.d("AssistantService", "ensureMcpServerRunning — already running, skipping")
+                return
+            }
             Log.i("AssistantService", "ensureMcpServerRunning — starting FGS unconditionally")
             startConnectionOnly(context)
         }
@@ -478,7 +498,8 @@ class AssistantForegroundService : LifecycleService() {
         super.onCreate()
         Log.d("AssistantService", "onCreate")
         LiveUpdateNotificationHelper.ensureChannelCreated(this)
-        deleteOrphanChannels()
+        // deleteOrphanChannels() moved into the background init below: two
+        // NotificationManager IPCs that nothing on the first frame waits for.
         // FGS notification IS the status-bar chip on Android 16+. The FOREGROUND_SERVICE
         // flag set by startForeground() is what makes the system honour Promoted Ongoing.
         // Start SILENT: the combine collector below upgrades to the visible chip only
@@ -496,9 +517,11 @@ class AssistantForegroundService : LifecycleService() {
             )
         ) {
             Log.w("AssistantService", "Could not enter foreground — stopping cleanly")
+            isRunning = false
             stopSelf()
             return
         }
+        isRunning = true
 
         // Register pref listeners once here, in onCreate — not per-action — to
         // avoid double-registration when the service is re-signalled.
@@ -523,6 +546,7 @@ class AssistantForegroundService : LifecycleService() {
         // The health/approval/chip collectors start only after construction, so
         // they cannot block the main thread on the lazy either.
         lifecycleScope.launch(Dispatchers.Default) {
+            deleteOrphanChannels()
             val controller = mcpServerController
             if (RemoteGateManager.isBlocked()) {
                 // Blocked (kill switch, blocklist, version floor): no MCP server. GateEnforcer
@@ -1030,6 +1054,7 @@ class AssistantForegroundService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         // If background init never ran (gate-blocked start, immediate stop),
         // do not construct the whole MCP stack on the main thread just to
         // stop a server that never started.
