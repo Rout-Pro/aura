@@ -14,16 +14,16 @@ object AppleColors {
     // ============================================================================
     
     object Light {
-        val Background = Color(0xFFF2F2F2)
-        val BackgroundSecondary = Color(0xFFFFFFFF)
-        val BackgroundTertiary = Color(0xFFE8E8E8)
+        val Background = Color(0xFF000000)
+        val BackgroundSecondary = Color(0xFF0A0A0C)
+        val BackgroundTertiary = Color(0xFF141416)
         
-        val Surface = Color(0xFFFFFFFF)
-        val SurfaceSecondary = Color(0xFFF5F5F5)
-        val SurfaceElevated = Color(0xFFFFFFFF)
+        val Surface = Color(0xFF141416)
+        val SurfaceSecondary = Color(0xFF1C1C20)
+        val SurfaceElevated = Color(0xFF1C1C20)
         
-        val Separator = Color(0xFFC6C6C6)
-        val SeparatorOpaque = Color(0xFFDCDCDC)
+        val Separator = Color(0x24FFFFFF)
+        val SeparatorOpaque = Color(0x12FFFFFF)
         
         val Fill = Color(0x33787878)
         val FillSecondary = Color(0x29787878)
@@ -33,15 +33,15 @@ object AppleColors {
     
     object Dark {
         val Background = Color(0xFF000000)
-        val BackgroundSecondary = Color(0xFF1C1C1C)
-        val BackgroundTertiary = Color(0xFF2C2C2C)
+        val BackgroundSecondary = Color(0xFF0A0A0C)
+        val BackgroundTertiary = Color(0xFF141416)
         
-        val Surface = Color(0xFF1C1C1C)
-        val SurfaceSecondary = Color(0xFF2C2C2C)
-        val SurfaceElevated = Color(0xFF2C2C2C)
+        val Surface = Color(0xFF141416)
+        val SurfaceSecondary = Color(0xFF1C1C20)
+        val SurfaceElevated = Color(0xFF242428)
         
-        val Separator = Color(0xFF383838)
-        val SeparatorOpaque = Color(0xFF484848)
+        val Separator = Color(0x24FFFFFF)
+        val SeparatorOpaque = Color(0x12FFFFFF)
         
         val Fill = Color(0x5C787878)
         val FillSecondary = Color(0x52787878)
@@ -56,13 +56,13 @@ object AppleColors {
     val Blue = Color(0xFFA0A0A0)
     val BlueDark = Color(0xFFBBBBBB)
     
-    val Green = Color(0xFFD0D0D0)
+    val Green = Color(0xFF30D158)
     val GreenDark = Color(0xFFE0E0E0)
     
     val Orange = Color(0xFF909090)
     val OrangeDark = Color(0xFFA0A0A0)
     
-    val Red = Color(0xFF505050)
+    val Red = Color(0xFFFF453A)
     val RedDark = Color(0xFF606060)
     
     val Teal = Color(0xFFB0B0B0)
@@ -74,7 +74,7 @@ object AppleColors {
     val Pink = Color(0xFF707070)
     val PinkDark = Color(0xFF808080)
     
-    val Yellow = Color(0xFFCCCCCC)
+    val Yellow = Color(0xFFFFD60A)
     val YellowDark = Color(0xFFDDDDDD)
     
     val Indigo = Color(0xFF7A7A7A)
@@ -91,16 +91,16 @@ object AppleColors {
     // ============================================================================
     
     object LabelLight {
-        val Primary = Color(0xFF000000)
-        val Secondary = Color(0x993C3C3C)
-        val Tertiary = Color(0x4D3C3C3C)
+        val Primary = Color(0xFFF5F5F7)
+        val Secondary = Color(0xFF98989F)
+        val Tertiary = Color(0xFF5C5C63)
         val Quaternary = Color(0x2E3C3C3C)
     }
     
     object LabelDark {
-        val Primary = Color(0xFFFFFFFF)
-        val Secondary = Color(0x99E8E8E8)
-        val Tertiary = Color(0x4DE8E8E8)
+        val Primary = Color(0xFFF5F5F7)
+        val Secondary = Color(0xFF98989F)
+        val Tertiary = Color(0xFF5C5C63)
         val Quaternary = Color(0x29E8E8E8)
     }
     
@@ -126,12 +126,12 @@ object AppleOverlayColors {
     val ScrimHeavy = Color(0xFF000000).copy(alpha = 0.7f)
     
     // Glassmorphism surfaces
-    val GlassLight = Color(0xFFFFFFFF).copy(alpha = 0.72f)
-    val GlassDark = Color(0xFF1C1C1C).copy(alpha = 0.82f)
+    val GlassLight = Color(0xFF1C1C20).copy(alpha = 0.85f)
+    val GlassDark = Color(0xFF1C1C20).copy(alpha = 0.85f)
     
-    val InputBarLight = Color(0xFFFFFFFF)
-    val InputBarDark = Color(0xFF2C2C2C)
+    val InputBarLight = Color(0xFF1C1C20)
+    val InputBarDark = Color(0xFF1C1C20)
     
-    val SheetLight = Color(0xFFF2F2F2)
-    val SheetDark = Color(0xFF1C1C1C)
+    val SheetLight = Color(0xFF141416)
+    val SheetDark = Color(0xFF141416)
 }
