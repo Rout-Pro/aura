@@ -2,12 +2,27 @@ package com.aura.aura_ui.presentation.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -15,9 +30,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 
 // ============================================================================
 // LIQUID GLASS — frosted-glass primitives matching the approved preview
@@ -43,10 +61,20 @@ object LiquidGlass {
     val Stroke = Color(0x24FFFFFF) // white 14% hairline
     val StrokeSoft = Color(0x14FFFFFF) // white 8% hairline
     val AccentGreen = Color(0xFF2EE66B)
+    /** Semantic red (Mono.Blood): destructive / error only, never decorative. */
+    val Danger = Color(0xFFFF453A)
+    val DangerSoft = Color(0x1FFF453A) // red 12% field behind danger actions
+    val DangerStroke = Color(0x40FF453A) // red 25% hairline
+    /** Row divider inside a glass card: quieter than the card's own hairline. */
+    val Divider = Color(0x0FFFFFFF) // white 6%
     val ShapeCard = RoundedCornerShape(30.dp)
     val ShapeCardSmall = RoundedCornerShape(26.dp)
     val ShapeHero = RoundedCornerShape(36.dp)
     val ShapePill = RoundedCornerShape(percent = 50)
+    /** Inset well for code blocks / copyable values sitting on glass. */
+    val ShapeWell = RoundedCornerShape(16.dp)
+    /** Small rounded square behind a row icon (matches Mono.ShapeChip). */
+    val ShapeIconWell = RoundedCornerShape(13.dp)
 
     /** Card fill: light falls from the top-left, like the preview's 160deg wash. */
     val cardBrush: Brush = Brush.linearGradient(
@@ -175,6 +203,186 @@ fun GlassStatePill(checked: Boolean, modifier: Modifier = Modifier) {
             ),
             color = if (checked) Color(0xFF5DF08C) else LiquidGlass.InkFaint,
             maxLines = 1,
+        )
+    }
+}
+
+// ============================================================================
+// GLASS CONTROLS (v6 polish, additive) — the button / dialog / row pieces
+// screens were still borrowing from stock Material 3 defaults. Same frosted
+// language as the cards: pill actions, hairlines, specular top edge, press
+// scale. Static drawing only; nothing here animates per frame at rest.
+// ============================================================================
+
+/**
+ * Pill action button in the glass language.
+ *  - [primary]: solid ink-white pill, black label (the one loud action).
+ *  - default: strong glass pill with hairline border.
+ *  - [danger]: red-tinted glass for destructive actions (stop/disconnect).
+ * Height is a compact 48dp — never oversized — and the label never wraps.
+ */
+@Composable
+fun GlassActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    primary: Boolean = false,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val contentColor = when {
+        !enabled -> LiquidGlass.InkFaint
+        primary -> Color.Black
+        danger -> LiquidGlass.Danger
+        else -> LiquidGlass.Ink
+    }
+    val surfaceModifier = when {
+        primary -> modifier
+            .clip(LiquidGlass.ShapePill)
+            .background(if (enabled) LiquidGlass.Ink else Color(0x40FFFFFF))
+        danger -> modifier
+            .clip(LiquidGlass.ShapePill)
+            .background(LiquidGlass.DangerSoft)
+            .border(1.dp, LiquidGlass.DangerStroke, LiquidGlass.ShapePill)
+        else -> modifier.liquidGlass(LiquidGlass.ShapePill, strong = true)
+    }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = LiquidGlass.ShapePill,
+        color = Color.Transparent,
+        interactionSource = interaction,
+        modifier = surfaceModifier.auraPressScale(interaction, pressedScale = 0.97f),
+    ) {
+        Row(
+            modifier = Modifier
+                .height(48.dp)
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.size(7.dp))
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Frosted-glass confirmation dialog replacing the stock Material alert:
+ * strong glass card (30dp corners, hairline, specular edge) over the dimmed
+ * screen, compact title, scrollable body for long copy, and a Cancel /
+ * confirm pill pair. [confirmDanger] tints the confirm pill red.
+ */
+@Composable
+fun GlassDialog(
+    title: String,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    dismissText: String = "Cancel",
+    confirmDanger: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = LiquidGlass.ShapeCard,
+            color = Color.Transparent,
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlass(LiquidGlass.ShapeCard, strong = true),
+        ) {
+            Column(modifier = Modifier.padding(22.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.2).sp,
+                    ),
+                    color = LiquidGlass.Ink,
+                )
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    content()
+                }
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassActionButton(
+                        text = dismissText,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassActionButton(
+                        text = confirmText,
+                        onClick = onConfirm,
+                        primary = !confirmDanger,
+                        danger = confirmDanger,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Hairline divider inside a glass card, inset past the row icon well. */
+@Composable
+fun GlassDivider(modifier: Modifier = Modifier, startInset: androidx.compose.ui.unit.Dp = 69.dp) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = startInset)
+            .height(1.dp)
+            .background(LiquidGlass.Divider),
+    )
+}
+
+/**
+ * The 40dp glass icon well every list row uses (same size/radius as the
+ * Mono row chip), so hand-built rows match MonoRow exactly.
+ */
+@Composable
+fun GlassIconWell(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    tint: Color = LiquidGlass.Ink,
+    danger: Boolean = false,
+) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(LiquidGlass.ShapeIconWell)
+            .background(if (danger) LiquidGlass.DangerSoft else Color(0x17FFFFFF))
+            .border(
+                1.dp,
+                if (danger) LiquidGlass.DangerStroke else LiquidGlass.StrokeSoft,
+                LiquidGlass.ShapeIconWell,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (danger) LiquidGlass.Danger else tint,
+            modifier = Modifier.size(19.dp),
         )
     }
 }
