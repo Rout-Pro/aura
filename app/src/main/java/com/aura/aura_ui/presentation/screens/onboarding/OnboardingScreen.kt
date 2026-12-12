@@ -95,6 +95,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -153,7 +155,13 @@ import com.aura.aura_ui.presentation.components.permissionIcon
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
 import com.aura.aura_ui.presentation.permissions.AuraPermission
 import com.aura.aura_ui.presentation.permissions.PermissionRegistry
+import com.aura.aura_ui.presentation.permissions.PermissionRequestStore
+import com.aura.aura_ui.presentation.permissions.PermissionStatus
+import com.aura.aura_ui.presentation.permissions.isPermanentlyDenied
+import com.aura.aura_ui.presentation.permissions.openAppPermissionSettings
 import com.aura.aura_ui.presentation.permissions.openPermissionSystemPage
+import com.aura.aura_ui.presentation.permissions.permissionStatus
+import com.aura.aura_ui.presentation.permissions.permissionStatusLine
 import com.aura.aura_ui.ui.theme.Mono
 import com.aura.aura_ui.utils.AppInventoryScanner
 import com.aura.aura_ui.utils.isLaunchable
@@ -208,14 +216,25 @@ fun OnboardingScreen(
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Auto-refresh permissions on return from settings
-    var refreshPermissions by remember { mutableIntStateOf(0) }
+    // Auto-refresh permissions on return from system settings. Held as a State
+    // and read only inside the permission steps: bumping it must not recompose
+    // the whole wizard (pager, AnimatedContent, WebView card) on every resume.
+    val refreshPermissions = remember { mutableIntStateOf(0) }
+    // Runtime permissions Android will no longer show a dialog for, by id.
+    // Their row then routes to the app's system page instead of re-requesting
+    // a dialog that silently never appears.
+    var permanentlyDenied by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val currentStep by rememberUpdatedState(step)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                refreshPermissions++
-                isSignedIn = AuthState.isSignedIn()
-                AuthState.email()?.let { signedInEmail = it }
+                refreshPermissions.intValue++
+                // Auth state only matters on the sign-in step; checking Firebase
+                // on every return from a permission settings page is wasted work.
+                if (currentStep == 2) {
+                    isSignedIn = AuthState.isSignedIn()
+                    AuthState.email()?.let { signedInEmail = it }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -224,12 +243,51 @@ fun OnboardingScreen(
 
     val runtimeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { refreshPermissions++ }
+    ) { results ->
+        refreshPermissions.intValue++
+        val activity = context.findActivity()
+        permanentlyDenied = PermissionRegistry.all
+            .filter { it.runtimePermissions.isNotEmpty() }
+            .filter { perm ->
+                val granted = perm.runtimePermissions.all { results[it] == true }
+                !granted && activity != null && perm.runtimePermissions.any { runtime ->
+                    results[runtime] == false && isPermanentlyDenied(
+                        granted = false,
+                        hasRequestedBefore = PermissionRequestStore.hasRequested(context, perm.id),
+                        shouldShowRationale =
+                            activity.shouldShowRequestPermissionRationale(runtime),
+                    )
+                }
+            }
+            .map { it.id }
+            .toSet()
+    }
+
+    // Ask for a runtime permission, or — when Android has stopped showing the
+    // dialog — open the app's system page where it can still be allowed.
+    fun requestRuntime(perm: AuraPermission) {
+        if (perm.id in permanentlyDenied) {
+            openAppPermissionSettings(context)
+        } else {
+            PermissionRequestStore.markRequested(context, perm.id)
+            runtimeLauncher.launch(perm.runtimePermissions.toTypedArray())
+        }
+    }
 
     // Sign-in is always skippable: builds without a real Firebase project (placeholder
     // google-services.json) can never complete Google sign-in, and gating onboarding on it
     // left users permanently stuck on this step. Skipping continues in guest/local mode;
     // the Google button stays for builds with real Firebase config.
+
+    // The caring persona addresses the user by name; keep the saved persona
+    // prompt in sync with the name, debounced so typing does not rebuild and
+    // re-persist the prompt on every keystroke. Root-scoped, so it still runs
+    // if the user moves to the next step within the debounce window.
+    LaunchedEffect(userName) {
+        delay(400)
+        VoicePreferences.refreshPersonaPrompt(context)
+    }
+
     val signInSkippable = !isSignedIn
     val canProceed = (step != 1 || policyAccepted) &&
         (step != 2 || isSignedIn || signInSkippable) &&
@@ -333,9 +391,6 @@ fun OnboardingScreen(
                     onNameChanged = {
                         userName = it
                         PersonaOwner.set(context, it)
-                        // The caring persona addresses the user by name; keep the saved
-                        // persona prompt in sync with the name as it is typed.
-                        VoicePreferences.refreshPersonaPrompt(context)
                     },
                     signedInEmail = signedInEmail,
                     signedIn = isSignedIn,
@@ -371,7 +426,8 @@ fun OnboardingScreen(
                 )
                 5 -> VoiceAndOverlayPermissionStep(
                     refreshTrigger = refreshPermissions,
-                    onRequestRuntime = { runtimeLauncher.launch(it.toTypedArray()) },
+                    permanentlyDenied = permanentlyDenied,
+                    onRequestRuntime = { requestRuntime(it) },
                     onOpenSystem = { openPermissionSystemPage(context, it, onScreenCapture = {}) },
                     onAutoAdvance = { if (step == 5) step = 6 },
                 )
@@ -382,7 +438,8 @@ fun OnboardingScreen(
                 )
                 7 -> NotificationsPermissionStep(
                     refreshTrigger = refreshPermissions,
-                    onRequestRuntime = { runtimeLauncher.launch(it.toTypedArray()) },
+                    permanentlyDenied = permanentlyDenied,
+                    onRequestRuntime = { requestRuntime(it) },
                     onOpenSystem = { openPermissionSystemPage(context, it, onScreenCapture = {}) },
                     onAutoAdvance = { if (step == 7) step = 8 },
                 )
@@ -486,6 +543,23 @@ fun OnboardingAnimationCard(
     modifier: Modifier = Modifier,
     onWebViewCreated: ((WebView) -> Unit)? = null,
 ) {
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // Pause the animation while the user is away in system settings granting a
+    // permission: an unpaused WebView keeps its JS timers and rendering running
+    // in the background, competing for CPU with the settings app and with the
+    // return transition — a direct cause of the permission-grant lag.
+    DisposableEffect(lifecycleOwner, webView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> webView?.onPause()
+                Lifecycle.Event.ON_RESUME -> webView?.onResume()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     Surface(
         shape = RoundedCornerShape(26.dp),
         color = Color.Transparent,
@@ -511,15 +585,26 @@ fun OnboardingAnimationCard(
                         loadWithOverviewMode = true
                     }
                     loadUrl("file:///android_asset/onboarding/$assetFileName")
+                    webView = this
                     onWebViewCreated?.invoke(this)
                 }
+            },
+            // Destroy instead of leaking: previously every step's WebView (and
+            // its running animation) stayed alive for the rest of onboarding.
+            onRelease = { view ->
+                view.stopLoading()
+                view.destroy()
+                if (webView === view) webView = null
             },
             modifier = Modifier.fillMaxSize(),
         )
     }
 }
 
-/** Compact Clean Permission Row: Icon + Permission Name + Toggle */
+/**
+ * Compact glass permission row: icon, name, one-line reason, honest status
+ * line, and the shared AuraSwitch (ON green / OFF dark grey, with ON/OFF pill).
+ */
 @Composable
 private fun PermissionItemRow(
     title: String,
@@ -527,6 +612,8 @@ private fun PermissionItemRow(
     icon: ImageVector,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    reason: String? = null,
+    status: PermissionStatus? = null,
 ) {
     val scheme = rememberMonoScheme()
     Row(
@@ -557,11 +644,35 @@ private fun PermissionItemRow(
                     modifier = Modifier.size(17.dp),
                 )
             }
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = scheme.textPrimary,
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.textPrimary,
+                )
+                if (reason != null) {
+                    Text(
+                        reason,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                        color = scheme.textSecondary,
+                        maxLines = 2,
+                    )
+                }
+                if (status != null) {
+                    Text(
+                        permissionStatusLine(status),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp,
+                        ),
+                        color = if (status == PermissionStatus.GRANTED) {
+                            Color(0xFF34C759)
+                        } else {
+                            scheme.textSecondary
+                        },
+                    )
+                }
+            }
         }
         AuraSwitch(
             checked = granted,
@@ -569,6 +680,40 @@ private fun PermissionItemRow(
             showStateLabel = true,
         )
     }
+}
+
+/**
+ * "Skip for now" for permission steps. A denied permission must never trap the
+ * user in onboarding: every core permission can be allowed later from Settings
+ * and the Home health banner, so the step always offers a way forward.
+ */
+@Composable
+private fun SkipPermissionRow(onSkip: () -> Unit) {
+    val scheme = rememberMonoScheme()
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "Skip for now",
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = scheme.textSecondary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onSkip() }
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+}
+
+/** Unwrap a Compose context to its Activity, for rationale checks. */
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var ctx: android.content.Context? = this
+    while (ctx is android.content.ContextWrapper) {
+        if (ctx is android.app.Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return ctx as? android.app.Activity
 }
 
 /** Floating Meaningful Reason Card: Black BG + Red Icon + Crisp White Text + Muted Subtitle */
@@ -1260,14 +1405,15 @@ private fun RestrictedSettingsStep() {
 // ── Step 4: Accessibility Service (anim_accessibility.html) ──────────────────
 @Composable
 private fun AccessibilityPermissionStep(
-    refreshTrigger: Int,
+    refreshTrigger: State<Int>,
     onOpenSystem: (AuraPermission) -> Unit,
     onAutoAdvance: () -> Unit,
 ) {
     val scheme = rememberMonoScheme()
     val context = LocalContext.current
-    val perm = remember { PermissionRegistry.all.first { it.id == "accessibility" } }
-    val granted = remember(refreshTrigger) { perm.isGranted(context) }
+    val perm = remember { PermissionRegistry.byId("accessibility")!! }
+    val refresh = refreshTrigger.value
+    val granted = remember(refresh) { perm.isGranted(context) }
 
     LaunchedEffect(granted) {
         if (granted) {
@@ -1295,6 +1441,8 @@ private fun AccessibilityPermissionStep(
                 granted = granted,
                 icon = permissionIcon(perm.id),
                 onToggle = { onOpenSystem(perm) },
+                reason = perm.why,
+                status = permissionStatus(perm, granted),
             )
         }
 
@@ -1330,24 +1478,28 @@ private fun AccessibilityPermissionStep(
                 modifier = Modifier.weight(1f),
             )
         }
+
+        SkipPermissionRow(onSkip = onAutoAdvance)
     }
 }
 
 // ── Step 5: Voice & Overlay (anim_microphone.html) ───────────────────────────
 @Composable
 private fun VoiceAndOverlayPermissionStep(
-    refreshTrigger: Int,
-    onRequestRuntime: (List<String>) -> Unit,
+    refreshTrigger: State<Int>,
+    permanentlyDenied: Set<String>,
+    onRequestRuntime: (AuraPermission) -> Unit,
     onOpenSystem: (AuraPermission) -> Unit,
     onAutoAdvance: () -> Unit,
 ) {
     val scheme = rememberMonoScheme()
     val context = LocalContext.current
-    val micPerm = remember { PermissionRegistry.all.first { it.id == "microphone" } }
-    val overlayPerm = remember { PermissionRegistry.all.first { it.id == "overlay" } }
+    val micPerm = remember { PermissionRegistry.byId("microphone")!! }
+    val overlayPerm = remember { PermissionRegistry.byId("overlay")!! }
 
-    val micGranted = remember(refreshTrigger) { micPerm.isGranted(context) }
-    val overlayGranted = remember(refreshTrigger) { overlayPerm.isGranted(context) }
+    val refresh = refreshTrigger.value
+    val micGranted = remember(refresh) { micPerm.isGranted(context) }
+    val overlayGranted = remember(refresh) { overlayPerm.isGranted(context) }
 
     // Strictly auto-advance only when BOTH are granted
     LaunchedEffect(micGranted, overlayGranted) {
@@ -1383,7 +1535,13 @@ private fun VoiceAndOverlayPermissionStep(
                         title = "1/2: Microphone Access",
                         granted = micGranted,
                         icon = permissionIcon(micPerm.id),
-                        onToggle = { if (!micGranted) onRequestRuntime(micPerm.runtimePermissions) },
+                        onToggle = { if (!micGranted) onRequestRuntime(micPerm) },
+                        reason = micPerm.why,
+                        status = permissionStatus(
+                            micPerm,
+                            micGranted,
+                            permanentlyDenied = micPerm.id in permanentlyDenied,
+                        ),
                     )
                 } else {
                     PermissionItemRow(
@@ -1391,6 +1549,8 @@ private fun VoiceAndOverlayPermissionStep(
                         granted = overlayGranted,
                         icon = permissionIcon(overlayPerm.id),
                         onToggle = { onOpenSystem(overlayPerm) },
+                        reason = overlayPerm.why,
+                        status = permissionStatus(overlayPerm, overlayGranted),
                     )
                 }
             }
@@ -1428,20 +1588,23 @@ private fun VoiceAndOverlayPermissionStep(
                 modifier = Modifier.weight(1f),
             )
         }
+
+        SkipPermissionRow(onSkip = onAutoAdvance)
     }
 }
 
 // ── Step 6: AURA Virtual Keyboard (anim_keyboard.html) ───────────────────────
 @Composable
 private fun KeyboardPermissionStep(
-    refreshTrigger: Int,
+    refreshTrigger: State<Int>,
     onOpenSystem: (AuraPermission) -> Unit,
     onAutoAdvance: () -> Unit,
 ) {
     val scheme = rememberMonoScheme()
     val context = LocalContext.current
-    val perm = remember { PermissionRegistry.all.first { it.id == "aura_keyboard" } }
-    val granted = remember(refreshTrigger) { perm.isGranted(context) }
+    val perm = remember { PermissionRegistry.byId("aura_keyboard")!! }
+    val refresh = refreshTrigger.value
+    val granted = remember(refresh) { perm.isGranted(context) }
 
     LaunchedEffect(granted) {
         if (granted) {
@@ -1469,6 +1632,8 @@ private fun KeyboardPermissionStep(
                 granted = granted,
                 icon = permissionIcon(perm.id),
                 onToggle = { onOpenSystem(perm) },
+                reason = perm.why,
+                status = permissionStatus(perm, granted),
             )
         }
 
@@ -1504,24 +1669,28 @@ private fun KeyboardPermissionStep(
                 modifier = Modifier.weight(1f),
             )
         }
+
+        SkipPermissionRow(onSkip = onAutoAdvance)
     }
 }
 
 // ── Step 7: Notifications & Live Alerts (anim_notifications.html) ────────────
 @Composable
 private fun NotificationsPermissionStep(
-    refreshTrigger: Int,
-    onRequestRuntime: (List<String>) -> Unit,
+    refreshTrigger: State<Int>,
+    permanentlyDenied: Set<String>,
+    onRequestRuntime: (AuraPermission) -> Unit,
     onOpenSystem: (AuraPermission) -> Unit,
     onAutoAdvance: () -> Unit,
 ) {
     val scheme = rememberMonoScheme()
     val context = LocalContext.current
-    val notifPerm = remember { PermissionRegistry.all.first { it.id == "notifications" } }
-    val notifAccessPerm = remember { PermissionRegistry.all.first { it.id == "notification_access" } }
+    val notifPerm = remember { PermissionRegistry.byId("notifications")!! }
+    val notifAccessPerm = remember { PermissionRegistry.byId("notification_access")!! }
 
-    val notifGranted = remember(refreshTrigger) { notifPerm.isGranted(context) }
-    val accessGranted = remember(refreshTrigger) { notifAccessPerm.isGranted(context) }
+    val refresh = refreshTrigger.value
+    val notifGranted = remember(refresh) { notifPerm.isGranted(context) }
+    val accessGranted = remember(refresh) { notifAccessPerm.isGranted(context) }
 
     // Auto-advance only when notifications permissions are granted
     LaunchedEffect(notifGranted, accessGranted) {
@@ -1557,7 +1726,13 @@ private fun NotificationsPermissionStep(
                         title = "1/2: Push Notifications",
                         granted = notifGranted,
                         icon = permissionIcon(notifPerm.id),
-                        onToggle = { if (!notifGranted) onRequestRuntime(notifPerm.runtimePermissions) },
+                        onToggle = { if (!notifGranted) onRequestRuntime(notifPerm) },
+                        reason = notifPerm.why,
+                        status = permissionStatus(
+                            notifPerm,
+                            notifGranted,
+                            permanentlyDenied = notifPerm.id in permanentlyDenied,
+                        ),
                     )
                 } else {
                     PermissionItemRow(
@@ -1565,6 +1740,8 @@ private fun NotificationsPermissionStep(
                         granted = accessGranted,
                         icon = permissionIcon(notifAccessPerm.id),
                         onToggle = { onOpenSystem(notifAccessPerm) },
+                        reason = notifAccessPerm.why,
+                        status = permissionStatus(notifAccessPerm, accessGranted),
                     )
                 }
             }
@@ -1602,6 +1779,8 @@ private fun NotificationsPermissionStep(
                 modifier = Modifier.weight(1f),
             )
         }
+
+        SkipPermissionRow(onSkip = onAutoAdvance)
     }
 }
 
