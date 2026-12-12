@@ -34,18 +34,18 @@ private val AppleDarkColorScheme = darkColorScheme(
     onTertiaryContainer = Color(0xFF98989F),
     
     // Surfaces — True black with subtle elevations
-    surface = AppleColors.Dark.Surface,
-    surfaceVariant = AppleColors.Dark.SurfaceSecondary,
+    surface = Color(0xFF141418), // preview glass sheet base
+    surfaceVariant = Color(0xFF1E1E24),
     onSurface = AppleColors.LabelDark.Primary,
     onSurfaceVariant = AppleColors.LabelDark.Secondary,
     
     // Background — Pure black
-    background = AppleColors.Dark.Background,
+    background = Color(0xFF050507), // preview --bg
     onBackground = AppleColors.LabelDark.Primary,
     
     // Outline and borders
-    outline = AppleColors.Dark.Separator,
-    outlineVariant = AppleColors.Dark.SeparatorOpaque,
+    outline = Color(0x24FFFFFF), // white 14% hairline
+    outlineVariant = Color(0x14FFFFFF), // white 8% hairline
     
     // Inverse colors
     inverseSurface = AppleColors.Light.Surface,
