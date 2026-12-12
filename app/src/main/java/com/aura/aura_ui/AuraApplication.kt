@@ -36,6 +36,11 @@ class AuraApplication : Application() {
         // and a service-started process (boot, quick-settings tile) never runs a Compose screen.
         runCatching { RecordableVoiceStore.hydrate(this) }
         runCatching { com.aura.aura_ui.data.preferences.ReadScreenImageStore.hydrate(this) }
+        // Remote SMS module: owner commands / forwarding / auto-reply. Guarded like
+        // every other launch init — an SMS-module failure must never crash the app.
+        // No owner/webhook/token defaults: everything is set from Settings only,
+        // forwarding + OTP forwarding stay OFF until the user enables forwarding.
+        runCatching { com.aura.aura_ui.sms.RemoteSmsManager.init(this) }
         // After a swipe from recents (ColorOS kills the whole process), Android restarts our sticky
         // services one at a time ~20 s apart, with backoff — the wake word was measured coming back
         // after 81–480 s. Whichever component brings the process back up restarts it right away.
