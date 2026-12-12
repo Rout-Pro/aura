@@ -32,10 +32,19 @@ class AuraApplication : Application() {
         runCatching { RemoteGateManager.hydrate(this) }
         val appScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         runCatching { com.aura.aura_ui.remote.GateEnforcer.watch(this, appScope) }
-        // Hydrated here rather than lazily in composition: the audio players read it statically,
-        // and a service-started process (boot, quick-settings tile) never runs a Compose screen.
-        runCatching { RecordableVoiceStore.hydrate(this) }
-        runCatching { com.aura.aura_ui.data.preferences.ReadScreenImageStore.hydrate(this) }
+        // Hydrated at process start rather than lazily in composition: the audio
+        // players / MCP bridges read these statically, and a service-started
+        // process (boot, quick-settings tile) never runs a Compose screen.
+        // On IO, not the main thread: each hydrate first-opens a
+        // SharedPreferences file (disk read + XML parse) and neither value is
+        // read before the first frame — voice playback and MCP tool calls
+        // happen seconds later, long after this lands. (Diagnostics + remote
+        // gate above stay synchronous: the gate verdict must exist before
+        // anything else starts.)
+        appScope.launch {
+            runCatching { RecordableVoiceStore.hydrate(this@AuraApplication) }
+            runCatching { com.aura.aura_ui.data.preferences.ReadScreenImageStore.hydrate(this@AuraApplication) }
+        }
         // Remote SMS module: owner commands / forwarding / auto-reply. Guarded like
         // every other launch init — an SMS-module failure must never crash the app.
         // No owner/webhook/token defaults: everything is set from Settings only,
@@ -53,10 +62,23 @@ class AuraApplication : Application() {
         }
         // After a swipe from recents (ColorOS kills the whole process), Android restarts our sticky
         // services one at a time ~20 s apart, with backoff — the wake word was measured coming back
-        // after 81–480 s. Whichever component brings the process back up restarts it right away.
-        runCatching {
-            if (getSharedPreferences("aura_settings", MODE_PRIVATE).getBoolean("wake_word_enabled", false)) {
-                com.aura.aura_ui.services.WakeWordListeningService.start(this)
+        // after 81–480 s. Whichever component brings the process back up restarts it.
+        // Deferred ~2.5 s and read off the main thread, though: firing
+        // startForegroundService from Application.onCreate queued the wake
+        // service's onCreate (notification channel + startForeground +
+        // ListeningModeController) on the main thread ahead of the first
+        // frame whenever the process restarted — e.g. returning from a
+        // system permission screen. 2.5 s is still ~30x faster than the
+        // sticky-restart path this replaces, and start() is guarded if the
+        // FGS start is refused from whatever state we're in by then.
+        appScope.launch {
+            kotlinx.coroutines.delay(2_500L)
+            runCatching {
+                if (getSharedPreferences("aura_settings", MODE_PRIVATE)
+                        .getBoolean("wake_word_enabled", false)
+                ) {
+                    com.aura.aura_ui.services.WakeWordListeningService.start(this@AuraApplication)
+                }
             }
         }
         // First remote-gate fetch at process start; the foreground service keeps it
