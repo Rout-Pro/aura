@@ -35,8 +35,8 @@ class CompanionConfigTest {
         assertTrue(CompanionConfig(ctx).enabled)
     }
 
-    @Test fun `default voice is Achird`() {
-        assertEquals("Achird", CompanionConfig(ctx).voice())
+    @Test fun `default voice is Sulafat`() {
+        assertEquals("Sulafat", CompanionConfig(ctx).voice())
     }
 
     @Test fun `live model defaults to null (auto)`() {
