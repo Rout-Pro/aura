@@ -43,17 +43,17 @@ val AuraNeutral50 = Color(0xFFF7F7F7)       // Background primary
 val AuraWhite = Color(0xFFFFFFFF)            // Pure white
 
 // === STATUS COLORS — Monochrome Luminance Scale ===
-val AuraSuccess = Color(0xFFE0E0E0)         // Light gray — Success
+val AuraSuccess = Color(0xFF30D158)         // Light gray — Success
 val AuraSuccessLight = Color(0xFFF2F2F2)
 val AuraSuccessDark = Color(0xFFBBBBBB)
 val AuraSuccessContainer = Color(0xFFF7F7F7)
 
-val AuraWarning = Color(0xFF8F8F8F)         // Medium gray — Warning
+val AuraWarning = Color(0xFFFFD60A)         // Medium gray — Warning
 val AuraWarningLight = Color(0xFFD4D4D4)
 val AuraWarningDark = Color(0xFF6B6B6B)
 val AuraWarningContainer = Color(0xFFEDEDED)
 
-val AuraError = Color(0xFF3A3A3A)           // Dark gray — Error
+val AuraError = Color(0xFFFF453A)           // Dark gray — Error
 val AuraErrorLight = Color(0xFF6B6B6B)
 val AuraErrorDark = Color(0xFF1A1A1A)
 val AuraErrorContainer = Color(0xFF4A4A4A)
@@ -143,12 +143,12 @@ object AuraGradients {
 }
 
 // === SURFACE SYSTEM ===
-val AuraSurfacePrimary = Color(0xFFF7F7F7)
-val AuraSurfaceSecondary = Color(0xFFFFFFFF)
-val AuraSurfaceTertiary = Color(0xFFEDEDED)
-val AuraSurfaceElevated = Color(0xFFFFFFFF)
-val AuraSurfaceContainer = Color(0xFFF5F5F5)
-val AuraSurfaceContainerHigh = Color(0xFFEDEDED)
+val AuraSurfacePrimary = Color(0xFF000000)
+val AuraSurfaceSecondary = Color(0xFF141416)
+val AuraSurfaceTertiary = Color(0xFF1C1C20)
+val AuraSurfaceElevated = Color(0xFF1C1C20)
+val AuraSurfaceContainer = Color(0xFF141416)
+val AuraSurfaceContainerHigh = Color(0xFF242428)
 
 // Dark theme surfaces
 val AuraSurfacePrimaryDark = Color(0xFF000000)
@@ -167,8 +167,8 @@ val AuraFocusRing = Color(0x4DFFFFFF)
 val AuraSelection = Color(0x1AFFFFFF)
 
 // === BORDER SYSTEM ===
-val AuraBorder = AuraNeutral200
-val AuraBorderHover = AuraNeutral300
+val AuraBorder = Color(0x24FFFFFF)
+val AuraBorderHover = Color(0x3DFFFFFF)
 val AuraBorderFocus = AuraWhite
 val AuraBorderError = AuraError
 val AuraBorderSuccess = AuraSuccess
