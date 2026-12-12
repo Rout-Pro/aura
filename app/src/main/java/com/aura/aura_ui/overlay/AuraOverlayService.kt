@@ -228,6 +228,9 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         const val ACTION_RUN_TASK = "com.aura.RUN_TASK"
         const val EXTRA_TASK_TEXT = "task_text"
 
+        /** A user command seeded from Home's quick chips; runs as if typed. */
+        private const val EXTRA_SEED_COMMAND = "seed_command"
+
         private var instance: AuraOverlayService? = null
 
         /**
@@ -260,7 +263,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
          * Show the overlay
          */
         /** @param source how the user opened AURA, for the `aura_open` analytics event */
-        fun show(context: Context, source: String = "app") {
+        fun show(context: Context, source: String = "app", seedCommand: String? = null) {
             if (refusedByRemoteGate(context)) return
             com.aura.aura_ui.telemetry.AuraAnalytics.assistantOpened(context, source)
             if (!canDrawOverlays(context)) {
@@ -269,6 +272,9 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             }
             val intent = Intent(context, AuraOverlayService::class.java).apply {
                 action = ACTION_SHOW
+                if (!seedCommand.isNullOrBlank()) {
+                    putExtra(EXTRA_SEED_COMMAND, seedCommand.trim())
+                }
             }
             // Android 12+ rejects a background foreground-service start with
             // ForegroundServiceStartNotAllowedException, which would crash the
@@ -1173,6 +1179,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 // The waveform shows the user's voice only; mic buffers outside LISTENING are not theirs to draw.
                 if (conversationViewModel.state.value.conversationState == ConversationPhase.LISTENING) {
                     audioAmplitude.floatValue = amp
+                    com.aura.aura_ui.services.VoiceStatusRegistry.setAudioLevel(amp)
                 }
             },
             onSpeechStart = { onCascadeSpeechStart() },
@@ -1390,9 +1397,19 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 // Listening) in the registry, pinning the chip after the overlay closed.
                 if (!visible) {
                     com.aura.aura_ui.services.VoiceStatusRegistry.set(com.aura.aura_ui.services.AuraStatus.Idle)
+                    com.aura.aura_ui.services.VoiceStatusRegistry.setAudioLevel(0f)
+                    edgeGlow.setStateColor(android.graphics.Color.WHITE)
                     return@collect
                 }
-                if (_isMinimized.value) return@collect // automation pill owns the notch
+                // Real mic level for the in-app Edge Light Music Sync preset.
+                com.aura.aura_ui.services.VoiceStatusRegistry.setAudioLevel(
+                    if (state.conversationState == ConversationPhase.LISTENING) audioAmplitude.floatValue else 0f
+                )
+                if (_isMinimized.value) {
+                    // Automation running behind the pill: acting blue.
+                    edgeGlow.setStateColor(0xFF38BDF8.toInt())
+                    return@collect
+                }
                 val status = when (state.conversationState) {
                     ConversationPhase.LISTENING -> com.aura.aura_ui.services.AuraStatus.Listening
                     ConversationPhase.THINKING -> com.aura.aura_ui.services.AuraStatus.Thinking
@@ -1400,6 +1417,16 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     else -> com.aura.aura_ui.services.AuraStatus.Idle
                 }
                 com.aura.aura_ui.services.VoiceStatusRegistry.set(status)
+                // Rim glow follows the voice state immediately: listening
+                // green, thinking purple-pink, speaking orange, idle white.
+                edgeGlow.setStateColor(
+                    when (state.conversationState) {
+                        ConversationPhase.LISTENING -> 0xFF2EE6A8.toInt()
+                        ConversationPhase.THINKING -> 0xFFC084FC.toInt()
+                        ConversationPhase.RESPONDING -> 0xFFF97316.toInt()
+                        else -> android.graphics.Color.WHITE
+                    }
+                )
             }
         }
 
@@ -1448,7 +1475,17 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         }
 
         when (intent?.action) {
-            ACTION_SHOW -> showOverlay()
+            ACTION_SHOW -> {
+                showOverlay()
+                // Home quick-chip seed: a real user command, so it takes the
+                // typed path (memory, control-lock and ask_user rules all
+                // apply) — unlike ACTION_RUN_TASK, which is the eval door.
+                val seed = intent.getStringExtra(EXTRA_SEED_COMMAND)?.trim().orEmpty()
+                if (seed.isNotEmpty()) {
+                    Log.i(TAG, "Seed command from Home: \"$seed\"")
+                    runOnDeviceAgent(seed, source = "quick_chip")
+                }
+            }
             ACTION_SHOW_AND_LISTEN -> showOverlayAndStartListening()
             ACTION_HIDE -> hideOverlay()
             ACTION_RUN_TASK -> {
@@ -2937,7 +2974,10 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                         context = this@AuraOverlayService,
                         viewModel = conversationViewModel,
                         scope = serviceScope,
-                        onAmplitude = { amplitude -> audioAmplitude.floatValue = amplitude },
+                        onAmplitude = { amplitude ->
+                            audioAmplitude.floatValue = amplitude
+                            com.aura.aura_ui.services.VoiceStatusRegistry.setAudioLevel(amplitude)
+                        },
                     )
                     val byokConnected = companionLiveController?.connect() ?: false
                     if (!byokConnected) {
@@ -2969,6 +3009,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     scope = serviceScope,
                     onAmplitudeUpdate = { amplitude ->
                         audioAmplitude.floatValue = amplitude
+                        com.aura.aura_ui.services.VoiceStatusRegistry.setAudioLevel(amplitude)
                     },
                     onLocalTranscript = { text ->
                         if (!answerPendingQuestion(text)) {
