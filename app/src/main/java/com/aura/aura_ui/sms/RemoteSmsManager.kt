@@ -18,18 +18,33 @@ object RemoteSmsManager {
     @Volatile
     private var appContext: Context? = null
 
+    @Volatile
+    private var initialized = false
+
+    /**
+     * Idempotent and thread-safe: AuraApplication now defers this to an IO
+     * coroutine (startup must not block on prefs/channel/network-callback
+     * setup), while Settings still calls it synchronously on entry. Whichever
+     * runs first performs the work; later calls return immediately instead of
+     * re-registering watchers, re-flushing the queue and re-syncing Telegram.
+     */
     fun init(context: Context) {
-        val app = context.applicationContext
-        appContext = app
-        SmsConfig.init(app)
-        SmsStore.init(app)
-        SmsNotifier.ensureChannel(app)
-        SmsForwarder.startNetworkWatch(app)
-        SmsForwarder.flushAsync(app)
-        // Telegram command channel: polls only if its toggle is ON and a bot
-        // token + chat id are saved; otherwise this stops the service.
-        TelegramCommandService.syncState(app)
-        Log.i(TAG, "Remote SMS ready")
+        if (initialized) return
+        synchronized(this) {
+            if (initialized) return
+            val app = context.applicationContext
+            appContext = app
+            SmsConfig.init(app)
+            SmsStore.init(app)
+            SmsNotifier.ensureChannel(app)
+            SmsForwarder.startNetworkWatch(app)
+            SmsForwarder.flushAsync(app)
+            // Telegram command channel: polls only if its toggle is ON and a bot
+            // token + chat id are saved; otherwise this stops the service.
+            TelegramCommandService.syncState(app)
+            initialized = true
+            Log.i(TAG, "Remote SMS ready")
+        }
     }
 
     fun isInitialized(): Boolean = appContext != null
