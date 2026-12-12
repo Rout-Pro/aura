@@ -5,6 +5,7 @@ import com.aura.aura_ui.agent.conversation.Persona
 import com.aura.aura_ui.agent.conversation.PersonaMode
 import com.aura.aura_ui.agent.conversation.PersonaOwner
 import com.aura.aura_ui.agent.memory.UserProfileStore
+import com.aura.aura_ui.voice.ElevenLabsSettings
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -29,9 +30,17 @@ enum class VoiceLanguage(val label: String, val blurb: String) {
 }
 
 /**
- * Voice persona presets. [pitch]/[rate] shape the system TTS voice; [localVoiceId] is the
- * matching downloadable Piper voice and [geminiVoice] the matching Gemini Live voice, so picking
- * a profile moves every engine at once instead of leaving them disagreeing.
+ * Voice persona presets — one calm, clear voice per profile on every engine, so picking a
+ * profile moves them all at once instead of leaving them disagreeing.
+ *
+ * - [pitch]/[rate] shape only the system TTS voice (fallback only).
+ * - [localVoiceId] is the downloadable Piper voice (see `LocalVoices`): Lessac (warm, clear
+ *   female) for FEMALE, Alan (calm, measured British male) for MALE, Amy for NEUTRAL.
+ * - [geminiVoice] is the Gemini Live voice: Sulafat (warm) for FEMALE, Schedar (even and
+ *   composed — the calmest male voice in the Live set) for MALE, Achird for NEUTRAL.
+ * - [elevenLabsPresetId] is the ElevenLabs premade preset (see `ElevenLabsSettings.presets`):
+ *   Rachel (calm female) for FEMALE/NEUTRAL, Sam (relaxed male) for MALE.
+ * - [label] stays short for onboarding chips; [displayLabel] is the Settings row title.
  */
 enum class VoiceProfile(
     val label: String,
@@ -40,10 +49,29 @@ enum class VoiceProfile(
     val rate: Float,
     val localVoiceId: String,
     val geminiVoice: String,
+    val elevenLabsPresetId: String,
 ) {
-    FEMALE("Female", "Soft, warm and caring", 1.12f, 0.92f, "en-US-AriaNeural", "Aoede"),
-    MALE("Male", "Calm and steady", 0.88f, 0.98f, "en-US-GuyNeural", "Charon"),
-    NEUTRAL("Neutral", "Plain and even", 1.0f, 1.0f, "en-US-JennyNeural", "Achird"),
+    FEMALE(
+        "Female", "Warm, soft and caring", 1.08f, 0.94f,
+        "en-US-AriaNeural", "Sulafat", "21m00Tcm4TlvDq8ikWAM",
+    ),
+    MALE(
+        "Male", "Calm, clear and friendly", 0.88f, 0.95f,
+        "en-GB-RyanNeural", "Schedar", "yoZ06aMxZJJ28mfd3POQ",
+    ),
+    NEUTRAL(
+        "Neutral", "Plain and even", 1.0f, 1.0f,
+        "en-US-JennyNeural", "Achird", "21m00Tcm4TlvDq8ikWAM",
+    ),
+    ;
+
+    /** Settings → Voice row title, e.g. "Male — Calm". */
+    val displayLabel: String
+        get() = when (this) {
+            FEMALE -> "Female — Warm"
+            MALE -> "Male — Calm"
+            NEUTRAL -> "Neutral"
+        }
 }
 
 /**
@@ -114,6 +142,9 @@ object VoicePreferences {
             .putString(KEY_SELECTED_VOICE, profile.localVoiceId)
             .putString(KEY_GEMINI_VOICE, profile.geminiVoice)
             .apply()
+        // ElevenLabs follows the profile too. A custom voice id the user typed in is
+        // left untouched (it still wins over the preset in ElevenLabsSettings.voiceId).
+        ElevenLabsSettings.setPresetId(context, profile.elevenLabsPresetId)
         refreshPersonaPrompt(context)
     }
 
@@ -178,11 +209,14 @@ object VoicePreferences {
     fun containsDevanagari(text: String): Boolean = text.any { it in 'ऀ'..'ॿ' }
 
     /**
-     * True when the reply must go through the system TTS instead of an English Piper voice:
-     * Hindi mode, or any Devanagari text (an English neural voice reading Hindi is gibberish).
+     * True when an English Piper voice cannot speak this reply: Devanagari text (an
+     * English neural voice reading Hindi script is gibberish). Such replies go to
+     * ElevenLabs when it is switched on (its multilingual model speaks Hindi);
+     * otherwise the system voice is the last-resort fallback. Roman Hinglish and
+     * English lines in Hindi mode still go through Piper, so the phone's built-in
+     * voice is not heard just because Hindi mode is on.
      */
-    fun useSystemTts(context: Context, text: String): Boolean =
-        language(context) == VoiceLanguage.HINDI || containsDevanagari(text)
+    fun piperCannotSpeak(text: String): Boolean = containsDevanagari(text)
 
     /** Locale for the system TTS voice, or null to keep the selected voice's own locale. */
     fun ttsLocale(context: Context, text: String): Locale? = when {
@@ -193,7 +227,15 @@ object VoicePreferences {
         else -> null
     }
 
-    /** Sample line for the profile preview button, in the chosen language. */
+    /**
+     * Fixed sample line for the Settings profile preview buttons. Roman Hindi-English on
+     * purpose: ElevenLabs speaks it naturally, and the English Piper voices can still read
+     * it (Devanagari would skip Piper and land on the system fallback).
+     */
+    const val PROFILE_PREVIEW_TEXT =
+        "Namaste, main Aura hoon. Main aapki madad ke liye yahan hoon."
+
+    /** Sample line for the ElevenLabs test button, in the chosen language. */
     fun previewText(context: Context): String {
         val name = safeName(PersonaOwner.get(context))
         return when (language(context)) {
