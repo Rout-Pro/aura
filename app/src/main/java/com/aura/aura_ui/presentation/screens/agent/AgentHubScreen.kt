@@ -1,12 +1,11 @@
 package com.aura.aura_ui.presentation.screens.agent
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.aura_ui.presentation.components.AuraScreenScaffold
 import com.aura.aura_ui.presentation.components.CharcoalCard
+import com.aura.aura_ui.presentation.components.LiquidGlass
 import com.aura.aura_ui.presentation.components.MonoCardGroup
 import com.aura.aura_ui.presentation.components.MonoDivider
 import com.aura.aura_ui.presentation.components.MonoRow
@@ -40,8 +40,8 @@ import com.aura.aura_ui.presentation.components.rememberMonoScheme
 import com.aura.aura_ui.ui.theme.Capsule
 
 // ============================================================================
-// AGENT HUB — Capsule design: the Brain as a charcoal hero card (the screen's
-// one dark object), then white grouped rows for capabilities & knowledge.
+// AGENT HUB — frosted liquid glass (v5/v6): the Brain as the screen's strong
+// glass hero card, then grouped glass rows for capabilities & knowledge.
 // Rule (spec §3): changes how the AGENT behaves → here; how the APP behaves
 // → Settings.
 // ============================================================================
@@ -62,14 +62,14 @@ fun AgentHubScreen(
 
     AuraScreenScaffold(
         title = "Agent",
-        subtitle = "How AURA thinks and acts",
+        subtitle = "How AURA thinks and acts.",
         modifier = modifier,
     ) {
         Spacer(Modifier.height(6.dp))
 
-        // ── The Brain — the screen's charcoal focal object.
+        // ── The Brain — the screen's strong-glass focal card.
         CharcoalCard(cs = cs, onClick = onOpenBrain) {
-            Column(modifier = Modifier.padding(20.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
@@ -82,34 +82,54 @@ fun AgentHubScreen(
                             Icons.Outlined.Psychology,
                             contentDescription = null,
                             tint = cs.onAccent,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(21.dp),
                         )
                     }
-                    Spacer(Modifier.size(14.dp))
+                    Spacer(Modifier.size(13.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "THE BRAIN",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
-                            color = cs.onCharDim,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.8.sp,
+                            ),
+                            color = LiquidGlass.InkFaint,
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             "Model & provider",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.2).sp,
+                            ),
                             color = cs.onChar,
+                            maxLines = 1,
                         )
                     }
-                    Icon(
-                        Icons.AutoMirrored.Outlined.ArrowForward,
-                        contentDescription = null,
-                        tint = cs.accent,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    // Arrow in a quiet glass circle — same affordance language
+                    // as the row chevrons, without shouting over the title.
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(LiquidGlass.Fill)
+                            .border(1.dp, LiquidGlass.StrokeSoft, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.ArrowForward,
+                            contentDescription = null,
+                            tint = LiquidGlass.InkDim,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(11.dp))
                 Text(
                     "Which AI thinks for AURA — provider, API key and model, on your own key.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                     color = cs.onCharDim,
                 )
             }
