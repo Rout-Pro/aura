@@ -824,7 +824,7 @@ private fun CapsuleTabItem(
             .fillMaxSize()
             .semantics(mergeDescendants = true) {
                 role = Role.Tab
-                selected = isSelected
+                this.selected = isSelected
             }
             .auraPressScale(interaction, pressedScale = 0.94f)
             .clip(Mono.ShapePill)

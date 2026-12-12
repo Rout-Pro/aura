@@ -249,9 +249,10 @@ private fun SessionCard(
                     .background(scheme.chip),
                 contentAlignment = Alignment.Center,
             ) {
-                if (thumb != null) {
+                val thumbBitmap = thumb
+                if (thumbBitmap != null) {
                     Image(
-                        bitmap = thumb.asImageBitmap(),
+                        bitmap = thumbBitmap.asImageBitmap(),
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,

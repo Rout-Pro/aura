@@ -44,12 +44,12 @@ fun SecurityScreen(
     var dismissedDuplicates by remember { mutableStateOf<Set<String>>(emptySet()) }
     val now = System.currentTimeMillis()
 
-    val mcpLabel = when (mcpHealth) {
+    val mcpLabel = when (val health = mcpHealth) {
         is McpServerHealth.Listening ->
-            "Listening on your local network (port ${mcpHealth.port}). " +
+            "Listening on your local network (port ${health.port}). " +
                 "Only paired clients on your network can connect."
         is McpServerHealth.Starting -> "Starting…"
-        is McpServerHealth.Crashed -> "Crashed: ${mcpHealth.reason}"
+        is McpServerHealth.Crashed -> "Crashed: ${health.reason}"
         is McpServerHealth.Stopped -> "Stopped. No external client can connect."
     }
 
