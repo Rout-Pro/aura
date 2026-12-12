@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.Icon
@@ -47,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -67,6 +65,11 @@ import com.aura.aura_ui.data.preferences.RecentCommandTime
 import com.aura.aura_ui.data.preferences.RecentCommandsStore
 import com.aura.aura_ui.presentation.components.AiDisclaimer
 import com.aura.aura_ui.presentation.components.AuraLogoBubble
+import com.aura.aura_ui.presentation.components.AuraOrb
+import com.aura.aura_ui.presentation.components.AuraOrbState
+import com.aura.aura_ui.services.AuraStatus
+import com.aura.aura_ui.services.VoiceSessionControls
+import com.aura.aura_ui.services.VoiceStatusRegistry
 import com.aura.aura_ui.presentation.components.AuraWordmark
 import com.aura.aura_ui.presentation.components.auraPressScale
 import com.aura.aura_ui.presentation.utils.AuraHapticType
@@ -160,13 +163,37 @@ fun AuraHomeScreen(
             in 5..11 -> "Good morning"
             in 12..16 -> "Good afternoon"
             in 17..21 -> "Good evening"
-            else -> "Late night"
+            else -> "Good evening"
         }
     }
     // Recent activity: the last commands actually given (persisted by
     // RecentCommandsStore from the overlay's executeAgent funnel). Hydrated
     // here so a cold start shows them; the flow keeps the list live when a
     // command finishes while Home is behind the overlay.
+    // Orb state comes from the live voice session: the overlay publishes
+    // phase + audio level to VoiceStatusRegistry, and mute/hold live in
+    // VoiceSessionControls. No local/fake state.
+    val voiceStatus by VoiceStatusRegistry.status.collectAsState()
+    val audioLevelState = VoiceStatusRegistry.audioLevel.collectAsState()
+    val sessionControls by VoiceSessionControls.state.collectAsState()
+    val sessionActive = voiceStatus != AuraStatus.Idle || sessionControls.anyEngaged
+    val orbState = when (voiceStatus) {
+        AuraStatus.Listening -> AuraOrbState.LISTENING
+        AuraStatus.Thinking, AuraStatus.Acting, AuraStatus.Verifying ->
+            AuraOrbState.PROCESSING
+        AuraStatus.Speaking -> AuraOrbState.SPEAKING
+        // AuraStatus carries no error phase by design; a broken core
+        // permission is the real warning signal Home already tracks.
+        AuraStatus.Idle -> if (health.broken) AuraOrbState.ERROR else AuraOrbState.IDLE
+    }
+    val orbStatusText = when (orbState) {
+        AuraOrbState.IDLE -> "Tap to talk"
+        AuraOrbState.LISTENING -> "Listening..."
+        AuraOrbState.PROCESSING -> "Processing your request..."
+        AuraOrbState.SPEAKING -> "Speaking..."
+        AuraOrbState.ERROR -> "Ready when you are."
+    }
+    val haptic = rememberHapticFeedback()
     remember(context) { RecentCommandsStore.hydrate(context) }
     val recentCommands by RecentCommandsStore.commands.collectAsState()
 
@@ -228,8 +255,37 @@ fun AuraHomeScreen(
                                 Spacer(Modifier.height(12.dp))
                                 HealthBanner(cs = cs, issue = health.firstIssue, onFix = onFixHealth)
                             }
-                            Spacer(Modifier.height(12.dp))
-                            DailyBriefingCard(cs = cs, onOpenNotes = onOpenNotes)
+                            // ── THE ORB — the voice control itself, in the
+                            // place the Daily Briefing card used to sit.
+                            // Tap starts the voice session; tap again
+                            // ends it through the same controls bridge
+                            // the notification End button uses.
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                AuraOrb(
+                                    state = orbState,
+                                    level = audioLevelState,
+                                    onTap = {
+                                        haptic(AuraHapticType.LIGHT)
+                                        if (sessionActive) {
+                                            VoiceSessionControls.endSession()
+                                        } else {
+                                            onStartChat(null)
+                                        }
+                                    },
+                                    size = (196.dp * fit).coerceIn(168.dp, 220.dp),
+                                )
+                                Text(
+                                    orbStatusText,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = cs.sub,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                             // Real history beats example prompts: once the
                             // user has said anything, their last commands sit
                             // right under the hero, tap to run again. Hidden
@@ -294,7 +350,8 @@ fun AuraHomeScreen(
                             TalkPill(cs = cs, fit = fit, onClick = { onStartChat(null) })
                             Spacer(Modifier.height(14.dp))
                             AiDisclaimer(smallText = true)
-                            Spacer(Modifier.height(14.dp))
+                            // Clearance for the floating dock.
+                            Spacer(Modifier.height(28.dp))
                         }
                     }
                 }
@@ -457,36 +514,18 @@ private fun TalkPill(cs: CapsuleScheme, fit: Float, onClick: () -> Unit) {
             modifier = Modifier.fillMaxWidth().auraPressScale(interaction, pressedScale = 0.985f)
                 .liquidGlass(Capsule.ShapePill, strong = true),
         ) {
-            Row(
-                modifier = Modifier.padding(start = 20.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            // Text pill only — no mic button; the orb above is the
+            // voice entry. Tapping still opens the same chat overlay.
+            Box(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 15.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    "Talk to AURA…",
+                    "Talk to AURA",
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = cs.sub,
-                    modifier = Modifier.weight(1f),
+                    color = cs.ink,
                 )
-                // Preview mic: solid white circle, dark glyph.
-                Box(
-                    modifier = Modifier.size(47.dp).clip(CircleShape)
-                        .background(
-                            androidx.compose.ui.graphics.Brush.verticalGradient(
-                                listOf(
-                                    androidx.compose.ui.graphics.Color.White,
-                                    androidx.compose.ui.graphics.Color(0xFFD9D9DF),
-                                ),
-                            ),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Default.Mic,
-                        contentDescription = null,
-                        tint = androidx.compose.ui.graphics.Color(0xFF101014),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
             }
         }
     }
