@@ -2,6 +2,8 @@
 
 package com.aura.aura_ui.presentation.screens
 
+import com.aura.aura_ui.presentation.components.ambientGlow
+
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -178,7 +180,7 @@ fun AgentTraceScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(scheme.canvas),
+            .ambientGlow(),
     ) {
         // Back is owned by the global capsule nav bar — no redundant top-bar back.
         MonoTopBar(
