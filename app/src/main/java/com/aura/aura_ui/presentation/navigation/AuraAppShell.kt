@@ -126,6 +126,13 @@ import com.aura.aura_ui.ecosystem.AgentNetworkScreen
 import com.aura.aura_ui.ecosystem.CommandCenterScreen
 import com.aura.aura_ui.ecosystem.CreatorStudioScreen
 import com.aura.aura_ui.ecosystem.DeviceIntelligenceScreen
+import com.aura.aura_ui.marketplace.MarketplaceScreen
+import com.aura.aura_ui.ui.ambient.AmbientCommandCenterScreen
+import com.aura.aura_ui.ui.ambient.CreationStudioScreen
+import com.aura.aura_ui.ui.ambient.PersonalAiIdentityScreen
+import com.aura.aura_ui.ui.ambient.PrivacyCenterScreen
+import com.aura.aura_ui.ui.ambient.ReasoningStudioScreen
+import com.aura.aura_ui.ui.ambient.SimulationStudioScreen
 import com.aura.aura_ui.ecosystem.KnowledgeHubScreen
 import com.aura.aura_ui.ecosystem.ModelManagerScreen
 import com.aura.aura_ui.ecosystem.SecurityScreen
@@ -169,6 +176,14 @@ object AuraRoutes {
     const val AGENT_WORKFLOW_BUILDER = "agent/workflow_builder"
     const val AGENT_DEVICE = "agent/device"
     const val AGENT_SECURITY = "agent/security"
+    // AURA 5.0-11.0 ambient/universal layers — inside Agent, no new bottom tab.
+    const val AGENT_AMBIENT = "agent/ambient"
+    const val AGENT_PRIVACY_CENTER = "agent/privacy_center"
+    const val AGENT_MARKETPLACE = "agent/marketplace"
+    const val AGENT_STUDIO_REASONING = "agent/studio_reasoning"
+    const val AGENT_STUDIO_SIMULATION = "agent/studio_simulation"
+    const val AGENT_STUDIO_CREATION = "agent/studio_creation"
+    const val AGENT_IDENTITY = "agent/identity"
 
     const val SETTINGS_TAVILY = "settings/tavily"
     const val SETTINGS_MCP_CENTER = "settings/mcp_center"
@@ -371,6 +386,13 @@ fun AuraAppShell(
                     onOpenCommandCenter = { navController.navigate(AuraRoutes.AGENT_COMMAND_CENTER) },
                     onOpenMcpServers = { navController.navigate(AuraRoutes.AGENT_MCP_SERVERS) },
                     onOpenVoice = { navController.navigate(AuraRoutes.AGENT_COMPANION) },
+                    onOpenAmbient = { navController.navigate(AuraRoutes.AGENT_AMBIENT) },
+                    onOpenMarketplace = { navController.navigate(AuraRoutes.AGENT_MARKETPLACE) },
+                    onOpenPrivacyCenter = { navController.navigate(AuraRoutes.AGENT_PRIVACY_CENTER) },
+                    onOpenReasoning = { navController.navigate(AuraRoutes.AGENT_STUDIO_REASONING) },
+                    onOpenSimulation = { navController.navigate(AuraRoutes.AGENT_STUDIO_SIMULATION) },
+                    onOpenCreation = { navController.navigate(AuraRoutes.AGENT_STUDIO_CREATION) },
+                    onOpenIdentity = { navController.navigate(AuraRoutes.AGENT_IDENTITY) },
                 )
             }
             composable(AuraRoutes.ACTIVITY) {
@@ -518,6 +540,29 @@ fun AuraAppShell(
                     onOpenPermissions = { navController.navigate(AuraRoutes.SETTINGS_PERMISSIONS) },
                     onOpenMcpCenter = { navController.navigate(AuraRoutes.SETTINGS_MCP_CENTER) },
                 )
+            }
+
+            // ── AURA 5.0-11.0 ambient / universal ─────────────────────
+            composable(AuraRoutes.AGENT_AMBIENT) {
+                AmbientCommandCenterScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_PRIVACY_CENTER) {
+                PrivacyCenterScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_MARKETPLACE) {
+                MarketplaceScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_STUDIO_REASONING) {
+                ReasoningStudioScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_STUDIO_SIMULATION) {
+                SimulationStudioScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_STUDIO_CREATION) {
+                CreationStudioScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_IDENTITY) {
+                PersonalAiIdentityScreen(onBack = { navController.navigateUp() })
             }
 
             // ── Settings sub-screens ──────────────────────────────────

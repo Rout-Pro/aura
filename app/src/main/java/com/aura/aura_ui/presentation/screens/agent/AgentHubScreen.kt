@@ -58,6 +58,13 @@ fun AgentHubScreen(
     onOpenCommandCenter: () -> Unit = {},
     onOpenMcpServers: () -> Unit,
     onOpenVoice: () -> Unit,
+    onOpenAmbient: () -> Unit = {},
+    onOpenMarketplace: () -> Unit = {},
+    onOpenPrivacyCenter: () -> Unit = {},
+    onOpenReasoning: () -> Unit = {},
+    onOpenSimulation: () -> Unit = {},
+    onOpenCreation: () -> Unit = {},
+    onOpenIdentity: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = rememberMonoScheme()
@@ -145,6 +152,58 @@ fun AgentHubScreen(
                 title = "Command Center",
                 subtitle = "Agent network, workspace, creator studio, models & more",
                 onClick = onOpenCommandCenter,
+            )
+        }
+
+        MonoSectionLabel("AURA 5.0 - 11.0", scheme)
+        MonoCardGroup(scheme) {
+            MonoRow(
+                icon = Icons.Outlined.AutoAwesome,
+                title = "Ambient Command Center",
+                subtitle = "Presence, devices, tasks, routines & suggestions",
+                onClick = onOpenAmbient,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Extension,
+                title = "Agent Marketplace",
+                subtitle = "Agents, integrations, templates & routines",
+                onClick = onOpenMarketplace,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Psychology,
+                title = "Reasoning Studio",
+                subtitle = "Problem decomposition & decision support",
+                onClick = onOpenReasoning,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Hub,
+                title = "Simulation Studio",
+                subtitle = "Scenarios, estimates & risk analysis",
+                onClick = onOpenSimulation,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Construction,
+                title = "Creation Studio",
+                subtitle = "Software prototypes & project files",
+                onClick = onOpenCreation,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.RecordVoiceOver,
+                title = "Personal AI Identity",
+                subtitle = "Personality, language, voice & style",
+                onClick = onOpenIdentity,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Security,
+                title = "Privacy Center",
+                subtitle = "Devices, permissions, sync & data controls",
+                onClick = onOpenPrivacyCenter,
             )
         }
 
