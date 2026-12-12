@@ -400,7 +400,7 @@ private fun ResumeChip(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(26.dp),
         color = colors.surface.copy(alpha = 0.94f),
         border = BorderStroke(1.dp, colors.textTertiary.copy(alpha = 0.25f)),
         shadowElevation = 10.dp,
@@ -759,7 +759,7 @@ private fun SkeletonStepsSection(
         modifier = modifier
             .fillMaxWidth()
             .alpha(enterTransition.value)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(24.dp))
             .background(colors.assistantBubbleColor.copy(alpha = 0.6f))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -864,7 +864,7 @@ private fun AgentProcessTrace(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(26.dp),
         color = colors.surfaceVariant.copy(alpha = 0.95f),
         shadowElevation = 2.dp,
     ) {
@@ -1097,7 +1097,7 @@ private fun LiveThinkingSection(
         // Header bar — tap to toggle
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = if (isExpanded) 0.dp else 16.dp, bottomEnd = if (isExpanded) 0.dp else 16.dp),
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = if (isExpanded) 0.dp else 26.dp, bottomEnd = if (isExpanded) 0.dp else 26.dp),
             color = colors.surfaceVariant.copy(alpha = 0.95f),
             shadowElevation = 4.dp,
         ) {
@@ -1181,7 +1181,7 @@ private fun LiveThinkingSection(
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
+                shape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp),
                 color = colors.surface.copy(alpha = 0.6f),
                 tonalElevation = 1.dp,
             ) {
@@ -1311,6 +1311,7 @@ private fun InputBar(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(percent = 50),
         color = colors.inputBarBackground,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
         tonalElevation = 4.dp,
         shadowElevation = 8.dp
     ) {
@@ -1745,7 +1746,7 @@ private fun SuggestionChip(
             hapticFeedback(AuraHapticType.LIGHT)
             onClick()
         },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(percent = 50),
         color = colors.surfaceVariant.copy(alpha = 0.9f),
         border = BorderStroke(1.dp, colors.accentBlue.copy(alpha = 0.5f)),
         modifier = modifier
