@@ -126,6 +126,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aura.aura_ui.R
 import com.aura.aura_ui.agent.conversation.PersonaOwner
+import com.aura.aura_ui.data.preferences.VoiceLanguage
+import com.aura.aura_ui.data.preferences.VoicePreferences
+import com.aura.aura_ui.data.preferences.VoiceProfile
 import com.aura.aura_ui.remote.AuraSignIn
 import com.aura.aura_ui.remote.AuthState
 import com.aura.aura_ui.remote.SignInOutcome
@@ -327,6 +330,9 @@ fun OnboardingScreen(
                     onNameChanged = {
                         userName = it
                         PersonaOwner.set(context, it)
+                        // The caring persona addresses the user by name; keep the saved
+                        // persona prompt in sync with the name as it is typed.
+                        VoicePreferences.refreshPersonaPrompt(context)
                     },
                     signedInEmail = signedInEmail,
                     signedIn = isSignedIn,
@@ -930,6 +936,13 @@ private fun UserProfileAndOAuthStep(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Voice quick setup — language + voice profile in two taps (name is the field
+        // above). Saved immediately through VoicePreferences, same store Settings → Voice
+        // edits later, so skipping the rest of onboarding never loses the choice.
+        VoiceQuickSetupCard(scheme)
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         // Google OAuth Card
         Surface(
             shape = RoundedCornerShape(18.dp),
@@ -1033,6 +1046,105 @@ private fun UserProfileAndOAuthStep(
                     )
                 }
             }
+        }
+    }
+}
+
+
+/**
+ * Onboarding voice quick setup: one tap for language, one for voice profile. The name
+ * field above completes the three-tap setup; the persona prompt is rebuilt with that name
+ * whenever it changes (see PersonaOwner writes in the parent step + refresh below).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VoiceQuickSetupCard(scheme: com.aura.aura_ui.ui.theme.MonoScheme) {
+    val context = LocalContext.current
+    var language by remember { mutableStateOf(VoicePreferences.language(context)) }
+    var profile by remember { mutableStateOf(VoicePreferences.profile(context)) }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = scheme.card,
+        border = BorderStroke(1.dp, scheme.outline.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(scheme.chip),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.RecordVoiceOver,
+                        contentDescription = null,
+                        tint = scheme.chipContent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Column {
+                    Text(
+                        text = "Voice quick setup",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.textPrimary,
+                    )
+                    Text(
+                        text = "Language aur awaaz — baad mein Settings se badal sakte ho",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.textSecondary,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Language",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.textSecondary,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VoiceLanguage.entries.forEach { lang ->
+                    FilterChip(
+                        selected = lang == language,
+                        onClick = {
+                            language = lang
+                            VoicePreferences.setLanguage(context, lang)
+                        },
+                        label = { Text(lang.label) },
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Voice",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.textSecondary,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VoiceProfile.entries.forEach { prof ->
+                    FilterChip(
+                        selected = prof == profile,
+                        onClick = {
+                            profile = prof
+                            VoicePreferences.setProfile(context, prof)
+                        },
+                        label = { Text(prof.label) },
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = profile.blurb + " · " + language.blurb,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.textSecondary,
+            )
         }
     }
 }
