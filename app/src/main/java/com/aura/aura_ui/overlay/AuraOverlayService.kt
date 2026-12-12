@@ -549,8 +549,8 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
     private var sttActive = false
 
-    // Voice output (Phase 3 slice 2b — TTS). The agent's final answer is spoken via
-    // Android TextToSpeech, which on Google-TTS devices uses offline neural voices.
+    // Voice output. The agent's final answer is spoken via AuraTTSManager's voice order:
+    // ElevenLabs (opt-in), then on-device Piper, system voice only as last fallback.
     // Explicit Lazy so cleanup can release the engine only if it was ever started.
     private val ttsManagerLazy = lazy { AuraTTSManager(applicationContext) }
     private val ttsManager get() = ttsManagerLazy.value
