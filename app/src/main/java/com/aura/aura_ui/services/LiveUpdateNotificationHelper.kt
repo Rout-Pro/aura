@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.graphics.drawable.Icon
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -115,6 +116,156 @@ object LiveUpdateNotificationHelper {
             buildCompatNotification(context, verb)
         }
     }
+
+    /**
+     * Call-style controls for a live voice session, posted by
+     * [AssistantForegroundService] on the SAME notification id (7001) in place
+     * of the plain chip while the session is active: state in the title
+     * (Listening / Thinking / Speaking / Muted / On hold) and
+     * Mute-Unmute · Hold-Resume · End buttons.
+     *
+     * Buttons are explicit service PendingIntents back into
+     * [AssistantForegroundService], which forwards them to
+     * [VoiceSessionControls] — the overlay owns the actual mic/speaker, so
+     * the buttons drive the real session, never a fake local toggle.
+     * `getService` (not `getForegroundService`) is deliberate: this
+     * notification only exists while that FGS is already running.
+     *
+     * On API 36+ the promoted-chip recipe is preserved (ProgressStyle +
+     * shortCriticalText + requestPromotedOngoing) so the status-bar pill
+     * keeps working, now carrying the session state; the buttons live in the
+     * expanded shade view.
+     */
+    fun buildVoiceSessionNotification(
+        context: Context,
+        status: AuraStatus,
+        muted: Boolean,
+        held: Boolean,
+    ): Notification {
+        ensureChannel(context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+        val stateLabel = when {
+            held -> "On hold"
+            muted -> "Muted"
+            else -> status.verb
+        }
+        val title = "AURA · $stateLabel"
+        val text = when {
+            held -> "Session hold par hai — Resume dabao to baat jaari hogi"
+            muted -> "Mic band hai — AURA abhi sun nahi rahi"
+            else -> "Voice session chal raha hai"
+        }
+        val muteLabel = if (muted) "Unmute" else "Mute"
+        val holdLabel = if (held) "Resume" else "Hold"
+        val mutePi = voiceActionPendingIntent(
+            context, AssistantForegroundService.ACTION_VOICE_TOGGLE_MUTE, 7101,
+        )
+        val holdPi = voiceActionPendingIntent(
+            context, AssistantForegroundService.ACTION_VOICE_TOGGLE_HOLD, 7102,
+        )
+        val endPi = voiceActionPendingIntent(
+            context, AssistantForegroundService.ACTION_VOICE_END_SESSION, 7103,
+        )
+        val openPi = PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        return if (Build.VERSION.SDK_INT >= 36) {
+            buildPromotedVoiceSessionNotification(
+                context, title, text, stateLabel,
+                muteLabel, holdLabel, held, mutePi, holdPi, endPi, openPi,
+            )
+        } else {
+            NotificationCompat.Builder(context, activeChannelId)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setColor(MONO_BLOOD)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setContentIntent(openPi)
+                .addAction(R.drawable.ic_mic, muteLabel, mutePi)
+                .addAction(
+                    if (held) R.drawable.ic_play else R.drawable.ic_pause, holdLabel, holdPi,
+                )
+                .addAction(R.drawable.ic_close, "End", endPi)
+                .build()
+        }
+    }
+
+
+    @androidx.annotation.RequiresApi(36)
+    private fun buildPromotedVoiceSessionNotification(
+        context: Context,
+        title: String,
+        text: String,
+        stateLabel: String,
+        muteLabel: String,
+        holdLabel: String,
+        held: Boolean,
+        mutePi: PendingIntent,
+        holdPi: PendingIntent,
+        endPi: PendingIntent,
+        openPi: PendingIntent,
+    ): Notification {
+        val progressStyle = Notification.ProgressStyle().apply {
+            setProgress(0)
+            setStyledByProgress(false)
+        }
+        val builder = Notification.Builder(context, CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setColor(0xFFFFFFFF.toInt())
+            .setContentIntent(openPi)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFAULT)
+            .setStyle(progressStyle)
+            .setShortCriticalText(stateLabel)
+            .addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(context, R.drawable.ic_mic), muteLabel, mutePi,
+                ).build(),
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(
+                        context,
+                        if (held) R.drawable.ic_play else R.drawable.ic_pause,
+                    ),
+                    holdLabel,
+                    holdPi,
+                ).build(),
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(context, R.drawable.ic_close), "End", endPi,
+                ).build(),
+            )
+        builder.addExtras(Bundle().apply {
+            putBoolean("android.requestPromotedOngoing", true)
+        })
+        return builder.build()
+    }
+
+    private fun voiceActionPendingIntent(
+        context: Context,
+        action: String,
+        requestCode: Int,
+    ): PendingIntent = PendingIntent.getService(
+        context,
+        requestCode,
+        Intent(context, AssistantForegroundService::class.java).setAction(action),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
     /** Public channel-id accessor for callers that need to reference the channel directly. */
     val channelId: String get() = activeChannelId
