@@ -246,9 +246,9 @@ class AppCapabilityRegistry private constructor(private val appContext: Context)
             }
             val hay = "$packageName $label".lowercase()
             return when {
+                KEYWORDS_AI.any { it in hay } -> AppCategory.AI
                 KEYWORDS_MESSAGING.any { it in hay } -> AppCategory.MESSAGING
                 KEYWORDS_BROWSER.any { it in hay } -> AppCategory.BROWSER
-                KEYWORDS_AI.any { it in hay } -> AppCategory.AI
                 KEYWORDS_VIDEO.any { it in hay } -> AppCategory.VIDEO
                 KEYWORDS_MUSIC.any { it in hay } -> AppCategory.MUSIC
                 KEYWORDS_SHOPPING.any { it in hay } -> AppCategory.SHOPPING
