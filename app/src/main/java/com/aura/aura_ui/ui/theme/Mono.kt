@@ -56,7 +56,7 @@ object Mono {
     }
 
     // --- Shape system (one radius language app-wide) ---
-    val ShapeCard = RoundedCornerShape(26.dp)
+    val ShapeCard = RoundedCornerShape(20.dp) // refined card radius (was 26, read oversized)
     val ShapeCardSmall = RoundedCornerShape(20.dp)
     val ShapeChip = RoundedCornerShape(12.dp)
     val ShapePill = RoundedCornerShape(percent = 50)
