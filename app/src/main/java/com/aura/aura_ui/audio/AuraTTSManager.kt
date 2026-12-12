@@ -142,9 +142,9 @@ class AuraTTSManager(context: Context) {
         // audible even when the system voice is the one speaking.
         val locale = VoicePreferences.ttsLocale(appContext, text) ?: base.locale
         val gender = when (VoicePreferences.profile(appContext)) {
-            VoiceProfile.FEMALE -> "female"
-            VoiceProfile.MALE -> "male"
-            VoiceProfile.NEUTRAL -> base.gender
+            com.aura.aura_ui.data.preferences.VoiceProfile.FEMALE -> "female"
+            com.aura.aura_ui.data.preferences.VoiceProfile.MALE -> "male"
+            com.aura.aura_ui.data.preferences.VoiceProfile.NEUTRAL -> base.gender
         }
         val profile = VoiceProfile(locale, gender, base.index)
         val allVoices = tts?.voices
