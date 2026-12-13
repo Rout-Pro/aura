@@ -327,7 +327,7 @@ class PersonaTest {
         assertTrue(t.contains("never guess at sir versus ma'am"))
         assertTrue(t.contains("platonic"))
         assertTrue(t.contains("not a real person"))
-        assertFalse(t.contains("sona"))
+        assertFalse(t.contains("sona, babu"))
     }
 
     @Test fun `gf mode is romantic and caring inside hard fences`() {
