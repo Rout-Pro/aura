@@ -72,6 +72,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.aura.aura_ui.accessibility.AccessibilityCapturePolicy
 import com.aura.aura_ui.accessibility.AuraAccessibilityService
 import com.aura.aura_ui.data.preferences.DiagnosticsStore
+import com.aura.aura_ui.data.preferences.ScreenVisionStore
 import com.aura.aura_ui.data.preferences.ThemeManager
 import com.aura.aura_ui.presentation.components.AuraLogoBubble
 import com.aura.aura_ui.presentation.components.AuraScreenScaffold
@@ -92,6 +93,7 @@ import com.aura.aura_ui.presentation.permissions.PermissionRegistry
 import com.aura.aura_ui.presentation.permissions.PermissionRequestStore
 import com.aura.aura_ui.presentation.permissions.openAppPermissionSettings
 import com.aura.aura_ui.presentation.permissions.openPermissionSystemPage
+import com.aura.aura_ui.presentation.permissions.readyCount
 import com.aura.aura_ui.presentation.permissions.rememberPermissionStatuses
 import com.aura.aura_ui.services.WakeWordListeningService
 import com.aura.aura_ui.ui.theme.Mono
@@ -133,6 +135,8 @@ fun MonoSettingsScreen(
 
     remember(context) { DiagnosticsStore.hydrate(context) }
     val diagnosticsEnabled by DiagnosticsStore.enabled.collectAsStateWithLifecycle()
+    remember(context) { ScreenVisionStore.hydrate(context) }
+    val screenVisionEnabled by ScreenVisionStore.enabled.collectAsStateWithLifecycle()
     val wakeWordEnabled by ThemeManager.enableWakeWord.collectAsStateWithLifecycle()
     val haptics by ThemeManager.enableHapticFeedback.collectAsStateWithLifecycle()
     val edgeGlow by ThemeManager.enableEdgeGlow.collectAsStateWithLifecycle()
@@ -204,7 +208,15 @@ fun MonoSettingsScreen(
         }
 
         // ── Access — uniform permission toggles ──────────────────────────────
-        MonoSectionLabel("Access", scheme)
+        // Ready count from the same statuses the toggles below render, over
+        // tier1.size — never a hardcoded denominator, so adding a core
+        // permission updates the label on its own. MonoSectionLabel
+        // uppercases: "ACCESS — x/5 READY".
+        val accessReady = readyCount(PermissionRegistry.tier1, permissionStatuses.granted)
+        MonoSectionLabel(
+            "Access — $accessReady/${PermissionRegistry.tier1.size} Ready",
+            scheme,
+        )
         MonoCardGroup(scheme) {
             PermissionRegistry.tier1.forEachIndexed { index, permission ->
                 if (index > 0) MonoDivider()
@@ -228,6 +240,10 @@ fun MonoSettingsScreen(
                     onOpenSystem = {
                         openPermissionSystemPage(context, permission, onScreenCapture = onRequestScreenCapture)
                     },
+                    // Settings-only: OEM extra steps (vivo's 3) collapsed
+                    // behind a header, tappable per step. Check Permissions
+                    // keeps the plain always-open note.
+                    expandableOemNote = true,
                 )
             }
             // HIDDEN 2026-08-12 — kept, not deleted, so the screen-mirroring feature can
@@ -423,12 +439,32 @@ fun MonoSettingsScreen(
                 },
             )
             MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.BlurOn,
+                title = "Screen Vision",
+                subtitle = "Lets Iris take an on-demand screenshot to understand photos, games and " +
+                    "screens without readable text. Never continuous, never on banking, payment " +
+                    "or password screens, and screenshots are not saved.",
+                trailing = {
+                    AuraSwitch(
+                        showStateLabel = true,
+                        checked = screenVisionEnabled,
+                        onCheckedChange = { ScreenVisionStore.setEnabled(context, it) },
+                    )
+                },
+            )
+            MonoDivider()
             MonoRow(icon = Icons.Outlined.Shield, title = "Privacy Policy", onClick = onOpenPrivacy)
             MonoDivider()
             MonoRow(icon = Icons.Outlined.Description, title = "Terms of Service", onClick = onOpenTerms)
             MonoDivider()
             MonoRow(icon = Icons.Outlined.Code, title = "Open-source licenses", onClick = onOpenLicenses)
         }
+
+        // ── Backup & Restore — encrypted keys/settings export-import ────────
+        // Survives uninstall/reinstall: export once, import once on the new
+        // install, and no API key ever has to be typed again.
+        SettingsBackupSection(scheme)
 
         // ── Developer (debug builds only) ────────────────────────────────────
         // The eval cockpit drives the agent through the whole task suite and spends real provider
