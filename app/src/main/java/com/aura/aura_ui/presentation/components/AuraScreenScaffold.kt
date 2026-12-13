@@ -51,13 +51,11 @@ import com.aura.aura_ui.ui.theme.Mono
  *
  * The dock occupies, from the screen's bottom edge: the system
  * navigation-bar inset (gesture bar ~20dp, three-button bar up to ~48dp)
- * + 12dp bottom margin + 70dp capsule + 6dp top margin = inset + 88dp.
- * The old fixed 104dp ignored the navigation-bar inset, so on phones with
- * a taller bar the last card stayed trapped behind the dock glass (v12
- * video: "Personal AI Identity" on the Agent screen). Clearance is now
- * [dockClearanceFor] — inset + 112dp, i.e. the capsule plus a 24dp gap —
- * so the last card scrolls fully clear with breathing room on every phone
- * (v15 video still showed the last card clipped at the dock's edge).
+ * + [DockGeometry.BottomMargin] + [DockGeometry.Height]. Clearance adds
+ * [DockGeometry.ClearanceGap] on top, so the last card scrolls fully
+ * clear with breathing room on every phone. All numbers come from
+ * [DockGeometry] — the same constants AuraAppShell lays the dock out
+ * with — so clearance and capsule can never drift apart again.
  *
  * Applied by both scaffolds below (so Agent / MCP / Settings tabs inherit
  * it) and directly by Home's scroll column; screens with their own list
@@ -72,7 +70,7 @@ fun dockBottomClearance(): Dp {
 }
 
 /** Pure clearance math, split out so the dock geometry is unit-testable. */
-internal fun dockClearanceFor(navBarBottom: Dp): Dp = 112.dp + navBarBottom
+internal fun dockClearanceFor(navBarBottom: Dp): Dp = DockGeometry.clearanceFor(navBarBottom)
 
 /** Shared header: large title (one line) + optional subtitle (two lines). */
 @Composable
