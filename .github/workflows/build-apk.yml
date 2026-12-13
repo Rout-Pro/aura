@@ -165,18 +165,18 @@ jobs:
             app/build/outputs/apk/release/app-arm64-v8a-release.apk \
             | grep -E "Signer #1 certificate (DN|SHA-256 digest)" || true
 
-      - name: Verify APK versionCode installs over v18
-        # v18 shipped as versionCode 3867; Android refuses a lower/equal-risk
+      - name: Verify APK versionCode installs over v20
+        # v20 shipped as versionCode 4131; Android refuses a lower/equal-risk
         # downgrade over an existing install. aura.versionFloor in
-        # gradle.properties should guarantee > 3867 — prove it on the artifact
+        # gradle.properties should guarantee > 4131 — prove it on the artifact
         # itself so a config regression fails CI instead of the user's install.
         run: |
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           CODE="$("$AAPT" dump badging app/build/outputs/apk/release/app-arm64-v8a-release.apk \
             | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
           echo "APK versionCode: $CODE"
-          if [ -z "$CODE" ] || [ "$CODE" -le 3867 ]; then
-            echo "::error::versionCode $CODE does not install over v18 (3867). Bump aura.versionFloor."
+          if [ -z "$CODE" ] || [ "$CODE" -le 4131 ]; then
+            echo "::error::versionCode $CODE does not install over v20 (4131). Bump aura.versionFloor."
             exit 1
           fi
 
