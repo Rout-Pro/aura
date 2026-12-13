@@ -10,7 +10,7 @@ class RetryExecutor(
     private val errorHandler: GestureErrorHandler? = null,
 ) {
     suspend fun executeWithRetry(command: GestureCommand): GestureResult {
-        val maxAttempts = command.options.retryCount + 1
+        val maxAttempts = command.options.retryCount.coerceIn(0, 5) + 1
         var lastFailure: GestureResult.Failure? = null
 
         for (attempt in 1..maxAttempts) {
@@ -44,7 +44,7 @@ class RetryExecutor(
                             mapOf("attempt" to attempt, "recovery" to recovery.name),
                         )
                         if (recovery == RecoveryAction.RETRY_AFTER_DELAY) {
-                            delay(command.options.retryDelayMs)
+                            delay(command.options.retryDelayMs.coerceIn(0L, 5_000L))
                         }
                         if (recovery == RecoveryAction.ABORT) {
                             return result
@@ -123,7 +123,9 @@ class RetryExecutor(
             }
             is GestureTarget.Coordinates, is GestureTarget.UIElement -> {
                 val start = resolver.resolve(target) ?: return null
-                val end = command.endTarget?.let { resolver.resolve(it) }
+                // An end target that no longer resolves must fail the
+                // swipe, not silently degrade it to a tap at the start.
+                val end = command.endTarget?.let { resolver.resolve(it) ?: return null }
                 Pair(start, end)
             }
         }
@@ -131,10 +133,14 @@ class RetryExecutor(
 
     private fun isRetryable(error: GestureError): Boolean {
         return when (error) {
-            GestureError.DISPATCH_FAILED,
+            // Only a REJECTED dispatch is safe to retry: it provably never
+            // reached the screen. TIMEOUT means the gesture may still land
+            // (retry = double tap), and CANCELLED may be the user/system
+            // interrupting — both must surface, not re-fire.
+            GestureError.DISPATCH_FAILED -> true
             GestureError.TIMEOUT,
             GestureError.GESTURE_CANCELLED,
-            -> true
+            -> false
             GestureError.TARGET_NOT_FOUND,
             GestureError.OUT_OF_BOUNDS,
             GestureError.SERVICE_UNAVAILABLE,
