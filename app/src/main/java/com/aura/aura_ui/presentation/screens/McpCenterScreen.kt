@@ -38,7 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,12 +104,12 @@ fun McpCenterScreen(
 ) {
     val context = LocalContext.current
     val cs = Capsule.scheme()
-    val health by McpHealthRegistry.health.collectAsState()
-    val clients by McpConnectionRegistry.clients.collectAsState()
-    val webRtcApprovalRequest by McpHealthRegistry.webRtcApprovalRequest.collectAsState()
+    val health by McpHealthRegistry.health.collectAsStateWithLifecycle()
+    val clients by McpConnectionRegistry.clients.collectAsStateWithLifecycle()
+    val webRtcApprovalRequest by McpHealthRegistry.webRtcApprovalRequest.collectAsStateWithLifecycle()
 
     remember(context) { DeveloperModeStore.hydrate(context) }
-    val developerMode by DeveloperModeStore.enabled.collectAsState()
+    val developerMode by DeveloperModeStore.enabled.collectAsStateWithLifecycle()
 
     val servicePrefs = remember {
         context.getSharedPreferences("aura_prefs", android.content.Context.MODE_PRIVATE)
