@@ -123,7 +123,7 @@ fun CreatorStudioScreen(onBack: () -> Unit) {
                         }
                         Spacer(Modifier.height(6.dp))
                         EcoBody(
-                            "No working free text-to-video provider is configured, so AURA " +
+                            "No working free text-to-video provider is configured, so Iris " +
                                 "will not pretend to render video. Instead you get a full " +
                                 "script, scene-by-scene plan and a ready generation prompt.",
                             dim = true,
@@ -134,7 +134,7 @@ fun CreatorStudioScreen(onBack: () -> Unit) {
                         EcoBody(
                             "Cross-app flow: caption + hashtags first, then a matching image, " +
                                 "both saved to the project. You preview everything below and " +
-                                "AURA asks before any sharing — it never auto-posts.",
+                                "Iris asks before any sharing — it never auto-posts.",
                             dim = true,
                         )
                     }
@@ -234,7 +234,7 @@ fun CreatorStudioScreen(onBack: () -> Unit) {
     shareItem?.let { item ->
         EcoConfirmDialog(
             title = "Share this creation?",
-            message = "AURA never posts automatically. This opens the system share sheet " +
+            message = "Iris never posts automatically. This opens the system share sheet " +
                 "so you choose the app and press post yourself.",
             confirmText = "Open share sheet",
             onConfirm = {
@@ -336,7 +336,7 @@ private suspend fun create(
                     ),
                 )
                 EcosystemStore.audit(context, "Creator Studio", "Post pack created", prompt.take(60))
-                "Post pack ready below — preview it, then tap Share / post. AURA will ask first."
+                "Post pack ready below — preview it, then tap Share / post. Iris will ask first."
             },
             onFailure = {
                 "Caption and hashtags saved below, but the image failed: ${it.message}"
@@ -359,7 +359,7 @@ private suspend fun create(
             "Create a video production plan for: $prompt. Include: 1) full script, " +
                 "2) scene-by-scene shot list with timing, 3) one ready-to-paste " +
                 "text-to-video generation prompt per scene, 4) caption and hashtags. " +
-                "Note clearly that actual video rendering is NOT CONFIGURED in AURA."
+                "Note clearly that actual video rendering is NOT CONFIGURED in Iris."
         CreatorMode.IMAGE, CreatorMode.POST_PACK -> prompt
     }
     return when (val result = EcosystemAi.completeText(context, instruction, temperature = 0.7)) {
