@@ -122,6 +122,27 @@ fun Modifier.liquidGlass(
                 endY = size.height * 0.26f,
             ),
         )
+        // Diagonal light sweep: glass catching light from the top-left,
+        // fading across the surface (layered transparency, no blur pass).
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0x14FFFFFF),
+                    Color.Transparent,
+                    Color(0x08FFFFFF),
+                ),
+                start = Offset(0f, 0f),
+                end = Offset(size.width, size.height),
+            ),
+        )
+        // Soft shade pooling at the bottom edge gives the glass depth.
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, Color(0x14000000)),
+                startY = size.height * 0.72f,
+                endY = size.height,
+            ),
+        )
         // Crisp 1px light line right on the top edge.
         drawLine(
             color = Color(0x33FFFFFF),
