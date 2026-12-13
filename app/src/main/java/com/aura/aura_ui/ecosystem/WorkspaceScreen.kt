@@ -79,7 +79,7 @@ fun WorkspaceScreen(
 
     EcoScreen(
         title = "Workspace",
-        subtitle = "Projects, tasks, notes and everything AURA made with you.",
+        subtitle = "Projects, tasks, notes and everything Iris made with you.",
         onBack = onBack,
     ) {
         item {
@@ -292,7 +292,7 @@ fun WorkspaceScreen(
                     EcoCard {
                         Column {
                             if (recentCommands.isEmpty()) {
-                                EcoBody("No recent commands yet — talk to AURA from Home.", dim = true)
+                                EcoBody("No recent commands yet — talk to Iris from Home.", dim = true)
                             } else {
                                 recentCommands.take(6).forEach { command ->
                                     EcoBody(
