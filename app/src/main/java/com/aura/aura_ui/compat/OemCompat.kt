@@ -24,6 +24,25 @@ enum class Oem {
     OTHER, // stock-ish Android (Pixel, Motorola, Nothing, …)
 }
 
+/** Settings screen a tap on an [OemFixStep] can really open. */
+enum class OemStepAction {
+    /** Vendor floating-window / hidden-overlay screen ([OemCompat.openOverlaySettings]). */
+    OVERLAY_SETTINGS,
+
+    /** Vendor autostart / background-launch screen ([OemCompat.openAutoStartSettings]). */
+    AUTOSTART_SETTINGS,
+}
+
+/**
+ * One vendor fix step. [action] is null when no intent lands on that step's
+ * screen — the step then renders as plain text, never a tap that goes
+ * somewhere else.
+ */
+data class OemFixStep(
+    val text: String,
+    val action: OemStepAction? = null,
+)
+
 /**
  * OEM-specific compatibility knowledge, kept in one place.
  *
@@ -87,29 +106,65 @@ object OemCompat {
      * Literal, follow-along steps for the vendor's own settings wording.
      * `null` when the OEM needs nothing beyond the standard Android toggle.
      */
-    fun overlayFixSteps(oem: Oem): List<String>? = when (oem) {
+    fun overlayFixSteps(oem: Oem): List<String>? =
+        overlayFixStepItems(oem)?.map { it.text }
+
+    /**
+     * The same steps, each carrying the settings screen a tap on it can
+     * honestly open — or `null` action when no intent lands on that step's
+     * screen (e.g. vivo's battery step: text only, never a fake tap).
+     * Single source for both the plain-text note and the expandable
+     * Settings steps, so the two can never drift apart.
+     */
+    fun overlayFixStepItems(oem: Oem): List<OemFixStep>? = when (oem) {
         Oem.XIAOMI -> listOf(
-            "Open Settings → Apps → Manage apps → Iris",
-            "Tap \"Other permissions\"",
-            "Turn ON \"Display pop-up windows while running in background\"",
-            "Also turn ON \"Display pop-up windows\" if it is listed",
-            "Back on the app page, turn ON \"Autostart\"",
+            OemFixStep(
+                "Open Settings → Apps → Manage apps → Iris",
+                OemStepAction.OVERLAY_SETTINGS,
+            ),
+            OemFixStep("Tap \"Other permissions\""),
+            OemFixStep("Turn ON \"Display pop-up windows while running in background\""),
+            OemFixStep("Also turn ON \"Display pop-up windows\" if it is listed"),
+            OemFixStep(
+                "Back on the app page, turn ON \"Autostart\"",
+                OemStepAction.AUTOSTART_SETTINGS,
+            ),
         )
         Oem.OPPO -> listOf(
-            "Open Settings → Apps → Iris → Allow floating windows",
-            "Turn ON \"Allow floating windows\" and \"Display over other apps\"",
-            "Open Settings → Battery → App battery usage → Iris → Allow background activity",
-            "In the Phone Manager app, enable \"Auto-launch\" for Iris",
+            OemFixStep(
+                "Open Settings → Apps → Iris → Allow floating windows",
+                OemStepAction.OVERLAY_SETTINGS,
+            ),
+            OemFixStep("Turn ON \"Allow floating windows\" and \"Display over other apps\""),
+            OemFixStep("Open Settings → Battery → App battery usage → Iris → Allow background activity"),
+            OemFixStep(
+                "In the Phone Manager app, enable \"Auto-launch\" for Iris",
+                OemStepAction.AUTOSTART_SETTINGS,
+            ),
         )
         Oem.VIVO -> listOf(
-            "Open Settings → Apps → Iris → Permissions → Floating windows → Allow",
-            "Open i Manager → App manager → Autostart manager → turn ON Iris",
-            "Open Settings → Battery → High background power consumption → allow Iris",
+            OemFixStep(
+                "Open Settings → Apps → Iris → Permissions → Floating windows → Allow",
+                OemStepAction.OVERLAY_SETTINGS,
+            ),
+            OemFixStep(
+                "Open i Manager → App manager → Autostart manager → turn ON Iris",
+                OemStepAction.AUTOSTART_SETTINGS,
+            ),
+            // Battery step stays text-only: no intent opens vivo's
+            // "High background power consumption" list for this app.
+            OemFixStep("Open Settings → Battery → High background power consumption → allow Iris"),
         )
         Oem.HUAWEI, Oem.HONOR -> listOf(
-            "Open Settings → Apps → Iris → Permissions → turn ON \"Display over other apps\"",
-            "Open Settings → Battery → App launch → Iris → switch to \"Manage manually\"",
-            "Enable all three: Auto-launch, Secondary launch, Run in background",
+            OemFixStep(
+                "Open Settings → Apps → Iris → Permissions → turn ON \"Display over other apps\"",
+                OemStepAction.OVERLAY_SETTINGS,
+            ),
+            OemFixStep(
+                "Open Settings → Battery → App launch → Iris → switch to \"Manage manually\"",
+                OemStepAction.AUTOSTART_SETTINGS,
+            ),
+            OemFixStep("Enable all three: Auto-launch, Secondary launch, Run in background"),
         )
         Oem.ONEPLUS, Oem.SAMSUNG, Oem.OTHER -> null
     }
