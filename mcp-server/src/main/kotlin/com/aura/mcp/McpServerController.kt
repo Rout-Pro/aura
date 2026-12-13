@@ -138,6 +138,10 @@ class McpServerController(
      *   and this returns null.
      */
     fun startWebRtc(context: android.content.Context): String? {
+        // Publish Starting before tearing down / binding, so the UI shows a real
+        // in-flight state instead of the previous Stopped/Listening until the bind
+        // finishes (or fails into Crashed).
+        _health.value = McpServerHealth.Starting
         tearDownWebRtc()
 
         val webRtcTransport = WebRtcTransport(context, connectionTracker, trustedClients, auditLogger)
@@ -278,6 +282,15 @@ class McpServerController(
             Log.w(TAG, "disconnectSession: no active WebRTC client (already gone?)")
         }
     }
+
+    /**
+     * Rotates the pairing PIN on the user's request (MCP Center "New Code") and returns
+     * the new PIN, or null when no transport is live. [health] republishes as [Listening]
+     * with the new PIN via the transport's status callback, so the screen updates itself;
+     * any pair command copied earlier stops working. Lockout state is preserved
+     * (see [com.aura.mcp.lan.PinGate.rotate]).
+     */
+    fun rotatePin(): String? = webRtcTransportRef.get()?.rotatePin()
 
     /** Stop the WebRTC server and tear down the active client, if any. */
     fun stop() {
