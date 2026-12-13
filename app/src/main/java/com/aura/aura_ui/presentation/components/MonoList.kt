@@ -196,7 +196,7 @@ fun ColumnScopeMarker.MonoRow(
                         imageVector = icon,
                         contentDescription = null,
                         tint = if (destructive) Mono.Blood else scheme.chipContent,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(com.aura.aura_ui.ui.theme.Mono.IconRow),
                     )
                 }
             }
@@ -226,7 +226,7 @@ fun ColumnScopeMarker.MonoRow(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = scheme.textSecondary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(com.aura.aura_ui.ui.theme.Mono.IconRow),
                 )
             }
         }
