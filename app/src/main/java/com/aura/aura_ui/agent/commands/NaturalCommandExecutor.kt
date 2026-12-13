@@ -106,12 +106,18 @@ object NaturalCommandExecutor {
     }
 
     private suspend fun executePlan(context: Context, steps: List<CommandStep>): String {
-        val pausedAtStart = ControlLockStore.shared.isPausedByHuman
+        // Only an EXPLICIT pause ("ruk jao", Pause pill) may abort a plan.
+        // A screen touch must never pause/cancel work (owner rule, v16):
+        // an inferred touch-pause (remote-MCP window) landing mid-plan used
+        // to kill deterministic steps with "tumne control le liya" even
+        // though the user merely touched the glass. Touch = verify and
+        // carry on; each step below re-reads the fresh screen anyway.
+        val pausedAtStart = ControlLockStore.shared.isPausedExplicitly
         val done = mutableListOf<String>()
         for ((index, step) in steps.withIndex()) {
             // "Ruk jao" mid-plan (voice door) pauses the ControlLock; honour it
             // between steps instead of finishing a plan the user just stopped.
-            if (index > 0 && !pausedAtStart && ControlLockStore.shared.isPausedByHuman) {
+            if (index > 0 && !pausedAtStart && ControlLockStore.shared.isPausedExplicitly) {
                 status(AgentStatusRegistry.Kind.HOLD, "Stopped — you took control")
                 return reply(done, "Ruk gayi — tumne control le liya, baaki steps nahi kiye.")
             }
@@ -192,6 +198,7 @@ object NaturalCommandExecutor {
         CommandStep.ScrollUp -> scroll(context, down = false, what = "Upar scroll")
         CommandStep.Back -> back(context)
         CommandStep.Home -> home(context)
+        CommandStep.Recents -> recents(context)
         CommandStep.Stop -> stop()
         CommandStep.LockScreen -> lockScreen(context)
         CommandStep.WakeToLockScreen -> wakeToLockScreen(context)
@@ -1043,14 +1050,43 @@ object NaturalCommandExecutor {
             )
         }
         delay(600)
-        val row = runCatching { service.findNodesByText(contact) }
+        val rowCandidates = runCatching { service.findNodesByText(contact) }
             .getOrDefault(emptyList())
             .filter { node ->
                 !node.isEditable &&
                     node.packageName?.toString() != service.packageName &&
                     Rect().also { node.getBoundsInScreen(it) }.height() in 1..400
             }
-            .minByOrNull { Rect().also { r -> it.getBoundsInScreen(r) }.top }
+            .sortedBy { Rect().also { r -> it.getBoundsInScreen(r) }.top }
+        // Several DIFFERENT chats match the spoken fragment ("rahul" →
+        // Rahul Sharma, Rahul Verma): ask which one instead of silently
+        // opening the topmost. The send confirmation still shows the
+        // actual chat title afterwards — this stops the wrong chat from
+        // even being opened and typed into.
+        val distinctTitles = rowCandidates
+            .mapNotNull { it.text?.toString()?.trim()?.takeIf { t -> t.isNotEmpty() } }
+            .distinctBy { it.lowercase() }
+        val chosenTitle = if (distinctTitles.size > 1) {
+            status(AgentStatusRegistry.Kind.HOLD, "Waiting for you: which chat?")
+            val answer = AskUserBroker.shared.ask(
+                question = "WhatsApp par kaunsi chat kholoon?",
+                options = distinctTitles.take(4),
+                timeoutMs = CONFIRM_TIMEOUT_MS,
+            )
+            (answer as? AskUserAnswer.Answered)?.text?.trim()
+                ?.takeIf { text -> distinctTitles.any { it.equals(text, ignoreCase = true) } }
+                ?: return StepOutcome(
+                    false,
+                    "Kaunsi chat, ye clear nahi hua — kuch bheja nahi. " +
+                        "Poora naam bolkar dobara bolo.",
+                )
+        } else {
+            distinctTitles.firstOrNull()
+        }
+        val row = rowCandidates.firstOrNull { node ->
+            chosenTitle == null ||
+                node.text?.toString()?.trim().equals(chosenTitle, ignoreCase = true)
+        }
         if (row == null) {
             status(AgentStatusRegistry.Kind.RECOVER, "Contact not found")
             return StepOutcome(
@@ -1300,8 +1336,12 @@ object NaturalCommandExecutor {
                     )
                 }.getOrDefault(false)
                 delay(STEP_SETTLE_MS)
+                // Verify, don't assume: the card must actually be gone from
+                // recents. A swipe that the launcher ignored (or that only
+                // opened the card menu) must not be reported as closed.
+                val cardGone = swiped && findRecentsCard(service, label) == null
                 runCatching { service.performHomeResult() }
-                if (swiped) {
+                if (cardGone) {
                     status(AgentStatusRegistry.Kind.DONE, "Removed $label from recents")
                     return StepOutcome(
                         true,
@@ -1385,6 +1425,14 @@ object NaturalCommandExecutor {
                         LevelMode.DOWN, LevelMode.MIN -> "Volume kam kar diya — ab $percent% hai."
                         LevelMode.MUTE -> "Awaaz mute kar di."
                     },
+                )
+            }
+            mode == LevelMode.MUTE -> {
+                status(AgentStatusRegistry.Kind.RECOVER, "Mute did not apply")
+                StepOutcome(
+                    false,
+                    "Mute karne ki koshish ki, lekin volume abhi bhi $percent% hai — " +
+                        "phone ne mute nahi liya.",
                 )
             }
             mode == LevelMode.UP || mode == LevelMode.MAX -> {
@@ -1574,8 +1622,14 @@ object NaturalCommandExecutor {
             else -> "$seconds second"
         }
         return if (result.success) {
-            status(AgentStatusRegistry.Kind.DONE, "Timer set — $shown")
-            StepOutcome(true, "$shown ka timer laga diya — clock app mein chal raha hoga.")
+            // Intent accepted by the clock app; Android gives no read-back
+            // for timers, so this is "sent", never a verified claim.
+            status(AgentStatusRegistry.Kind.ACT, "Timer sent — $shown")
+            StepOutcome(
+                true,
+                "$shown ka timer clock app ko bhej diya — wahan chal raha hona " +
+                    "chahiye, ek baar dekh lo.",
+            )
         } else {
             status(AgentStatusRegistry.Kind.RECOVER, "Timer not set")
             StepOutcome(
@@ -1753,17 +1807,50 @@ object NaturalCommandExecutor {
             status(AgentStatusRegistry.Kind.RECOVER, "Home did not work")
             return StepOutcome(false, "Home nahi ho paya.")
         }
+        // Already on the launcher: home is done, not "unverified".
+        if (before != null && isHomePackage(context, before)) {
+            status(AgentStatusRegistry.Kind.DONE, "Already home")
+            return StepOutcome(true, "Home screen par hi ho.")
+        }
         // Verify the foreground actually left the previous app.
         repeat(10) {
             delay(150)
             val now = foregroundPackage()
-            if (now != null && now != before) {
+            if (now != null && (now != before || isHomePackage(context, now))) {
                 status(AgentStatusRegistry.Kind.DONE, "Action completed — home")
                 return StepOutcome(true, "Home screen par aa gaye.")
             }
         }
         status(AgentStatusRegistry.Kind.ACT, "Home sent — could not verify")
         return StepOutcome(true, "Home bhej diya, lekin screen se confirm nahi ho paya.")
+    }
+
+    private suspend fun recents(context: Context): StepOutcome {
+        val service = AuraAccessibilityService.instance
+            ?: return permissionRequired(context, "recents kholne")
+        val before = foregroundPackage()
+        status(AgentStatusRegistry.Kind.NAV, "Opening recents…")
+        val ok = runCatching { service.performRecentsResult() }.getOrDefault(false)
+        if (!ok) {
+            status(AgentStatusRegistry.Kind.RECOVER, "Recents did not open")
+            return StepOutcome(false, "Recents nahi khula — system ne action nahi liya.")
+        }
+        // Verify the foreground actually moved (recents lives in SystemUI /
+        // launcher on most ROMs). Already-in-recents is a success, said so.
+        repeat(10) {
+            delay(150)
+            val now = foregroundPackage()
+            if (now != null && now != before) {
+                status(AgentStatusRegistry.Kind.DONE, "Action completed — recents")
+                return StepOutcome(true, "Recents khol diya — khule hue apps dikh rahe honge.")
+            }
+        }
+        status(AgentStatusRegistry.Kind.ACT, "Recents sent — could not verify")
+        return StepOutcome(
+            true,
+            "Recents kholne ko keh diya, lekin screen se confirm nahi ho paya — " +
+                "shayad recents pehle se khula tha.",
+        )
     }
 
     private fun stop(): StepOutcome {
@@ -2052,9 +2139,20 @@ object NaturalCommandExecutor {
         )
     }.isSuccess
 
+    /** True when [pkg] is a launcher (the HOME intent's handler). */
+    private fun isHomePackage(context: Context, pkg: String): Boolean = runCatching {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        context.packageManager
+            .queryIntentActivities(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+            .any { it.activityInfo.packageName == pkg }
+    }.getOrDefault(false)
+
     private fun foregroundPackage(): String? = runCatching {
-        AuraAccessibilityService.instance?.rootInActiveWindow?.packageName?.toString()
-            ?.takeIf { it.isNotBlank() }
+        val root = AuraAccessibilityService.instance?.rootInActiveWindow
+        val pkg = root?.packageName?.toString()?.takeIf { it.isNotBlank() }
+        @Suppress("DEPRECATION")
+        root?.recycle()
+        pkg
     }.getOrNull()
 
     private suspend fun waitForForeground(packageName: String, timeoutMs: Long): Boolean {
