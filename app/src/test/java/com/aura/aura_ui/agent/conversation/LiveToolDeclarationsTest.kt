@@ -10,22 +10,44 @@ import org.junit.Test
 
 class LiveToolDeclarationsTest {
     /**
-     * Six tools, down from fifteen.
+     * Seven tools, down from fifteen.
      *
      * This assertion is the guard on the whole redesign: the Live model is a speech model running
      * with thinking disabled on the native-audio path, and every tool added back here is another
      * branch it has to get right without reasoning. Anything needing judgment belongs behind
-     * `ask_aura`, where a real reasoning model decides.
+     * `ask_aura`, where a real reasoning model decides. `open_app` is the one deliberate
+     * exception (v16 audit): opening an app is deterministic, needs no screen or accessibility,
+     * and routing it through ask_aura cost three LLM hops that often ended in a refusal.
      */
-    @Test fun `declares one universal tool, four instant device controls, and the sign-off`() {
+    @Test fun `declares one universal tool, open_app, four instant device controls, and the sign-off`() {
         assertEquals(
             listOf(
-                "ask_aura",
+                "ask_aura", "open_app",
                 "device_context", "media_control", "device_settings", "device_action",
                 "end_conversation",
             ),
             LiveToolDeclarations.names(),
         )
+    }
+
+    /**
+     * The description is the fix, not decoration: without the explicit never-say lines the
+     * speech model answers "WhatsApp kholo" with "screen nahi dikh rahi / setup adhura" instead
+     * of calling the tool that needs neither.
+     */
+    @Test fun `open_app tells the model to always call it and never plead screen or setup`() {
+        val decl = LiveToolDeclarations.functionDeclarations()
+            .map { it.jsonObject }.single { it["name"]!!.jsonPrimitive.content == "open_app" }
+        val description = decl["description"]!!.jsonPrimitive.content
+        assertTrue(description.contains("ALWAYS call this"))
+        assertTrue(description.contains("NEVER say you cannot see the screen"))
+        assertTrue(description.contains("setup is incomplete"))
+        assertEquals(
+            listOf("app_name"),
+            decl["parameters"]!!.jsonObject["required"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        // Opening an app changes what is on screen — the misheard-batch guard must cover it.
+        assertTrue(LiveToolDeclarations.OPEN_APP in LiveToolDeclarations.STATE_CHANGING)
     }
 
     @Test fun `the tools that moved behind ask_aura are gone from Live's surface`() {
