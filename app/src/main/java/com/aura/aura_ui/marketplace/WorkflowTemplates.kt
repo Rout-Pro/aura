@@ -103,7 +103,7 @@ object WorkflowTemplates {
             description = "Search, read the sources, and save a cited summary.",
             category = "Research",
             variables = listOf(
-                TemplateVariable("topic", "Topic", hint = "What should AURA research?"),
+                TemplateVariable("topic", "Topic", hint = "What should Iris research?"),
                 TemplateVariable("depth", "Depth", required = false, defaultValue = "standard"),
             ),
             steps = listOf(
@@ -302,11 +302,11 @@ object WorkflowTemplates {
         val envelope = runCatching {
             json.decodeFromString(WorkflowTemplateExport.serializer(), text)
         }.getOrNull() ?: return null to ValidationResult.of(
-            "That is not a valid AURA workflow-template JSON. Nothing was imported.",
+            "That is not a valid Iris workflow-template JSON. Nothing was imported.",
         )
         if (envelope.kind != WorkflowTemplateExport.EXPORT_KIND) {
             return null to ValidationResult.of(
-                "That file is not an AURA workflow template (kind '${envelope.kind}').",
+                "That file is not an Iris workflow template (kind '${envelope.kind}').",
             )
         }
         if (envelope.schemaVersion != WorkflowTemplateExport.SCHEMA_VERSION) {
