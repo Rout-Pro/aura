@@ -45,6 +45,23 @@ class FeatureHonestyTest {
         }
     }
 
+    @Test fun `v18 features are all in the catalog`() {
+        listOf(
+            "voice_guardian", "call_control", "routines_macros", "tool_proposals",
+            "assistant_name", "guided_setup", "memory_graph", "live_wallpaper",
+            "character_mode", "butler_mode", "dark_persona", "dost_mode",
+            "screen_commentary", "camera_vision", "photo_post", "mcp_guide",
+            "home_control",
+        ).forEach { id ->
+            assertTrue("missing $id", AuraFeatureCatalog.byId(id) != null)
+        }
+        // The new entries answer explain questions by name, longest alias wins.
+        val q = FeatureQueryParser.parse("photo post kya hai")
+        assertEquals("photo_post", (q as FeatureQuery.Explain).feature.id)
+        val q2 = FeatureQueryParser.parse("mcp guide kya hai")
+        assertEquals("mcp_guide", (q2 as FeatureQuery.Explain).feature.id)
+    }
+
     @Test fun `spoken list moves live-configured features out of not configured`() {
         val list = AuraFeatureCatalog.spokenList(configuredIds = setOf("telegram"))
         val notConfiguredPart = list.substringAfter("NOT CONFIGURED")
