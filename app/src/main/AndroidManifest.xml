@@ -376,6 +376,21 @@
             android:name=".intelligence.RoutineReceiver"
             android:exported="false" />
 
+        <!-- App registry freshness: install/uninstall drops the cached
+             launcher scan (automation/registry/AppPackageChangeReceiver.kt).
+             Protected system broadcasts; exported=false still receives them
+             from the OS, and no other app can send them. -->
+        <receiver
+            android:name=".automation.registry.AppPackageChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <action android:name="android.intent.action.PACKAGE_REMOVED" />
+                <action android:name="android.intent.action.PACKAGE_REPLACED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".receivers.BootReceiver"
             android:enabled="true"
