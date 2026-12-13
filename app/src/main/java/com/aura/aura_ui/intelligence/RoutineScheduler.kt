@@ -126,9 +126,16 @@ object RoutineRunner {
      * and anything it cannot claim is reported as needing an AURA session
      * rather than silently dropped or faked.
      *
+     * @param stopOnFailure interactive (voice/UI macro) runs stop at the
+     * first failed step and report exactly where; scheduled unattended
+     * runs keep going and report a partial outcome instead.
      * @return a short report line.
      */
-    suspend fun runNow(context: Context, routine: SmartRoutine): String {
+    suspend fun runNow(
+        context: Context,
+        routine: SmartRoutine,
+        stopOnFailure: Boolean = false,
+    ): String {
         val app = context.applicationContext
         IntelligenceStore.hydrate(app)
         val startedAt = System.currentTimeMillis()
@@ -138,7 +145,9 @@ object RoutineRunner {
         val notes = mutableListOf<String>()
         var completed = 0
         var skipped = 0
-        for (step in routine.steps) {
+        var stoppedAtStep = -1
+        for ((index, step) in routine.steps.withIndex()) {
+            val skippedBefore = skipped
             when {
                 step.consequential -> {
                     skipped++
@@ -177,6 +186,19 @@ object RoutineRunner {
                         notes += "\"${step.text}\" needs an Iris session to run."
                     }
                 }
+            }
+            // Interactive macro run: first failure stops the chain, and the
+            // report names the step and what did not run after it.
+            if (stopOnFailure && skipped > skippedBefore) {
+                stoppedAtStep = index
+                val remaining = routine.steps.size - index - 1
+                if (remaining > 0) {
+                    notes += "Ruk gayi step ${index + 1} par — baaki $remaining " +
+                        "step nahi chalaye."
+                } else {
+                    notes += "Aakhri step ${index + 1} par ruk gayi."
+                }
+                break
             }
         }
 
