@@ -74,7 +74,8 @@
     <!-- Optional: For better battery optimization handling -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     
-    <!-- Query all packages permission (Android 11+) for app inventory scanning -->
+    <!-- QUERY_ALL_PACKAGES: personal assistant app; used ONLY to list launchable
+         apps and open the one the user names ("open <app>"). No other use. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
