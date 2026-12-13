@@ -378,15 +378,11 @@ class TelegramCommandService : Service() {
             if (token.isBlank() || chatId.isBlank()) return
             val prefix = SmsConfig.replyPrefix
             val body = if (prefix.isBlank()) text else "$prefix $text"
-            var start = 0
-            while (start < body.length) {
-                val end = minOf(start + TELEGRAM_MAX_CHARS, body.length)
-                val chunk = body.substring(start, end)
+            for (chunk in telegramChunks(body, TELEGRAM_MAX_CHARS)) {
                 if (!postSendMessage(token, chatId, chunk)) {
                     Log.w(TAG, "telegram reply send failed")
                     return
                 }
-                start = end
             }
         } catch (t: Throwable) {
             Log.w(TAG, "telegram reply failed: ${t.message}")
@@ -535,4 +531,23 @@ class TelegramCommandService : Service() {
             }
         }
     }
+}
+
+/**
+ * Split [text] into chunks of at most [maxChars] UTF-16 units without ever
+ * splitting a surrogate pair — a chunk ending on a lone high surrogate
+ * (half an emoji) is rejected/mangled by the Bot API. Pure; unit-tested.
+ */
+internal fun telegramChunks(text: String, maxChars: Int): List<String> {
+    require(maxChars >= 2) { "maxChars must fit a surrogate pair" }
+    if (text.isEmpty()) return emptyList()
+    val chunks = mutableListOf<String>()
+    var start = 0
+    while (start < text.length) {
+        var end = minOf(start + maxChars, text.length)
+        if (end < text.length && text[end - 1].isHighSurrogate()) end--
+        chunks += text.substring(start, end)
+        start = end
+    }
+    return chunks
 }
