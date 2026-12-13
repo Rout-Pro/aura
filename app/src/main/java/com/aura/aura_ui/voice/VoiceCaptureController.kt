@@ -420,7 +420,7 @@ class VoiceCaptureController(
                         SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
                             "Hindi speech recognition isn't available on this phone yet. " +
                                 "Download the Hindi voice pack in Android Settings, or switch " +
-                                "the language in AURA Settings → Voice."
+                                "the language in Iris Settings → Voice."
                         else -> "Speech recognition error ($error)."
                     }
                     // Continuous conversation: silence/no-match just re-opens the mic;
