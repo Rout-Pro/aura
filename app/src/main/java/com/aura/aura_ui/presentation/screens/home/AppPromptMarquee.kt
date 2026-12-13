@@ -4,7 +4,6 @@ import androidx.compose.foundation.border
 
 import android.content.Context
 import android.content.pm.PackageManager
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -73,6 +72,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -267,20 +267,68 @@ internal object MarqueeGeometry {
 }
 
 /**
+ * Process-level marquee cache. Home is disposed and recomposed on every
+ * navigation away and back, and without this each return re-rasterised every
+ * installed app's adaptive icon from PackageManager, painting them in one by
+ * one (a list copy + recomposition per icon). Icons for a given package at a
+ * given size never change within a process, so they are cached for its life;
+ * the last resolved item list is kept too, so a Home return renders the real
+ * band (icons included) on the first frame instead of flashing the fallback
+ * prompts while package resolution re-runs. The fresh resolve still runs and
+ * replaces the snapshot, so an install/uninstall is picked up moments later.
+ */
+private object MarqueeIconCache {
+    private val icons = ConcurrentHashMap<String, ImageBitmap>()
+
+    @Volatile
+    private var resolvedSnapshot: List<MarqueeItem>? = null
+
+    @Volatile
+    private var resolvedIconPx: Int = -1
+
+    private fun key(packageName: String, iconPx: Int) = "$packageName@$iconPx"
+
+    fun icon(packageName: String, iconPx: Int): ImageBitmap? = icons[key(packageName, iconPx)]
+
+    fun put(packageName: String, iconPx: Int, icon: ImageBitmap) {
+        icons[key(packageName, iconPx)] = icon
+    }
+
+    /** Last resolved band at this icon size, or null before the first resolve. */
+    fun snapshot(iconPx: Int): List<MarqueeItem>? =
+        if (resolvedIconPx == iconPx) resolvedSnapshot else null
+
+    fun storeSnapshot(iconPx: Int, items: List<MarqueeItem>) {
+        resolvedSnapshot = items
+        resolvedIconPx = iconPx
+    }
+}
+
+/**
  * Resolves installed packages first. This phase is deliberately separate from
  * icon rasterisation so the marquee can enter with stable slots immediately;
  * slow adaptive-icon work must never delay the rest of the Home layout.
+ * Icons already in [MarqueeIconCache] are attached here, so on any Home
+ * return after the first, items arrive with their icons in the same single
+ * state update — no per-icon reload, copy, or recomposition.
  */
-private suspend fun resolveMarqueeItems(context: Context): List<MarqueeItem> =
+private suspend fun resolveMarqueeItems(context: Context, iconPx: Int): List<MarqueeItem> =
     withContext(Dispatchers.IO) {
         val pm = context.packageManager
         val resolved = CURATED_APPS.mapNotNull { app ->
             val pkg = app.packages.firstOrNull { isInstalled(pm, it) } ?: return@mapNotNull null
-            MarqueeItem(label = app.label, prompt = app.prompt, icon = null, packageName = pkg)
+            MarqueeItem(
+                label = app.label,
+                prompt = app.prompt,
+                icon = MarqueeIconCache.icon(pkg, iconPx),
+                packageName = pkg,
+            )
         }
-        resolved.ifEmpty {
+        val items = resolved.ifEmpty {
             FALLBACK_PROMPTS.map { MarqueeItem(label = "AURA", prompt = it, icon = null) }
         }
+        MarqueeIconCache.storeSnapshot(iconPx, items)
+        items
     }
 
 private suspend fun loadMarqueeIcons(
@@ -292,9 +340,12 @@ private suspend fun loadMarqueeIcons(
     val pm = context.packageManager
     items.forEachIndexed { index, item ->
         val pkg = item.packageName ?: return@forEachIndexed
-        runCatching {
+        // Already attached from cache during resolve — nothing to load.
+        if (item.icon != null) return@forEachIndexed
+        val icon = MarqueeIconCache.icon(pkg, iconPx) ?: runCatching {
             pm.getApplicationIcon(pkg).toBitmap(iconPx, iconPx).asImageBitmap()
-        }.getOrNull()?.let { onIconLoaded(index, it) }
+        }.getOrNull()?.also { MarqueeIconCache.put(pkg, iconPx, it) }
+        icon?.let { onIconLoaded(index, it) }
     }
 }
 
@@ -326,20 +377,26 @@ fun AppPromptMarquee(
     val bandHeight = logoSize + curveAmplitude * MarqueeGeometry.CURVE_K + 8.dp
     val iconPx = with(density) { logoSize.roundToPx() }
 
-    // Package resolution is fast enough to reveal the band early. Icons are
-    // then painted into those already-visible slots one by one, preventing the
-    // marquee from appearing late as a single heavy block.
-    val resolvedItems by produceState(initialValue = INITIAL_MARQUEE_ITEMS, context) {
-        value = resolveMarqueeItems(context)
+    // Package resolution is fast enough to reveal the band early. On a Home
+    // return the cached snapshot (icons included) is the initial value, so
+    // the band renders complete on the first frame; the fresh resolve then
+    // lands as one state update. Only icons missing from the process cache
+    // (first visit, newly installed app) are rasterised and painted in.
+    val initialItems = MarqueeIconCache.snapshot(iconPx) ?: INITIAL_MARQUEE_ITEMS
+    val resolvedItems by produceState(initialValue = initialItems, context, iconPx) {
+        value = resolveMarqueeItems(context, iconPx)
     }
-    val items by produceState(initialValue = INITIAL_MARQUEE_ITEMS, resolvedItems, iconPx) {
+    val items by produceState(initialValue = initialItems, resolvedItems, iconPx) {
         value = resolvedItems
-        if (resolvedItems.isNotEmpty() && resolvedItems.any { it.packageName != null }) {
+        if (resolvedItems.any { it.packageName != null && it.icon == null }) {
             loadMarqueeIcons(context, resolvedItems, iconPx) { index, icon ->
                 value = value.toMutableList().also { current ->
                     current[index] = current[index].copy(icon = icon)
                 }
             }
+            // Keep the snapshot icon-complete so the next Home return needs
+            // no icon work at all.
+            MarqueeIconCache.storeSnapshot(iconPx, value)
         }
     }
     if (items.isEmpty()) {
@@ -564,21 +621,24 @@ private fun MarqueeLogo(item: MarqueeItem, cs: CapsuleScheme, size: Dp, modifier
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Crossfade(targetState = item.icon, animationSpec = tween(220), label = "marquee_icon") { icon ->
-            if (icon != null) {
-                androidx.compose.foundation.Image(
-                    bitmap = icon,
-                    contentDescription = item.label,
-                    modifier = Modifier.size(size),
-                )
-            } else {
-                Icon(
-                    Icons.Outlined.Apps,
-                    contentDescription = item.label,
-                    tint = cs.ink,
-                    modifier = Modifier.size(size * 0.47f),
-                )
-            }
+        // No Crossfade: with the process icon cache, icons are present on
+        // first composition for every Home return after the first, and a
+        // per-slot crossfade animation for all ~59 slots cost more than the
+        // one-time pop-in it smoothed over.
+        val icon = item.icon
+        if (icon != null) {
+            androidx.compose.foundation.Image(
+                bitmap = icon,
+                contentDescription = item.label,
+                modifier = Modifier.size(size),
+            )
+        } else {
+            Icon(
+                Icons.Outlined.Apps,
+                contentDescription = item.label,
+                tint = cs.ink,
+                modifier = Modifier.size(size * 0.47f),
+            )
         }
     }
 }
