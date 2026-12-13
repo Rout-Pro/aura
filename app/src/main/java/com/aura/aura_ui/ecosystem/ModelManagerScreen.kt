@@ -36,8 +36,16 @@ fun ModelManagerScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableIntStateOf(0) }
-    val statuses = remember(refresh) { EcosystemAi.providerStatuses(context) }
-    val brains = remember(refresh) { EcosystemAi.textBrains(context) }
+    // Keystore-backed statuses: read on IO, re-read on resume and after a
+    // key save (refresh), never remembered stale in composition.
+    val statuses by produceStateOnResume(
+        initial = emptyList<EcosystemAi.ProviderStatus>(),
+        refreshKey = refresh,
+    ) { EcosystemAi.providerStatuses(context) }
+    val brains by produceStateOnResume(
+        initial = emptyList<EcosystemAi.Brain>(),
+        refreshKey = refresh,
+    ) { EcosystemAi.textBrains(context) }
     var testResults by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var testingId by remember { mutableStateOf<String?>(null) }
     var keyDrafts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
