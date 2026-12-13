@@ -685,6 +685,18 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
                     PersonaStyle.GF, "GF Mode",
                     "Ruby — romantic, caring and playful Hinglish",
                 ),
+                Triple(
+                    PersonaStyle.BUTLER, "Butler Mode",
+                    "Calm, loyal household aide; calls you Sir",
+                ),
+                Triple(
+                    PersonaStyle.DARK, "Dark Persona",
+                    "Deep, heavy, slow-spoken — a persona, not a theme",
+                ),
+                Triple(
+                    PersonaStyle.DOST, "Dost Mode",
+                    "Fast, warm best-friend energy in Hinglish",
+                ),
             )
             modes.forEachIndexed { i, (mode, title, subtitle) ->
                 if (i > 0) MonoDivider()
@@ -702,8 +714,9 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
             }
         }
         Hint(
-            "The mode changes how Iris speaks, not the voice itself. " +
-                "Gemini Live picks it up on the next session.",
+            "The mode changes how Iris speaks. Butler, Dark and Dost also shape " +
+                "the system voice's pace and pitch; Gemini Live picks the persona " +
+                "up on the next session. Or say \"Butler mode on karo\".",
             scheme,
         )
 
