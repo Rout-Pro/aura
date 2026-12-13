@@ -293,6 +293,18 @@ enum class PersonalityStyle(val label: String, val detail: String) {
         "Standard",
         "The friendly companion voice, without Professional or Ruby styling.",
     ),
+    BUTLER(
+        "Butler",
+        "Calm, loyal household aide — measured, dry wit, calls you Sir.",
+    ),
+    DARK(
+        "Dark",
+        "Deep, heavy, slow-spoken presence. A persona, not a theme.",
+    ),
+    DOST(
+        "Dost",
+        "Fast, warm best-friend energy in Hinglish.",
+    ),
 }
 
 enum class ResponseStyle(val label: String) {
