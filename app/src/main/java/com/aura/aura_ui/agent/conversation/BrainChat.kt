@@ -77,7 +77,7 @@ object BrainChat {
         }.toString()
         val startedAt = System.currentTimeMillis()
         Log.i(TAG, "brain call → ${brain.endpoint.id}/${brain.modelId}, prompt ${prompt.length} chars")
-        runCatching {
+        try {
             val builder = Request.Builder()
                 .url(brain.endpoint.baseUrl.trimEnd('/') + brain.endpoint.chatCompletionsPath)
                 .post(body.toRequestBody(JSON_MEDIA))
@@ -92,13 +92,24 @@ object BrainChat {
             //
             // No key means a keyless local endpoint (Ollama): an empty Bearer is a 401 we invent.
             if (brain.apiKey.isNotBlank()) builder.header("Authorization", "Bearer ${brain.apiKey}")
-            httpClient.newCall(builder.build()).execute().use { resp ->
+            val call = httpClient.newCall(builder.build())
+            // Coroutine cancellation (lane timeout / user cancel) must cancel
+            // the socket too — blocking execute() alone ignored it and the
+            // caller waited out the full read timeout.
+            val cancelHook = kotlinx.coroutines.currentCoroutineContext()[
+                kotlinx.coroutines.Job
+            ]?.invokeOnCompletion { cause ->
+                if (cause is kotlinx.coroutines.CancellationException) call.cancel()
+            }
+            try {
+            call.execute().use { resp ->
                 if (!resp.isSuccessful) {
                     // The provider's own explanation, not just the number. A bare "HTTP 400"
                     // is unactionable — it cannot distinguish a dead model id from a rejected
                     // parameter, and both look identical to the user as AURA saying it can't
                     // reach its brain. Truncated because provider errors can echo the prompt.
-                    val why = runCatching { resp.body?.string().orEmpty() }.getOrDefault("").take(400)
+                    var why = runCatching { resp.body?.string().orEmpty() }.getOrDefault("").take(400)
+                    if (brain.apiKey.isNotBlank()) why = why.replace(brain.apiKey, "[redacted]")
                     Log.w(TAG, "brain HTTP ${resp.code} (${brain.endpoint.id}/${brain.modelId}): $why")
                     return@use null
                 }
@@ -107,8 +118,13 @@ object BrainChat {
                     .optJSONArray("choices")?.optJSONObject(0)
                     ?.optJSONObject("message")?.optString("content")?.takeIf { it.isNotBlank() }
             }
-        }.getOrElse {
-            Log.w(TAG, "brain call failed after ${System.currentTimeMillis() - startedAt} ms: $it")
+            } finally {
+                cancelHook?.dispose()
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce // runCatching swallowed cancellation: timeouts never landed
+        } catch (t: Throwable) {
+            Log.w(TAG, "brain call failed after ${System.currentTimeMillis() - startedAt} ms: ${t.message}")
             null
         }
     }
@@ -120,8 +136,14 @@ object BrainChat {
      * the user speaking and AURA replying, so an unreachable provider is heard as AURA going
      * silent. Short enough that a dead endpoint degrades to a spoken apology rather than a hang.
      */
-    fun defaultClient(readTimeoutSeconds: Long = 30): OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
-        .build()
+    // Cached: a fresh OkHttpClient per call leaks its thread pools.
+    private val clients = java.util.concurrent.ConcurrentHashMap<Long, OkHttpClient>()
+
+    fun defaultClient(readTimeoutSeconds: Long = 30): OkHttpClient =
+        clients.computeIfAbsent(readTimeoutSeconds) {
+            OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(it, TimeUnit.SECONDS)
+                .build()
+        }
 }
