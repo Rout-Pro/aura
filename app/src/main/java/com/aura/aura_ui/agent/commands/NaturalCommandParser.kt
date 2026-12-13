@@ -117,6 +117,16 @@ sealed interface CommandStep {
     data class CallContact(val name: String) : CommandStep
 
     /**
+     * "Call uthao" / "phone uthao" — answer the ringing call via Telecom
+     * (ANSWER_PHONE_CALLS permission; Call Control, v18). The executor
+     * verifies the call state afterwards and never fakes a connect.
+     */
+    data object AnswerCall : CommandStep
+
+    /** "Call kaato" / "call kaat do" — reject ringing or end ongoing call. */
+    data object HangUpCall : CommandStep
+
+    /**
      * "Setup poora karo" / "permission theek karo" / "screen kyun nahi dekh
      * sakti" — list the missing Tier-1 permissions and open the first one's
      * system page. The executor reads the live registry; nothing is claimed
@@ -143,6 +153,22 @@ sealed interface CommandStep {
      * not capturing to keep or send.
      */
     data class DescribeScreen(val focus: String?, val picture: Boolean) : CommandStep
+
+    /**
+     * v18 Screen Commentary: "commentary chalu karo" / "commentary band
+     * karo" — narrate screen changes until stopped. Banking screens stop
+     * it, password screens pause it (see ScreenCommentary).
+     */
+    data class Commentary(val on: Boolean) : CommandStep
+
+    /**
+     * v18 Camera Vision: "camera se dekho, ye kya hai" — opens Iris's own
+     * camera screen (preview visible, capture on the user's tap). This is
+     * NOT the refused capture family: no background photo, no saving
+     * without an explicit tap, and "photo lo / screenshot bhejo" stay
+     * refused above.
+     */
+    data class CameraVision(val question: String) : CommandStep
 }
 
 /** Direction for volume/brightness commands. */
@@ -312,6 +338,17 @@ object NaturalCommandParser {
         // anything richer stays with the agent.
         describeScreenFor(segment)?.let { return SegmentResult.Step(it) }
 
+        // --- v18 commentary + camera vision ---
+        // Before stop/close/open-app: "commentary band karo" is not a
+        // generic stop, and "camera se dekho" is not opening the Camera app.
+        if (segment in COMMENTARY_ON_PHRASES) {
+            return SegmentResult.Step(CommandStep.Commentary(on = true))
+        }
+        if (segment in COMMENTARY_OFF_PHRASES) {
+            return SegmentResult.Step(CommandStep.Commentary(on = false))
+        }
+        cameraVisionFor(segment)?.let { return SegmentResult.Step(it) }
+
         // --- lock / unlock (before generic open-app: "screen lock karo" is not an app) ---
         if (segment in LOCK_PHRASES || LOCK_REGEX.matches(segment)) {
             return SegmentResult.Step(CommandStep.LockScreen)
@@ -322,6 +359,16 @@ object NaturalCommandParser {
 
         // --- stop (mirrors VoiceControl's bare-utterance rule) ---
         if (segment in STOP_PHRASES) return SegmentResult.Step(CommandStep.Stop)
+
+        // --- call control (v18): answer / hang up. Before call-a-contact
+        // below, whose English regex would otherwise read "uthao" in
+        // "call uthao" as a contact name. Exact phrases only.
+        if (segment in ANSWER_CALL_PHRASES) {
+            return SegmentResult.Step(CommandStep.AnswerCall)
+        }
+        if (segment in HANG_UP_CALL_PHRASES) {
+            return SegmentResult.Step(CommandStep.HangUpCall)
+        }
 
         // --- navigation ---
         if (segment in BACK_PHRASES) return SegmentResult.Step(CommandStep.Back)
@@ -609,6 +656,58 @@ object NaturalCommandParser {
 
     private val LOCATE_GUARD_FOCUS = setOf("ye", "yeh", "woh", "wo", "mera", "meri", "is", "us")
 
+    // ── v18 Screen Commentary / Camera Vision phrases ────────────────────
+    // Exact phrases only. Bare "ye kya hai" stays with the screen/agent
+    // lanes (the user is usually looking at the phone); camera vision
+    // requires a camera/physical-world word so the two senses never
+    // fight over the same utterance.
+    private val COMMENTARY_ON_PHRASES = setOf(
+        "commentary chalu karo", "commentary chalu kar do", "commentary shuru karo",
+        "commentary start karo", "commentary on karo", "commentary chalao",
+        "commentary karo", "screen commentary chalu karo",
+        "screen ki commentary karo", "live commentary chalu karo",
+        "start commentary", "commentary chalu", "कमेंट्री चालू करो",
+    )
+
+    private val COMMENTARY_OFF_PHRASES = setOf(
+        "commentary band karo", "commentary band kar do", "commentary roko",
+        "commentary stop karo", "commentary off karo", "commentary band",
+        "stop commentary", "कमेंट्री बंद करो",
+    )
+
+    private val CAMERA_VISION_PHRASES = mapOf(
+        "saamne kya hai" to "Saamne kya hai?",
+        "mere saamne kya hai" to "Saamne kya hai?",
+        "haath mein kya hai" to "Haath mein kya hai?",
+        "haath me kya hai" to "Haath mein kya hai?",
+        "is cheez par kya likha hai" to "Is cheez par kya likha hai?",
+        "is cheez pe kya likha hai" to "Is cheez par kya likha hai?",
+        "camera vision chalu karo" to "Ye kya hai?",
+        "camera vision kholo" to "Ye kya hai?",
+        "camera kholkar dekho" to "Ye kya hai?",
+        "camera khol ke dekho" to "Ye kya hai?",
+        "what is in front of me" to "What is in front of me?",
+        "look through the camera" to "What is this?",
+    )
+
+    private fun cameraVisionFor(segment: String): CommandStep.CameraVision? {
+        CAMERA_VISION_PHRASES[segment]?.let { return CommandStep.CameraVision(it) }
+        // "camera se dekho ye kya hai" / "camera se batao ispar kya likha hai":
+        // the tail is the user's question, kept verbatim for the camera screen.
+        for (prefix in listOf("camera se dekho", "camera se batao", "camera mein dekho")) {
+            if (segment == prefix) return CommandStep.CameraVision("Ye kya hai?")
+            if (segment.startsWith("$prefix ")) {
+                val tail = segment.removePrefix(prefix).trim()
+                if (tail.split(' ').size in 1..8) {
+                    return CommandStep.CameraVision(
+                        tail.replaceFirstChar { it.uppercase() } + "?",
+                    )
+                }
+            }
+        }
+        return null
+    }
+
     /**
      * Section destinations. Checked before open-app so "reels kholo" taps the
      * Reels tab instead of hunting for an app called Reels.
@@ -776,6 +875,22 @@ object NaturalCommandParser {
         "cancel karo", "cancel kar do", "cancel kar", "cancel",
         "chhodo", "rehne do", "mat karo",
         "रुको", "रुक जाओ", "बंद करो", "रोको", "रद्द करो",
+    )
+
+    // Call Control (v18). Devanagari forms are what HindiTextNormalizer
+    // produces (कॉल→call, उठाओ→uthao, काटो→kaato) plus raw fallbacks.
+    private val ANSWER_CALL_PHRASES = setOf(
+        "call uthao", "call utha lo", "call utha do", "phone uthao",
+        "phone utha lo", "call receive karo", "call pick karo",
+        "pick up the call", "answer the call", "answer call", "pick up",
+        "कॉल उठाओ", "फोन उठाओ",
+    )
+    private val HANG_UP_CALL_PHRASES = setOf(
+        "call kaato", "call kaat do", "call cut karo", "call cut kar do",
+        "phone kaato", "phone kaat do", "call band karo", "call reject karo",
+        "call cancel karo", "hang up", "hang up the call", "end the call",
+        "end call", "reject the call", "reject call",
+        "कॉल काटो", "कॉल काट दो",
     )
 
     private val BACK_PHRASES = setOf(
@@ -1234,6 +1349,8 @@ object NaturalCommandParser {
         // "mujhe call karo" filler-strips to "call karo", whose regex
         // would otherwise read "karo" as the contact name.
         "karo", "kar", "do",
+        // Call-control verbs are never contact names (v18).
+        "uthao", "utha", "kaato", "kaat", "receive", "pick", "reject",
     )
 
     /**
