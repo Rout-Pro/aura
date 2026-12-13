@@ -1,4 +1,5 @@
 package com.aura.aura_ui.presentation.overlay
+import androidx.compose.material.icons.filled.Close
 
 import android.content.Context
 import android.graphics.PixelFormat
