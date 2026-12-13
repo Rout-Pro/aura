@@ -50,4 +50,27 @@ class AppNameMatchTest {
         assertEquals(0, score("gpay", "PhonePe" to "com.phonepe.app"))
         assertEquals(0, score("telegram", "WhatsApp" to "com.whatsapp"))
     }
+
+    @Test fun `substring needs a word boundary for the strong tier`() {
+        // "app" inside WhatsApp is mid-word: weak 30, below the registry's
+        // match threshold, so "app kholo" launches nothing.
+        assertEquals(30, score("app", "WhatsApp" to "com.whatsapp"))
+        // "max" stands as its own word in the label: strong tier.
+        assertEquals(60, score("max", "Free Fire MAX" to "com.dts.freefiremax"))
+        // Short fragments do not match package segments either
+        // (com.google.android.apps.* contains "app" everywhere).
+        assertEquals(0, score("app", "Gemini" to "com.google.android.apps.bard"))
+    }
+
+    @Test fun `transpositions cost one edit`() {
+        assertTrue(score("gamil", "Gmail" to "com.google.android.gm") > 0)
+        assertTrue(score("instagarm", "Instagram" to "com.instagram.android") > 0)
+        assertTrue(score("whatsppa", "WhatsApp" to "com.whatsapp") > 0)
+        assertEquals(1, AppNameMatch.editDistance("gamil", "gmail", 2))
+    }
+
+    @Test fun `devanagari query matches roman label`() {
+        assertEquals(100, score("इंस्टाग्राम", "Instagram" to "com.instagram.android"))
+        assertEquals(100, score("यूट्यूब", "YouTube" to "com.google.android.youtube"))
+    }
 }
