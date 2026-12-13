@@ -11,7 +11,7 @@ package com.aura.aura_ui.adaptive
  */
 object SelfImprovementLimits {
     const val NEVER_SILENT_REWRITE =
-        "AURA never silently rewrites its own production source code. " +
+        "Iris never silently rewrites its own production source code. " +
             "Code changes are proposals/patch text for review only; " +
             "nothing applies without explicit user approval."
     const val APPROVAL_REQUIRED =
