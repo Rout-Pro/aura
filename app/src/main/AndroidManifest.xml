@@ -296,7 +296,7 @@
             android:enabled="true"
             android:exported="true"
             android:icon="@drawable/ic_qs_aura"
-            android:label="Aura"
+            android:label="Iris"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -342,7 +342,7 @@
              settings (the enable screen is the consent boundary). -->
         <service
             android:name=".ime.AuraKeyboardService"
-            android:label="AURA Keyboard"
+            android:label="Iris Keyboard"
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.BIND_INPUT_METHOD">
