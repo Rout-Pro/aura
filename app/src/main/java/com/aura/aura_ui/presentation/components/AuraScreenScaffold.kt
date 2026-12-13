@@ -74,16 +74,16 @@ fun AuraScreenScaffold(
             Spacer(Modifier.height(Mono.Space.md))
         }
 
-        // Bottom breathing room so the last row never sits flush against
-        // the floating dock strip the shell reserves below the content.
+        // Bottom clearance for the floating dock overlay: content scrolls
+        // behind its glass, and the last row can scroll fully clear of it.
         val bodyModifier = if (scrollable) {
             Modifier.fillMaxWidth().verticalScroll(scroll)
                 .padding(horizontal = Mono.ScreenH)
-                .padding(bottom = 20.dp)
+                .padding(bottom = 104.dp)
         } else {
             Modifier.fillMaxSize()
                 .padding(horizontal = Mono.ScreenH)
-                .padding(bottom = 20.dp)
+                .padding(bottom = 104.dp)
         }
         Column(modifier = bodyModifier, content = content)
     }
