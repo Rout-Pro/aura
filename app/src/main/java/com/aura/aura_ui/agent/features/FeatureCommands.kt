@@ -45,7 +45,7 @@ object FeatureCommands {
         return when (val query = FeatureQueryParser.parse(goal)) {
             FeatureQuery.None -> null
             FeatureQuery.ListAll -> {
-                status("Listing AURA features")
+                status("Listing Iris features")
                 AuraFeatureCatalog.spokenList(liveConfiguredIds(app))
             }
             is FeatureQuery.Explain -> {
