@@ -383,7 +383,7 @@ object SensitivePolicy {
 
     /** Human-readable policy document — backs the `aura://policy/sensitive-actions` resource. */
     fun policyMarkdown(): String = """
-        # AURA MCP — Sensitive-Action Policy (hard block, fail-closed)
+        # Iris MCP — Sensitive-Action Policy (hard block, fail-closed)
 
         These actions are **refused server-side**. The agent cannot override them;
         a blocked call returns `error: "policy_blocked"` with the category below.
