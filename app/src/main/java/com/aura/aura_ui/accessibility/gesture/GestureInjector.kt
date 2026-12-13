@@ -20,11 +20,15 @@ class GestureInjector(private val service: AccessibilityService) {
     private val errorHandler = GestureErrorHandler(service)
     private val retryExecutor = RetryExecutor(resolver, builder, dispatcher, errorHandler)
 
+    private val jobs = java.util.concurrent.ConcurrentHashMap.newKeySet<kotlinx.coroutines.Job>()
+
     fun execute(command: GestureCommand, callback: GestureCallback) {
-        scope.launch {
+        val job = scope.launch {
             val result = runInternal(command)
             dispatchToCallback(command, result, callback)
         }
+        jobs += job
+        job.invokeOnCompletion { jobs -= job }
     }
 
     suspend fun executeAndAwait(command: GestureCommand): GestureResult = runInternal(command)
@@ -41,6 +45,9 @@ class GestureInjector(private val service: AccessibilityService) {
      *   so the pointer is never left down.
      */
     suspend fun executeStroke(points: List<Pair<Int, Int>>, durationMs: Long, holdMs: Long): Boolean {
+        if (points.isEmpty()) return false
+        val duration = durationMs.coerceIn(1L, 30_000L)
+        val hold = holdMs.coerceIn(0L, 30_000L)
         val maxX = (resolver.screenWidth - 1).toFloat()
         val maxY = (resolver.screenHeight - 1).toFloat()
         val pts = points.map { (x, y) -> x.toFloat().coerceIn(0f, maxX) to y.toFloat().coerceIn(0f, maxY) }
@@ -49,11 +56,11 @@ class GestureInjector(private val service: AccessibilityService) {
             moveTo(x0, y0)
             pts.drop(1).forEach { (x, y) -> lineTo(x, y) }
         }
-        if (holdMs <= 0) return send(GestureDescription.StrokeDescription(path, 0L, durationMs), durationMs)
+        if (hold <= 0) return send(GestureDescription.StrokeDescription(path, 0L, duration), duration)
 
-        val press = GestureDescription.StrokeDescription(Path().apply { moveTo(x0, y0) }, 0L, holdMs, true)
-        if (!send(press, holdMs)) return false
-        if (send(press.continueStroke(path, 0L, durationMs, false), durationMs)) return true
+        val press = GestureDescription.StrokeDescription(Path().apply { moveTo(x0, y0) }, 0L, hold, true)
+        if (!send(press, hold)) return false
+        if (send(press.continueStroke(path, 0L, duration, false), duration)) return true
         send(press.continueStroke(Path().apply { moveTo(x0, y0) }, 0L, 1L, false), 1L)
         return false
     }
@@ -67,6 +74,7 @@ class GestureInjector(private val service: AccessibilityService) {
         ) == DispatchResult.COMPLETED
 
     fun cancelAll() {
+        jobs.forEach { it.cancel() }
         dispatcher.cancelAll()
         AgentLogger.Auto.i("GestureInjector: All gestures cancelled")
     }
@@ -87,6 +95,8 @@ class GestureInjector(private val service: AccessibilityService) {
             val result = retryExecutor.executeWithRetry(command)
             logResult(result)
             result
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             AgentLogger.Auto.e("Gesture execution exception", e)
             GestureResult.Failure(command.commandId, GestureError.DISPATCH_FAILED, e.message ?: "Unknown error")
@@ -119,8 +129,17 @@ class GestureInjector(private val service: AccessibilityService) {
     }
 
     private fun validateCommand(command: GestureCommand): Pair<GestureError, String>? {
-        if (service.rootInActiveWindow == null) {
+        val root = service.rootInActiveWindow
+        @Suppress("DEPRECATION")
+        root?.recycle()
+        if (root == null) {
             return Pair(GestureError.SERVICE_UNAVAILABLE, "No active window available")
+        }
+        if (command.options.durationMs !in 1..30_000L ||
+            command.options.timeoutMs !in 100..60_000L ||
+            command.options.retryCount !in 0..5
+        ) {
+            return Pair(GestureError.INVALID_COMMAND, "Gesture options out of range")
         }
         if (command.commandId.isBlank()) {
             return Pair(GestureError.INVALID_COMMAND, "Command ID is blank")
