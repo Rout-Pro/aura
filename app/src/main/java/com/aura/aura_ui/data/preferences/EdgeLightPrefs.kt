@@ -21,7 +21,7 @@ enum class EdgeLightPreset(val displayName: String, val description: String) {
     MONO_WHITE("Mono White", "Pure white glow that slowly breathes"),
     MUSIC_SYNC(
         "Music Sync (mic level)",
-        "Reacts to the microphone level while AURA is listening — " +
+        "Reacts to the microphone level while Iris is listening — " +
             "it does not read music playing in other apps",
     ),
 }
