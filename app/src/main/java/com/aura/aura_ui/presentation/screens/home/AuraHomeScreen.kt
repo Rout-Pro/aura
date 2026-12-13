@@ -4,7 +4,10 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Settings
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,22 +24,22 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.Timeline
+import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -50,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -69,7 +71,10 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.aura.aura_ui.data.preferences.BrowserLaunchAction
+import com.aura.aura_ui.data.preferences.BrowserQuickLaunchStore
 import com.aura.aura_ui.data.preferences.RecentCommand
+import com.aura.aura_ui.data.preferences.browserLaunchAction
 import com.aura.aura_ui.data.preferences.RecentCommandTime
 import com.aura.aura_ui.data.preferences.RecentCommandsStore
 import com.aura.aura_ui.presentation.components.AiDisclaimer
@@ -79,7 +84,9 @@ import com.aura.aura_ui.presentation.components.AuraOrbState
 import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.services.VoiceSessionControls
 import com.aura.aura_ui.services.VoiceStatusRegistry
+import com.aura.aura_ui.presentation.components.AuraSwitch
 import com.aura.aura_ui.presentation.components.AuraWordmark
+import com.aura.aura_ui.presentation.components.GlassActionButton
 import com.aura.aura_ui.presentation.components.auraHomeEnter
 import com.aura.aura_ui.presentation.components.auraPressScale
 import com.aura.aura_ui.presentation.utils.AuraHapticType
@@ -89,17 +96,20 @@ import com.aura.aura_ui.presentation.components.BloodDot
 import com.aura.aura_ui.presentation.components.dockBottomClearance
 import com.aura.aura_ui.presentation.components.LiquidGlass
 import com.aura.aura_ui.presentation.components.liquidGlass
+import com.aura.aura_ui.presentation.permissions.PermissionRegistry
+import com.aura.aura_ui.presentation.permissions.openPermissionSystemPage
 import com.aura.aura_ui.ui.theme.Capsule
 import com.aura.aura_ui.ui.theme.CapsuleScheme
 import java.util.Calendar
 
 // ============================================================================
-// HOME — Capsule design (2026-07-10). Greige canvas; ONE grainy-peach hero
-// card carrying the greeting and display headline; below it the curved app
-// marquee (AppPromptMarquee, 2026-08-16, which replaced the 2×2 capability-card
-// sheet); the charcoal talk pill; health banner as a white card with the
-// vermilion accent. The black capsule nav (AuraAppShell) floats below.
-// The overlay opens only from here.
+// HOME — Capsule design (2026-07-10), liquid-glass revision. Deep navy-black
+// canvas; glass Iris pill + Browser pill + activity button in the frosted
+// header; ONE glass hero card carrying the greeting and display headline;
+// the Siri Orb as the only voice control; three fixed Try Saying app
+// buttons (TrySayingApps, replacing the curved marquee); health banner in
+// a red tint when a core permission is broken. The frosted dock
+// (AuraAppShell) floats below. The overlay opens only from here.
 // ============================================================================
 
 /** Core-permission health used by the conditional banner. */
@@ -118,6 +128,39 @@ data class HomeHealth(
             else -> ""
         }
 }
+
+/** Where the health banner's Fix action goes for a given [HomeHealth]. */
+internal enum class HomeHealthFixTarget {
+    /** Accessibility is off: straight to the system Accessibility settings. */
+    ACCESSIBILITY_SYSTEM_SETTINGS,
+
+    /** Overlay/mic issue: the in-app Check Permissions route. */
+    CHECK_PERMISSIONS,
+}
+
+/**
+ * Accessibility gets the direct system page — it is the one fix Android
+ * only allows there, and routing through Check Permissions first just
+ * added a tap. Overlay and mic keep the in-app route, where their
+ * guided flows live.
+ */
+internal fun homeHealthFixTarget(health: HomeHealth): HomeHealthFixTarget =
+    if (!health.accessibilityEnabled) {
+        HomeHealthFixTarget.ACCESSIBILITY_SYSTEM_SETTINGS
+    } else {
+        HomeHealthFixTarget.CHECK_PERMISSIONS
+    }
+
+/**
+ * Honest hint under the Orb. Tapping the Orb while a session is live
+ * ENDS the session (it never pauses), so the hint says exactly that.
+ */
+internal fun orbHintText(sessionActive: Boolean): String =
+    if (sessionActive) {
+        "Tap the Orb to end the session"
+    } else {
+        "Say a command, or tap a suggestion below"
+    }
 
 /** Re-checks the core permissions every time the screen resumes. */
 @Composable
@@ -221,6 +264,19 @@ fun AuraHomeScreen(
     val haptic = rememberHapticFeedback()
     remember(context) { RecentCommandsStore.hydrate(context) }
     val recentCommands by RecentCommandsStore.commands.collectAsStateWithLifecycle()
+    // Iris Browser sheet + its Quick Launch toggle. The toggle's only
+    // effect is this routing: ON opens the browser straight from the
+    // pill, OFF shows the sheet first. Long-pressing the pill always
+    // opens the sheet, so the toggle can be turned back off.
+    remember(context) { BrowserQuickLaunchStore.hydrate(context) }
+    val browserQuickLaunch by BrowserQuickLaunchStore.enabled.collectAsStateWithLifecycle()
+    var showBrowserSheet by remember { mutableStateOf(false) }
+    val onBrowserPillTap = {
+        when (browserLaunchAction(browserQuickLaunch)) {
+            BrowserLaunchAction.OPEN_DIRECTLY -> onOpenBrowser()
+            BrowserLaunchAction.SHOW_SHEET -> showBrowserSheet = true
+        }
+    }
 
     // Status-bar inset: the app is edge-to-edge (MainActivity), and Home is
     // the one tab that does not sit in AuraScreenScaffold — its frosted
@@ -277,7 +333,31 @@ fun AuraHomeScreen(
                             }
                             if (health.broken) {
                                 Spacer(Modifier.height(12.dp))
-                                HealthBanner(cs = cs, issue = health.firstIssue, onFix = onFixHealth)
+                                HealthBanner(
+                                    cs = cs,
+                                    issue = health.firstIssue,
+                                    onFix = {
+                                        when (homeHealthFixTarget(health)) {
+                                            HomeHealthFixTarget.ACCESSIBILITY_SYSTEM_SETTINGS -> {
+                                                val permission =
+                                                    PermissionRegistry.byId("accessibility")
+                                                val opened = permission?.let {
+                                                    openPermissionSystemPage(
+                                                        context,
+                                                        it,
+                                                        onScreenCapture = {},
+                                                    )
+                                                } ?: false
+                                                // Never a dead tap: if the system
+                                                // page would not open, fall back
+                                                // to Check Permissions.
+                                                if (!opened) onFixHealth()
+                                            }
+                                            HomeHealthFixTarget.CHECK_PERMISSIONS ->
+                                                onFixHealth()
+                                        }
+                                    },
+                                )
                             }
                             // ── THE ORB — the voice control itself, in the
                             // place the Daily Briefing card used to sit.
@@ -336,7 +416,7 @@ fun AuraHomeScreen(
                                     textAlign = TextAlign.Center,
                                 )
                                 Text(
-                                    "Tap the Orb to pause or resume",
+                                    orbHintText(sessionActive),
                                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                     color = LiquidGlass.InkFaint,
                                     textAlign = TextAlign.Center,
@@ -356,8 +436,8 @@ fun AuraHomeScreen(
                             }
                         }
 
-                        // ── The curved app marquee: the user's own apps arcing across the
-                        // screen, one example prompt at a time.
+                        // ── Try Saying: three fixed app buttons. A tap
+                        // selects the app, shows its example, and runs it.
                         Column(
                             // Tighter once real history is on screen, so the
                             // talk pill stays in reach without scrolling.
@@ -375,29 +455,7 @@ fun AuraHomeScreen(
                                 color = LiquidGlass.InkFaint,
                             )
                             Spacer(Modifier.height(10.dp * fit))
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                AppPromptMarquee(cs = cs, scale = fit, onPromptTap = onStartChat)
-                                Icon(
-                                    imageVector = Icons.Default.BubbleChart,
-                                    contentDescription = null,
-                                    tint = cs.sub.copy(alpha = 0.24f),
-                                    modifier = Modifier
-                                        .align(Alignment.TopStart)
-                                        .offset(x = 6.dp, y = 30.dp * fit)
-                                        .rotate(-10f)
-                                        .size(18.dp),
-                                )
-                                Icon(
-                                    imageVector = Icons.Default.Bolt,
-                                    contentDescription = null,
-                                    tint = cs.accent.copy(alpha = 0.32f),
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .offset(x = (-10).dp, y = (-16).dp)
-                                        .rotate(10f)
-                                        .size(17.dp),
-                                )
-                            }
+                            TrySayingApps(cs = cs, scale = fit, onPromptTap = onStartChat)
                         }
 
                         Column(modifier = Modifier.auraHomeEnter(4)) {
@@ -443,17 +501,18 @@ fun AuraHomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HomeLogoBadge(activeRun = runActive)
-                    AuraWordmark(color = cs.ink, fontSize = 24.sp)
-                }
+                HomeBrandPill(cs = cs, activeRun = runActive)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    AuraBrowserButton(cs = cs, onClick = onOpenBrowser)
+                    AuraBrowserButton(
+                        cs = cs,
+                        onClick = onBrowserPillTap,
+                        onLongClick = { showBrowserSheet = true },
+                    )
                     CircleIconButton(
-                        icon = Icons.Outlined.Timeline,
+                        icon = Icons.Outlined.ShowChart,
                         contentDescription = "Activity logs and traces",
                         cs = cs,
                         onClick = onOpenActivity,
@@ -461,20 +520,133 @@ fun AuraHomeScreen(
                 }
             }
         }
+        if (showBrowserSheet) {
+            IrisBrowserSheet(
+                cs = cs,
+                quickLaunch = browserQuickLaunch,
+                onQuickLaunchChange = { BrowserQuickLaunchStore.setEnabled(context, it) },
+                onLaunch = {
+                    showBrowserSheet = false
+                    onOpenBrowser()
+                },
+                onDismiss = { showBrowserSheet = false },
+            )
+        }
     }
 }
 
-/** Branded entry point for the visible AURA WebView browser. */
+/**
+ * Iris Browser bottom sheet: what the browser is, the Quick Launch
+ * toggle, and the Launch button that opens the real WebView browser
+ * (MainActivity.openAuraBrowser via [onLaunch]). Quick Launch ON skips
+ * this sheet on future Browser-pill taps — that skip is its entire
+ * effect, and the copy says so. Nothing is kept warm in the background.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AuraBrowserButton(cs: CapsuleScheme, onClick: () -> Unit) {
+private fun IrisBrowserSheet(
+    cs: CapsuleScheme,
+    quickLaunch: Boolean,
+    onQuickLaunchChange: (Boolean) -> Unit,
+    onLaunch: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = LiquidGlass.Sheet,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 22.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                AuraWhiteLogo(size = 26.dp)
+                Text(
+                    text = "Iris Browser",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 21.sp,
+                    ),
+                    color = cs.ink,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Iris's built-in browser. Pages open inside Iris, " +
+                    "and Iris can read and act on them when you ask.",
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                color = cs.sub,
+            )
+            Spacer(Modifier.height(18.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Quick Launch",
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                        ),
+                        color = cs.ink,
+                    )
+                    Text(
+                        text = "Skip this sheet and open the browser straight " +
+                            "from the Browser button. Long-press the Browser " +
+                            "button to change this later.",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = cs.sub,
+                    )
+                }
+                AuraSwitch(
+                    checked = quickLaunch,
+                    onCheckedChange = onQuickLaunchChange,
+                    showStateLabel = true,
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            GlassActionButton(
+                text = "Launch Browser",
+                onClick = onLaunch,
+                primary = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** Branded entry point for the visible Iris WebView browser. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AuraBrowserButton(
+    cs: CapsuleScheme,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
-    Surface(
-        onClick = onClick,
-        shape = Capsule.ShapePill,
-        color = androidx.compose.ui.graphics.Color.Transparent,
-        interactionSource = interaction,
+    // combinedClickable, not Surface(onClick): long-press must always
+    // reach the Iris Browser sheet, even with Quick Launch on, or the
+    // toggle could never be turned back off.
+    Box(
         modifier = Modifier.height(43.dp).auraPressScale(interaction, pressedScale = 0.95f)
-            .liquidGlass(Capsule.ShapePill, strong = true),
+            .liquidGlass(Capsule.ShapePill, strong = true)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -486,6 +658,7 @@ private fun AuraBrowserButton(cs: CapsuleScheme, onClick: () -> Unit) {
                 text = "Browser",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = cs.ink,
+                maxLines = 1,
             )
         }
     }
@@ -571,7 +744,7 @@ private fun HeroCard(
                 text = "Tell me what's next.",
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 19.sp,
                     lineHeight = 23.sp,
                 ),
@@ -595,8 +768,12 @@ private fun HealthBanner(cs: CapsuleScheme, issue: String, onFix: () -> Unit) {
         shape = Capsule.ShapePill,
         color = androidx.compose.ui.graphics.Color.Transparent,
         interactionSource = interaction,
+        // Red/pink tint: a broken core permission is the one thing on
+        // Home that must read as "look here now" at a glance.
         modifier = Modifier.fillMaxWidth().auraPressScale(interaction, pressedScale = 0.985f)
-            .liquidGlass(Capsule.ShapePill),
+            .clip(Capsule.ShapePill)
+            .background(LiquidGlass.DangerSoft)
+            .border(1.dp, LiquidGlass.DangerStroke, Capsule.ShapePill),
     ) {
         Row(
             modifier = Modifier.padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
@@ -629,14 +806,19 @@ private fun HealthBanner(cs: CapsuleScheme, issue: String, onFix: () -> Unit) {
  * How much to grow or shrink the home body so it fills [bodyHeightDp] instead of leaving a gap
  * below the disclaimer on tall phones.
  * - Contract: 1.0 at the [HOME_DESIGN_HEIGHT_DP] the layout was drawn for; clamped to 0.8..1.3.
- * - Why the width cap: the marquee spaces its apps by screen width, so a large scale on a narrow
- *   phone would push neighbouring icons into each other.
+ * - Why the width cap: the Try Saying buttons share the row width, so a large scale on a narrow
+ *   phone would crowd their icons and labels into each other.
  */
 internal fun homeScale(bodyHeightDp: Float, widthDp: Float): Float =
     minOf(bodyHeightDp / HOME_DESIGN_HEIGHT_DP, widthDp / HOME_MIN_WIDTH_PER_SCALE_DP).coerceIn(0.8f, 1.3f)
 
-/** Natural height of the home body (hero, marquee, talk pill, disclaimer) at scale 1. */
-private const val HOME_DESIGN_HEIGHT_DP = 620f
+/**
+ * Natural height of the home body (hero, Orb, Try Saying, disclaimer) at
+ * scale 1. Lower than the marquee-era 620: the three fixed buttons plus
+ * quote are shorter than the arc + caption were, so the same phone now
+ * scales the Orb and buttons up slightly instead of leaving a gap.
+ */
+private const val HOME_DESIGN_HEIGHT_DP = 600f
 private const val HOME_MIN_WIDTH_PER_SCALE_DP = 250f
 
 /**
@@ -750,29 +932,38 @@ private fun greetingForHour(): String =
     }
 
 /**
- * Header logo badge (preview `.logo-badge`): the coloured mark inside a
- * frosted-glass circle, same 43dp footprint and glass language as the
- * Browser pill and Activity button beside it — not a solid white bubble,
- * which was the one non-glass object in the header.
+ * Header brand pill: logo mark + "Iris" wordmark together inside one
+ * frosted-glass pill, same 43dp height and glass language as the
+ * Browser pill and Activity button beside it.
  */
 @Composable
-private fun HomeLogoBadge(activeRun: Boolean) {
+private fun HomeBrandPill(cs: CapsuleScheme, activeRun: Boolean) {
     Box(
-        modifier = Modifier.size(43.dp).liquidGlass(CircleShape, strong = true),
+        modifier = Modifier.height(43.dp).liquidGlass(Capsule.ShapePill, strong = true),
         contentAlignment = Alignment.Center,
     ) {
-        AuraLogoAvatar(size = 24.dp)
-        if (activeRun) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF050507)),
-                contentAlignment = Alignment.Center,
-            ) {
-                BloodDot(size = 6.dp)
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                AuraLogoAvatar(size = 24.dp)
+                if (activeRun) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 3.dp, y = (-3).dp)
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(LiquidGlass.Bg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BloodDot(size = 6.dp)
+                    }
+                }
             }
+            AuraWordmark(color = cs.ink, fontSize = 22.sp)
         }
     }
 }
