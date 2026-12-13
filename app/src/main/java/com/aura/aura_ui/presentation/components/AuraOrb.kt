@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -52,8 +54,11 @@ import kotlin.math.sin
 //
 // Ambient extras are draw-only and cheap: one expanding pulse ring (preview
 // `ring-pulse`) and a dozen tiny orbiting particles, both derived from the
-// same clock — no extra animation objects, no allocation per frame beyond
-// brushes. The clock is quantized (~20fps idle/error, ~60fps active) so
+// same clock — no extra animation objects. Every brush is built once in
+// remember (nominal geometry) and reused per frame: the draw block only
+// translates/scales the canvas and varies draw alpha, so a frame allocates
+// no brushes, shaders or paths. The clock is quantized (~20fps idle/error,
+// ~60fps active) so
 // redraws track the motion's real speed, not the panel refresh rate.
 // Under the system reduced-motion setting no clock transition is created
 // at all, so the orb is a still, fully-lit sphere and costs no frames.
@@ -122,7 +127,9 @@ fun AuraOrb(
 ) {
     val reducedMotion = rememberReducedMotion()
     val palette = paletteFor(state)
-    // Colour cross-fade on state change; read in the draw phase below.
+    // Colour cross-fade on state change. Read in composition so the cached
+    // brushes below rebuild during the 600ms fade (a tiny subtree); at rest
+    // nothing recomposes and frames are draw-only.
     val core by animateColorAsState(palette.core, tween(600), label = "orbCore")
     val mid by animateColorAsState(palette.mid, tween(600), label = "orbMid")
     val edge by animateColorAsState(palette.edge, tween(600), label = "orbEdge")
@@ -167,6 +174,88 @@ fun AuraOrb(
         label = "orbPress",
     )
 
+    // ── Cached brushes (nominal geometry) ───────────────────────────────
+    // Built for the resting orb: centre C, base radius R. Per frame the
+    // canvas is translated by the float offset and scaled by radius/R
+    // around C, which moves every gradient exactly as recomputing it at
+    // the animated centre/radius would; per-frame alpha goes through the
+    // draw calls' alpha parameter (multiplies the brush colours, same as
+    // the old copy(alpha = …)). Blob/heart energy swelling is a nested
+    // scale around their own centres. Colours are the remember keys, so
+    // the state cross-fade rebuilds them; size changes do too.
+    val sizePx = with(LocalDensity.current) { size.toPx() }
+    val brushes = remember(core, mid, edge, glow, sizePx) {
+        val c = Offset(sizePx / 2f, sizePx / 2f)
+        val r = sizePx * 0.335f
+        OrbBrushes(
+            centre = c,
+            baseRadius = r,
+            bloom = Brush.radialGradient(
+                colors = listOf(Color(0xFF7A5CFF), Color.Transparent),
+                center = c, radius = r * 2.05f,
+            ),
+            bloomPink = Brush.radialGradient(
+                colors = listOf(Color(0xFFFF5CA8), Color.Transparent),
+                center = Offset(c.x + r * 0.55f, c.y + r * 0.45f),
+                radius = r * 1.5f,
+            ),
+            glow = Brush.radialGradient(
+                colors = listOf(glow, Color.Transparent),
+                center = c, radius = r * 1.55f,
+            ),
+            body = Brush.radialGradient(
+                colors = listOf(core, mid, edge),
+                center = Offset(c.x - r * 0.38f, c.y - r * 0.42f),
+                radius = r * 1.65f,
+            ),
+            blobs = orbBlobs.map { (colour, _, _) ->
+                Brush.radialGradient(
+                    colors = listOf(colour, Color.Transparent),
+                    center = c, radius = r * 0.62f,
+                )
+            },
+            heart = Brush.radialGradient(
+                colors = listOf(Color.White, Color.Transparent),
+                center = c, radius = r * 0.42f,
+            ),
+            shadow = Brush.radialGradient(
+                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.34f)),
+                center = Offset(c.x, c.y - r * 0.25f),
+                radius = r * 1.35f,
+            ),
+            rim = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.65f),
+                    Color.White.copy(alpha = 0.08f),
+                    glow.copy(alpha = 0.45f),
+                ),
+                start = Offset(c.x - r, c.y - r),
+                end = Offset(c.x + r, c.y + r),
+            ),
+            specular = Brush.linearGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.75f),
+                    Color.Transparent,
+                ),
+                start = Offset(c.x - r * 0.7f, c.y - r),
+                end = Offset(c.x + r * 0.35f, c.y - r),
+            ),
+            dot = Brush.radialGradient(
+                colors = listOf(Color.White.copy(alpha = 0.9f), Color.Transparent),
+                center = Offset(c.x - r * 0.42f, c.y - r * 0.52f),
+                radius = r * 0.20f,
+            ),
+            spherePath = androidx.compose.ui.graphics.Path().apply {
+                addOval(
+                    androidx.compose.ui.geometry.Rect(
+                        c.x - r, c.y - r, c.x + r, c.y + r,
+                    ),
+                )
+            },
+        )
+    }
+
     Box(
         modifier = modifier
             .size(size)
@@ -201,7 +290,8 @@ fun AuraOrb(
                     level.value.coerceIn(0f, 1f)
                 else -> 0f
             }
-            val centre = Offset(this.size.width / 2f, this.size.height / 2f)
+            val c = brushes.centre
+            val r = brushes.baseRadius
 
             // Motion per state.
             val breath = sin(t * 2f * PI.toFloat() * 4f) // 6s breathing cycle
@@ -218,16 +308,12 @@ fun AuraOrb(
             }
             val energy = (reactive + speakPulse).coerceIn(0f, 1f)
 
-            val baseRadius = this.size.minDimension * 0.335f
-            val radius = baseRadius * when (state) {
+            val radiusScale = when (state) {
                 AuraOrbState.IDLE -> 1f + breath * 0.018f
                 AuraOrbState.LISTENING, AuraOrbState.SPEAKING -> 1f + energy * 0.07f
                 AuraOrbState.PROCESSING -> 1f + breath * 0.012f
                 AuraOrbState.ERROR -> 1f + breath * 0.008f
             }
-            val orbCentre = Offset(centre.x, centre.y + floatY)
-
-            // ── Ambient glow behind the sphere ──────────────────────────
             val glowAlpha = when (state) {
                 AuraOrbState.IDLE -> 0.30f + breath * 0.05f
                 AuraOrbState.LISTENING -> 0.45f + energy * 0.35f
@@ -235,233 +321,179 @@ fun AuraOrb(
                 AuraOrbState.SPEAKING -> 0.42f + energy * 0.33f
                 AuraOrbState.ERROR -> 0.34f + breath * 0.06f
             }.coerceIn(0f, 0.85f)
-            // Colour bloom: a wide violet halo plus a pink shoulder,
-            // breathing with the state — the orb lights the space around
-            // it like the edge light lights the screen rim.
-            val bloomRadius = radius * 2.05f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF7A5CFF).copy(alpha = glowAlpha * 0.34f),
-                        Color.Transparent,
-                    ),
-                    center = orbCentre,
-                    radius = bloomRadius,
-                ),
-                radius = bloomRadius,
-                center = orbCentre,
-            )
-            val bloomCentre = Offset(
-                orbCentre.x + radius * 0.55f,
-                orbCentre.y + radius * 0.45f,
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFF5CA8).copy(alpha = glowAlpha * 0.26f),
-                        Color.Transparent,
-                    ),
-                    center = bloomCentre,
-                    radius = radius * 1.5f,
-                ),
-                radius = radius * 1.5f,
-                center = bloomCentre,
-            )
-            val glowRadius = radius * 1.55f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(glow.copy(alpha = glowAlpha), Color.Transparent),
-                    center = orbCentre,
-                    radius = glowRadius,
-                ),
-                radius = glowRadius,
-                center = orbCentre,
-            )
 
-            // ── Pulse ring + orbiting particles (ambient, draw-only) ────
-            if (!reducedMotion) {
-                // Expanding waves: speaking ripples with the voice level,
-                // listening pulses gently, idle barely breathes. 4 cycles
-                // per clock loop so it never jumps on restart.
-                val waveAmp = when (state) {
-                    AuraOrbState.SPEAKING -> 0.22f + energy * 0.38f
-                    AuraOrbState.LISTENING -> 0.16f + energy * 0.26f
-                    AuraOrbState.PROCESSING -> 0.18f
-                    else -> 0.10f
-                }
-                val ringCount = if (state == AuraOrbState.SPEAKING) 3 else 1
-                for (ring in 0 until ringCount) {
-                    val ringPhase = (t * 4f + ring / 3f) % 1f
-                    val ringRadius = radius * (1.04f + ringPhase * (0.18f + waveAmp))
-                    drawCircle(
-                        color = glow.copy(alpha = (1f - ringPhase) * (0.16f + waveAmp * 0.5f)),
-                        radius = ringRadius,
-                        center = orbCentre,
-                        style = Stroke(width = 1.5f),
-                    )
-                }
-                // Twelve dust motes on two slow orbits, twinkling out of
-                // phase. Fixed angles/phases — nothing allocated per frame.
-                for (i in 0 until 12) {
-                    val orbit = if (i % 2 == 0) 1.28f else 1.44f
-                    val direction = if (i % 2 == 0) 1f else -1f
-                    val angle = i * (2f * PI.toFloat() / 12f) +
-                        t * 2f * PI.toFloat() * direction
-                    val twinkle = 0.5f + 0.5f * sin(
-                        t * 2f * PI.toFloat() * 6f + i * 1.7f,
-                    )
-                    drawCircle(
-                        color = glow.copy(alpha = 0.10f + twinkle * 0.30f),
-                        radius = radius * 0.016f * (0.7f + twinkle * 0.6f),
-                        center = Offset(
-                            orbCentre.x + cos(angle) * radius * orbit,
-                            orbCentre.y + sin(angle) * radius * orbit * 0.94f,
-                        ),
-                    )
-                }
-            }
-
-            // ── Sphere body: light falls from the upper-left ────────────
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(core, mid, edge),
-                    center = Offset(
-                        orbCentre.x - radius * 0.38f,
-                        orbCentre.y - radius * 0.42f,
-                    ),
-                    radius = radius * 1.65f,
-                ),
-                radius = radius,
-                center = orbCentre,
-            )
-
-            // ── Flowing internal light, clipped inside the sphere ───────
-            val spherePath = androidx.compose.ui.graphics.Path().apply {
-                addOval(
-                    androidx.compose.ui.geometry.Rect(
-                        orbCentre.x - radius, orbCentre.y - radius,
-                        orbCentre.x + radius, orbCentre.y + radius,
-                    ),
+            // Nominal-space drawing: translate by the float, scale by the
+            // breathing/energy radius factor around the centre.
+            withTransform({
+                translate(0f, floatY)
+                scale(radiusScale, radiusScale, c)
+            }) {
+                // ── Ambient glow behind the sphere ──────────────────────
+                // Colour bloom: a wide violet halo plus a pink shoulder,
+                // breathing with the state — the orb lights the space
+                // around it like the edge light lights the screen rim.
+                drawCircle(
+                    brush = brushes.bloom, radius = r * 2.05f, center = c,
+                    alpha = glowAlpha * 0.34f,
                 )
-            }
-            clipPath(spherePath) {
-                // Processing spins the inner light faster; idle drifts.
-                // Thinking swirls fast; listening/speaking flow with the
-                // voice; idle drifts like slow breathing.
-                val spinCycles = when (state) {
-                    AuraOrbState.PROCESSING -> 8f
-                    AuraOrbState.LISTENING, AuraOrbState.SPEAKING -> 3f
-                    else -> 1f
-                }
-                val blobAlpha = when (state) {
-                    AuraOrbState.IDLE -> 0.30f
-                    AuraOrbState.LISTENING -> 0.52f + energy * 0.30f
-                    AuraOrbState.SPEAKING -> 0.50f + energy * 0.30f
-                    AuraOrbState.PROCESSING -> 0.55f
-                    AuraOrbState.ERROR -> 0.46f
-                }
-                // The Siri-like colour family: blue, violet, pink, cyan
-                // light flowing inside one glass sphere (top-level
-                // constant — no list/Triple allocation per frame).
-                orbBlobs.forEachIndexed { index, (colour, orbit, phase) ->
-                    val angle = t * 2f * PI.toFloat() * spinCycles *
-                        (if (index % 2 == 1) -1f else 1f) + phase
-                    val blobCentre = Offset(
-                        orbCentre.x + cos(angle) * radius * orbit,
-                        orbCentre.y + sin(angle) * radius * orbit * 0.82f,
-                    )
-                    val blobRadius = radius * (0.62f + energy * 0.18f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                colour.copy(alpha = blobAlpha.coerceIn(0f, 0.9f)),
-                                Color.Transparent,
+                drawCircle(
+                    brush = brushes.bloomPink, radius = r * 1.5f,
+                    center = Offset(c.x + r * 0.55f, c.y + r * 0.45f),
+                    alpha = glowAlpha * 0.26f,
+                )
+                drawCircle(
+                    brush = brushes.glow, radius = r * 1.55f, center = c,
+                    alpha = glowAlpha,
+                )
+
+                // ── Pulse ring + orbiting particles (ambient) ───────────
+                if (!reducedMotion) {
+                    // Expanding waves: speaking ripples with the voice
+                    // level, listening pulses gently, idle barely breathes.
+                    // 4 cycles per clock loop so it never jumps on restart.
+                    val waveAmp = when (state) {
+                        AuraOrbState.SPEAKING -> 0.22f + energy * 0.38f
+                        AuraOrbState.LISTENING -> 0.16f + energy * 0.26f
+                        AuraOrbState.PROCESSING -> 0.18f
+                        else -> 0.10f
+                    }
+                    val ringCount = if (state == AuraOrbState.SPEAKING) 3 else 1
+                    for (ring in 0 until ringCount) {
+                        val ringPhase = (t * 4f + ring / 3f) % 1f
+                        val ringRadius = r * (1.04f + ringPhase * (0.18f + waveAmp))
+                        drawCircle(
+                            color = glow.copy(alpha = (1f - ringPhase) * (0.16f + waveAmp * 0.5f)),
+                            radius = ringRadius,
+                            center = c,
+                            style = Stroke(width = 1.5f / radiusScale),
+                        )
+                    }
+                    // Twelve dust motes on two slow orbits, twinkling out
+                    // of phase. Fixed angles/phases — no per-frame alloc.
+                    for (i in 0 until 12) {
+                        val orbit = if (i % 2 == 0) 1.28f else 1.44f
+                        val direction = if (i % 2 == 0) 1f else -1f
+                        val angle = i * (2f * PI.toFloat() / 12f) +
+                            t * 2f * PI.toFloat() * direction
+                        val twinkle = 0.5f + 0.5f * sin(
+                            t * 2f * PI.toFloat() * 6f + i * 1.7f,
+                        )
+                        drawCircle(
+                            color = glow.copy(alpha = 0.10f + twinkle * 0.30f),
+                            radius = r * 0.016f * (0.7f + twinkle * 0.6f),
+                            center = Offset(
+                                c.x + cos(angle) * r * orbit,
+                                c.y + sin(angle) * r * orbit * 0.94f,
                             ),
-                            center = blobCentre,
-                            radius = blobRadius,
-                        ),
-                        radius = blobRadius,
-                        center = blobCentre,
-                        blendMode = BlendMode.Screen,
+                        )
+                    }
+                }
+
+                // ── Sphere body: light falls from the upper-left ────────
+                drawCircle(brush = brushes.body, radius = r, center = c)
+
+                // ── Flowing internal light, clipped inside the sphere ───
+                clipPath(brushes.spherePath) {
+                    // Thinking swirls fast; listening/speaking flow with
+                    // the voice; idle drifts like slow breathing.
+                    val spinCycles = when (state) {
+                        AuraOrbState.PROCESSING -> 8f
+                        AuraOrbState.LISTENING, AuraOrbState.SPEAKING -> 3f
+                        else -> 1f
+                    }
+                    val blobAlpha = when (state) {
+                        AuraOrbState.IDLE -> 0.30f
+                        AuraOrbState.LISTENING -> 0.52f + energy * 0.30f
+                        AuraOrbState.SPEAKING -> 0.50f + energy * 0.30f
+                        AuraOrbState.PROCESSING -> 0.55f
+                        AuraOrbState.ERROR -> 0.46f
+                    }.coerceIn(0f, 0.9f)
+                    // The Siri-like colour family: blue, violet, pink, cyan
+                    // light flowing inside one glass sphere. Each cached
+                    // blob brush is translated to its orbit position and
+                    // scaled for the energy swell.
+                    val blobScale = (0.62f + energy * 0.18f) / 0.62f
+                    orbBlobs.forEachIndexed { index, (_, orbit, phase) ->
+                        val angle = t * 2f * PI.toFloat() * spinCycles *
+                            (if (index % 2 == 1) -1f else 1f) + phase
+                        val dx = cos(angle) * r * orbit
+                        val dy = sin(angle) * r * orbit * 0.82f
+                        withTransform({
+                            translate(dx, dy)
+                            scale(blobScale, blobScale, c)
+                        }) {
+                            drawCircle(
+                                brush = brushes.blobs[index],
+                                radius = r * 0.62f,
+                                center = c,
+                                alpha = blobAlpha,
+                                blendMode = BlendMode.Screen,
+                            )
+                        }
+                    }
+
+                    // Bright heart of the orb, swelling with the level.
+                    val heartScale = (0.42f + energy * 0.22f) / 0.42f
+                    withTransform({ scale(heartScale, heartScale, c) }) {
+                        drawCircle(
+                            brush = brushes.heart,
+                            radius = r * 0.42f,
+                            center = c,
+                            alpha = 0.55f + energy * 0.3f,
+                            blendMode = BlendMode.Screen,
+                        )
+                    }
+
+                    // Soft shadow pooling at the bottom of the sphere.
+                    drawCircle(
+                        brush = brushes.shadow,
+                        radius = r * 1.4f,
+                        center = Offset(c.x, c.y + r * 0.3f),
                     )
                 }
 
-                // Bright heart of the orb, swelling with the audio level.
-                val heartRadius = radius * (0.42f + energy * 0.22f)
+                // ── Glass rim + specular reflection ─────────────────────
                 drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.55f + energy * 0.3f),
-                            Color.Transparent,
-                        ),
-                        center = orbCentre,
-                        radius = heartRadius,
-                    ),
-                    radius = heartRadius,
-                    center = orbCentre,
-                    blendMode = BlendMode.Screen,
+                    brush = brushes.rim,
+                    radius = r - 0.75f / radiusScale,
+                    center = c,
+                    style = Stroke(width = 1.5f / radiusScale),
                 )
-
-                // Soft shadow pooling at the bottom of the sphere.
+                rotate(degrees = -24f, pivot = c) {
+                    drawArc(
+                        brush = brushes.specular,
+                        startAngle = 195f,
+                        sweepAngle = 95f,
+                        useCenter = false,
+                        topLeft = Offset(c.x - r * 0.86f, c.y - r * 0.86f),
+                        size = Size(r * 1.72f, r * 1.72f),
+                        style = Stroke(width = r * 0.10f, cap = StrokeCap.Round),
+                    )
+                }
+                // Small sharp highlight dot, top-left.
                 drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.34f)),
-                        center = Offset(orbCentre.x, orbCentre.y - radius * 0.25f),
-                        radius = radius * 1.35f,
-                    ),
-                    radius = radius * 1.4f,
-                    center = Offset(orbCentre.x, orbCentre.y + radius * 0.3f),
+                    brush = brushes.dot,
+                    radius = r * 0.20f,
+                    center = Offset(c.x - r * 0.42f, c.y - r * 0.52f),
                 )
             }
-
-            // ── Glass rim + specular reflection ─────────────────────────
-            drawCircle(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.65f),
-                        Color.White.copy(alpha = 0.08f),
-                        glow.copy(alpha = 0.45f),
-                    ),
-                    start = Offset(orbCentre.x - radius, orbCentre.y - radius),
-                    end = Offset(orbCentre.x + radius, orbCentre.y + radius),
-                ),
-                radius = radius - 0.75f,
-                center = orbCentre,
-                style = Stroke(width = 1.5f),
-            )
-            rotate(degrees = -24f, pivot = orbCentre) {
-                drawArc(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color.White.copy(alpha = 0.75f),
-                            Color.Transparent,
-                        ),
-                        start = Offset(orbCentre.x - radius * 0.7f, orbCentre.y - radius),
-                        end = Offset(orbCentre.x + radius * 0.35f, orbCentre.y - radius),
-                    ),
-                    startAngle = 195f,
-                    sweepAngle = 95f,
-                    useCenter = false,
-                    topLeft = Offset(orbCentre.x - radius * 0.86f, orbCentre.y - radius * 0.86f),
-                    size = Size(radius * 1.72f, radius * 1.72f),
-                    style = Stroke(width = radius * 0.10f, cap = StrokeCap.Round),
-                )
-            }
-            // Small sharp highlight dot, top-left.
-            val dotCentre = Offset(
-                orbCentre.x - radius * 0.42f,
-                orbCentre.y - radius * 0.52f,
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.9f), Color.Transparent),
-                    center = dotCentre,
-                    radius = radius * 0.20f,
-                ),
-                radius = radius * 0.20f,
-                center = dotCentre,
-            )
         }
     }
 }
+
+/** All orb brushes for one (colours, size) pair — see AuraOrb. */
+private class OrbBrushes(
+    val centre: Offset,
+    val baseRadius: Float,
+    val bloom: Brush,
+    val bloomPink: Brush,
+    val glow: Brush,
+    val body: Brush,
+    val blobs: List<Brush>,
+    val heart: Brush,
+    val shadow: Brush,
+    val rim: Brush,
+    val specular: Brush,
+    val dot: Brush,
+    val spherePath: androidx.compose.ui.graphics.Path,
+)
