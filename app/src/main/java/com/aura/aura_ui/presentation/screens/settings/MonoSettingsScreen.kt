@@ -47,6 +47,8 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.PhoneInTalk
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -119,8 +121,13 @@ fun MonoSettingsScreen(
     onOpenRestrictedApps: () -> Unit = {},
     onOpenEdgeLight: () -> Unit = {},
     onOpenRemoteSms: () -> Unit = {},
+    onOpenVoiceGuardian: () -> Unit = {},
+    onOpenCallControl: () -> Unit = {},
     onOpenNotes: () -> Unit = {},
     onOpenIntelligence: () -> Unit = {},
+    onOpenAssistantName: () -> Unit = {},
+    onOpenRoutinesTools: () -> Unit = {},
+    onOpenGuidedSetup: () -> Unit = {},
     /**
      * Debug builds only. Null in release, which is what keeps the eval cockpit out of a shipped
      * app: the row cannot render if the callback does not exist, so there is no way to reach the
@@ -289,6 +296,20 @@ fun MonoSettingsScreen(
                 subtitle = "Apps Iris declines to act in — banking, payments, auth.",
                 onClick = onOpenRestrictedApps,
             )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Fingerprint,
+                title = "Voice Guardian",
+                subtitle = "Big actions only on your enrolled voice.",
+                onClick = onOpenVoiceGuardian,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.PhoneInTalk,
+                title = "Call Control",
+                subtitle = "Answer/end calls by voice, caller announcement.",
+                onClick = onOpenCallControl,
+            )
         }
 
         // ── Integrations ─────────────────────────────────────────────────────
@@ -324,6 +345,28 @@ fun MonoSettingsScreen(
                 title = "Intelligence",
                 subtitle = "Proactive suggestions, routines & quiet hours.",
                 onClick = onOpenIntelligence,
+            )
+            MonoDivider()
+            // v18: rename, one-line routines/tool proposals, guided setup.
+            MonoRow(
+                icon = Icons.Outlined.Person,
+                title = "Assistant name",
+                subtitle = "Rename your assistant. \"Wake up Iris\" always works.",
+                onClick = onOpenAssistantName,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.AutoAwesome,
+                title = "Routines & Tools",
+                subtitle = "One-line routines and tool proposals you approve.",
+                onClick = onOpenRoutinesTools,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Verified,
+                title = "Guided setup",
+                subtitle = "Apps, names, voice and permissions — explained.",
+                onClick = onOpenGuidedSetup,
             )
             MonoDivider()
             MonoRow(
