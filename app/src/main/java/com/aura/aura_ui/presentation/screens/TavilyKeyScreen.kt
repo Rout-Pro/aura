@@ -83,7 +83,7 @@ fun TavilyKeyScreen(
                 fontSize = 16.sp,
             )
             Text(
-                text = "AURA's web_search tool fetches live documentation from the open " +
+                text = "Iris's web_search tool fetches live documentation from the open " +
                     "web — for example, when you ask 'create a WhatsApp group', it looks " +
                     "up the official steps before planning the on-screen taps. This needs " +
                     "a free Tavily API key.",
