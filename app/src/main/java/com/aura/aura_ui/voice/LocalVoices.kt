@@ -8,8 +8,17 @@ package com.aura.aura_ui.voice
  * - Change together: `AuraTTSManager.voiceProfiles` (system-TTS fallback, keyed by the same ids).
  */
 object LocalVoices {
-    data class Voice(val id: String, val name: String, val accent: String, val gender: String, val piper: String) {
-        val model: LocalVoiceModels.Model get() = LocalVoiceModels.piper(piper)
+    data class Voice(
+        val id: String,
+        val name: String,
+        val accent: String,
+        val gender: String,
+        val piper: String,
+        /** BCP-47 primary language the voice was trained on ("en", "hi"); routing uses it to
+         *  send Hindi text only to a voice that can actually pronounce it. */
+        val language: String = "en",
+    ) {
+        val model: LocalVoiceModels.Model get() = LocalVoiceModels.piper(piper, language)
     }
 
     const val DEFAULT_ID = "en-US-AriaNeural"
@@ -22,6 +31,8 @@ object LocalVoices {
         Voice("en-US-ChristopherNeural", "Joe", "American", "Male", "en_US-joe-medium"),
         Voice("en-GB-SoniaNeural", "Cori", "British", "Female", "en_GB-cori-medium"),
         Voice("en-GB-RyanNeural", "Alan", "British", "Male", "en_GB-alan-medium"),
+        Voice("hi-IN-PriyamvadaNeural", "Priyamvada", "Indian", "Female", "hi_IN-priyamvada-medium", "hi"),
+        Voice("hi-IN-RohanNeural", "Rohan", "Indian", "Male", "hi_IN-rohan-medium", "hi"),
     )
 
     fun byId(id: String?): Voice = all.firstOrNull { it.id == id } ?: all.first { it.id == DEFAULT_ID }
