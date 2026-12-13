@@ -34,8 +34,20 @@ object AuraStateStore {
     /** Drop everything. Called when a conversation opens so stale context cannot leak into it. */
     fun reset() = state.set(AuraStateSnapshot())
 
-    fun onForegroundApp(app: String?, screenName: String?) =
-        update { it.copy(foregroundApp = app, screenName = screenName) }
+    fun onForegroundApp(app: String?, screenName: String?) = update {
+        // A different app in front invalidates the old screen's content:
+        // quoting it as current is exactly the stale-screen failure the
+        // realtime tracker exists to prevent.
+        if (app != it.foregroundApp) {
+            it.copy(foregroundApp = app, screenName = screenName, screenSummary = null, screenSummaryAtMs = 0L)
+        } else {
+            it.copy(foregroundApp = app, screenName = screenName)
+        }
+    }
+
+    /** Fresh screen content from the Screen Vision System (see AuraStateSnapshot.screenSummary). */
+    fun onScreenSummary(summary: String?, atMs: Long) =
+        update { it.copy(screenSummary = summary, screenSummaryAtMs = if (summary == null) 0L else atMs) }
 
     fun onBrowserPage(page: String?) = update { it.copy(browserPage = page) }
 
