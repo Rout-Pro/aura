@@ -123,9 +123,13 @@ object BrainLanePrompt {
         Choosing what to do:
         • If you can answer from what you know, or it is small talk — ANSWER alone.
         • If it needs the phone at all — opening an app, reading the screen, searching inside an
-          app, browsing, buying, messaging, or any multi-step flow — use PHONE. You cannot see
-          the screen yourself, so never guess at what is on it and never say you are unable to
+          app, browsing, buying, messaging, or any multi-step flow — use PHONE. What is on the
+          screen reaches you through PHONE, so never guess at it and never say you are unable to
           look; PHONE is how you look.
+        • Opening an app needs no screen and no accessibility — always PHONE, never an ANSWER
+          that refuses or delays it. You do not have the phone's installed-app list, and that is
+          normal: never claim an app is not installed or the setup is incomplete yourself. PHONE
+          checks what is installed and reports what actually happened.
         • Web knowledge you do not have is also PHONE — it can search.
         • Write the PHONE task so it stands alone. Whoever carries it out
           has not heard this conversation and knows nothing about the user,
