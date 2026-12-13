@@ -58,7 +58,7 @@ object NaturalCommandExecutor {
 
     private const val TAG = "NaturalCommand"
     private const val LAUNCH_VERIFY_TIMEOUT_MS = 4_000L
-    private const val STEP_SETTLE_MS = 650L
+    private const val STEP_SETTLE_MS = 400L
     private const val CONFIRM_TIMEOUT_MS = 60_000L
 
     /**
@@ -69,6 +69,11 @@ object NaturalCommandExecutor {
      * and the model agent should get it unchanged.
      */
     suspend fun tryHandle(context: Context, goal: String): String? {
+        // Feature questions/commands first ("tumhare andar kya-kya hai",
+        // "Edge Light kya hai", "use on kar do") — answered from the real
+        // feature registry, never invented by a model.
+        com.aura.aura_ui.agent.features.FeatureCommands.tryHandle(context, goal)
+            ?.let { return it }
         return when (val parse = NaturalCommandParser.parse(goal)) {
             is CommandParse.NotACommand -> null
             is CommandParse.Refused -> {
@@ -212,7 +217,15 @@ object NaturalCommandExecutor {
                     "verify nahi kar payi — in-app commands ke liye service on karni padegi.",
             )
         }
-        val verified = waitForForeground(app.packageName, LAUNCH_VERIFY_TIMEOUT_MS)
+        var verified = waitForForeground(app.packageName, LAUNCH_VERIFY_TIMEOUT_MS)
+        if (!verified) {
+            // One honest retry: slow cold starts and a swallowed first
+            // intent are common; a second launch + verify settles it.
+            status(AgentStatusRegistry.Kind.RECOVER, "${app.label} did not come to front — retrying")
+            if (AppDeviceBridge(context).launchApp(app.packageName)) {
+                verified = waitForForeground(app.packageName, LAUNCH_VERIFY_TIMEOUT_MS)
+            }
+        }
         return if (verified) {
             status(AgentStatusRegistry.Kind.DONE, "Opened ${app.label}")
             StepOutcome(true, "${app.label} khul gaya.")
@@ -220,7 +233,7 @@ object NaturalCommandExecutor {
             status(AgentStatusRegistry.Kind.RECOVER, "${app.label} did not come to front")
             StepOutcome(
                 false,
-                "${app.label} kholne ki koshish ki, lekin wo screen par nahi aaya — " +
+                "${app.label} do baar kholne ki koshish ki, lekin wo screen par nahi aaya — " +
                     "shayad app slow hai ya koi dialog ruka hai.",
             )
         }
@@ -522,7 +535,7 @@ object NaturalCommandExecutor {
             }.getOrDefault(false)
         }
         if (!typed) return false
-        delay(350)
+        delay(200)
         // Read-back: some field somewhere now holds exactly this text.
         return editableNodes(service).any {
             it.text?.toString()?.trim().equals(text.trim(), ignoreCase = true)
@@ -593,7 +606,7 @@ object NaturalCommandExecutor {
         val submitted = withContext(Dispatchers.IO) {
             runCatching { service.performEnterAction() }.getOrDefault(false)
         }
-        delay(STEP_SETTLE_MS + 400)
+        delay(STEP_SETTLE_MS + 250)
         val after = screenSignature(service)
         return if (submitted && before != after) {
             status(AgentStatusRegistry.Kind.DONE, "Action completed — search")
@@ -652,8 +665,8 @@ object NaturalCommandExecutor {
                 "$doneSummary Accessibility off hai, isliye screen par verify nahi kar payi.",
             )
         }
-        repeat(15) {
-            delay(250)
+        repeat(25) {
+            delay(150)
             val now = foregroundPackage()
             if (now != null && now != before && now != context.packageName) {
                 status(AgentStatusRegistry.Kind.DONE, "Action completed")
@@ -697,7 +710,7 @@ object NaturalCommandExecutor {
                 "WhatsApp mein \"$contact\" search nahi kar payi — kuch bheja nahi.",
             )
         }
-        delay(900)
+        delay(600)
         val row = runCatching { service.findNodesByText(contact) }
             .getOrDefault(emptyList())
             .filter { node ->
@@ -722,7 +735,7 @@ object NaturalCommandExecutor {
         if (!opened) {
             return StepOutcome(false, "\"$contact\" ki chat par tap nahi laga — kuch bheja nahi.")
         }
-        delay(STEP_SETTLE_MS + 400)
+        delay(STEP_SETTLE_MS + 250)
 
         // Verify we are really in that chat before typing a word: title at
         // the top naming the contact + a message composer at the bottom.
@@ -903,8 +916,8 @@ object NaturalCommandExecutor {
             return StepOutcome(false, "Home nahi ho paya.")
         }
         // Verify the foreground actually left the previous app.
-        repeat(6) {
-            delay(250)
+        repeat(10) {
+            delay(150)
             val now = foregroundPackage()
             if (now != null && now != before) {
                 status(AgentStatusRegistry.Kind.DONE, "Action completed — home")
@@ -1017,7 +1030,7 @@ object NaturalCommandExecutor {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (foregroundPackage() == packageName) return true
-            delay(200)
+            delay(120)
         }
         return foregroundPackage() == packageName
     }
