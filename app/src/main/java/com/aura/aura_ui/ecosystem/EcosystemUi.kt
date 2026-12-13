@@ -46,7 +46,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aura.aura_ui.presentation.components.AuraScreenScaffold
+import com.aura.aura_ui.presentation.components.AuraLazyScreenScaffold
 import com.aura.aura_ui.presentation.components.GlassActionButton
 import com.aura.aura_ui.presentation.components.GlassDialog
 import com.aura.aura_ui.presentation.components.LiquidGlass
@@ -63,7 +63,7 @@ import java.io.File
 // professional English, nothing oversized. Big lists use LazyColumn.
 // ============================================================================
 
-/** Screen shell: AuraScreenScaffold chrome + lazy body for long lists. */
+/** Screen shell: lazy scaffold chrome for long lists (dock clearance included once). */
 @Composable
 fun EcoScreen(
     title: String,
@@ -75,15 +75,13 @@ fun EcoScreen(
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { EcosystemStore.hydrate(context) }
     }
-    AuraScreenScaffold(title = title, subtitle = subtitle, onBack = onBack, scrollable = false) {
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            content()
-            item { Spacer(Modifier.height(28.dp)) }
-        }
-    }
+    AuraLazyScreenScaffold(
+        title = title,
+        subtitle = subtitle,
+        onBack = onBack,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        content = content,
+    )
 }
 
 @Composable
@@ -330,4 +328,31 @@ fun rememberEcoExpanded(initial: Boolean = false): Pair<Boolean, () -> Unit> {
 @Composable
 fun EcoRowSpacer() {
     Spacer(Modifier.width(10.dp))
+}
+
+/**
+ * Status that must not go stale: [load] runs on IO (encrypted-prefs /
+ * keystore checks never belong in composition on the main thread) and
+ * re-runs on every ON_RESUME — returning from a key-entry screen shows the
+ * fresh verdict instead of the value remembered at first composition.
+ * [refreshKey] lets a screen also force a re-read after its own save.
+ */
+@Composable
+fun <T> produceStateOnResume(
+    initial: T,
+    refreshKey: Any? = null,
+    load: () -> T,
+): androidx.compose.runtime.State<T> {
+    var resumeTick by remember { mutableStateOf(0) }
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return produceState(initial, resumeTick, refreshKey) {
+        value = withContext(Dispatchers.IO) { load() }
+    }
 }
