@@ -467,7 +467,25 @@ class AuraAgent(private val context: Context) {
             // Which apps exist at all, before turn 1 (see AppRegistryPreamble).
             // Labels are attacker-influenced, so this rides the USER channel
             // next to the goal like the foreground/links notes, never system.
-            val registryNote = runCatching { AppRegistryPreamble.forApps(registryApps) }.getOrNull()
+            // Built from installedApps — fallback included. It used to read registryApps
+            // directly, so exactly when the registry came back empty and the launcher-scan
+            // fallback filled installedApps, the note was built from the empty list and the
+            // agent got no app list at all (v16 audit).
+            val registryNote = runCatching {
+                AppRegistryPreamble.forApps(
+                    registryApps.ifEmpty {
+                        installedApps.map {
+                            com.aura.aura_ui.automation.registry.RegisteredApp(
+                                label = it.label,
+                                packageName = it.packageName,
+                                category = com.aura.aura_ui.automation.registry.AppCategory.OTHER,
+                                isSystemApp = false,
+                                versionName = it.version,
+                            )
+                        }
+                    },
+                )
+            }.getOrNull()
             val goalApp = runCatching { com.aura.aura_ui.agent.research.ResearchText.matchApp(goal, installedApps) }.getOrNull()
             val appLinksNote = goalApp?.let { app ->
                 runCatching {
