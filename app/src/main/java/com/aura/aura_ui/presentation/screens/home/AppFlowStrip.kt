@@ -301,7 +301,13 @@ fun AppFlowStrip(
             .clipToBounds()
             .onGloballyPositioned { coords ->
                 val y = coords.positionInWindow().y
-                val windowHeight = coords.findRootCoordinates().size.height
+                // Walk to the root layout for the window height (no
+                // findRootCoordinates in this Compose version).
+                var root = coords
+                while (true) {
+                    root = root.parentLayoutCoordinates ?: break
+                }
+                val windowHeight = root.size.height
                 flags.onScreen = y < windowHeight && y + coords.size.height > 0
             }
             .pointerInput(Unit) {
