@@ -2,7 +2,6 @@
 
 package com.aura.aura_ui.presentation.screens
 
-import com.aura.aura_ui.presentation.components.ambientGlow
 import com.aura.aura_ui.presentation.components.dockBottomClearance
 
 import android.content.Intent
@@ -180,8 +179,7 @@ fun AgentTraceScreen(
 
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .ambientGlow(),
+            .fillMaxSize(), // shell paints the ambient backdrop; no double glow
     ) {
         // Back is owned by the global capsule nav bar — no redundant top-bar back.
         MonoTopBar(
@@ -232,7 +230,7 @@ fun AgentTraceScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = dockBottomClearance()),
+            contentPadding = PaddingValues(start = Mono.ScreenH, end = Mono.ScreenH, top = 4.dp, bottom = dockBottomClearance()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Debug builds only — TraceVisibility.isToggleAvailable is false in release, so a
