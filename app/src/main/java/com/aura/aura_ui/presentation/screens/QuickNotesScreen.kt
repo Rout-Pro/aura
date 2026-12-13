@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,7 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aura.aura_ui.data.preferences.QuickNote
 import com.aura.aura_ui.data.preferences.QuickNotesStore
-import com.aura.aura_ui.presentation.components.AuraScreenScaffold
+import com.aura.aura_ui.presentation.components.AuraLazyScreenScaffold
 import com.aura.aura_ui.presentation.components.MonoCanvasCard
 import com.aura.aura_ui.presentation.components.MonoPillButton
 import com.aura.aura_ui.presentation.components.MonoSectionLabel
@@ -68,7 +69,7 @@ fun QuickNotesScreen(
     val haptic = rememberHapticFeedback()
 
     remember(context) { QuickNotesStore.hydrate(context) }
-    val notes by QuickNotesStore.notes.collectAsState()
+    val notes by QuickNotesStore.notes.collectAsStateWithLifecycle()
 
     var draft by rememberSaveable { mutableStateOf("") }
 
@@ -87,12 +88,14 @@ fun QuickNotesScreen(
         }
     }
 
-    AuraScreenScaffold(
+    AuraLazyScreenScaffold(
         title = "Quick Notes",
         subtitle = "Stored only on this device. Nothing is uploaded.",
         onBack = onNavigateBack,
         modifier = modifier,
     ) {
+      item {
+       Column {
         OutlinedTextField(
             value = draft,
             onValueChange = { draft = it },
@@ -147,32 +150,39 @@ fun QuickNotesScreen(
         }
 
         MonoSectionLabel("Saved notes", scheme)
-        if (notes.isEmpty()) {
+       }
+      }
+      if (notes.isEmpty()) {
+        item {
             Text(
                 text = "No notes yet. Your saved notes will appear here, newest first.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.textSecondary,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                notes.forEach { note ->
-                    QuickNoteCard(
-                        note = note,
-                        onCopy = {
-                            copyNote(context, note.text)
-                            Toast.makeText(context, "Note copied", Toast.LENGTH_SHORT).show()
-                        },
-                        onDelete = {
-                            haptic(AuraHapticType.LIGHT)
-                            QuickNotesStore.delete(context, note.id)
-                            Toast.makeText(context, "Note deleted", Toast.LENGTH_SHORT).show()
-                        },
-                    )
-                }
+        }
+      } else {
+        // Lazy rows: a long notes list no longer composes every card on
+        // the first frame. 10dp gap between cards, as before.
+        itemsIndexed(notes, key = { _, note -> note.id }) { index, note ->
+            Column {
+                QuickNoteCard(
+                    note = note,
+                    onCopy = {
+                        copyNote(context, note.text)
+                        Toast.makeText(context, "Note copied", Toast.LENGTH_SHORT).show()
+                    },
+                    onDelete = {
+                        haptic(AuraHapticType.LIGHT)
+                        QuickNotesStore.delete(context, note.id)
+                        Toast.makeText(context, "Note deleted", Toast.LENGTH_SHORT).show()
+                    },
+                )
+                if (index < notes.lastIndex) Spacer(Modifier.height(10.dp))
             }
         }
-        Spacer(Modifier.height(28.dp))
+      }
+      item { Spacer(Modifier.height(28.dp)) }
     }
 }
 
