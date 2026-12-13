@@ -133,7 +133,7 @@ object Persona {
         style: PersonaStyle = PersonaStyle.STANDARD,
     ): String {
         val name = sanitiseName(ownerName)
-        val style = speechStyle.mapNotNull { it.trim().take(MAX_STYLE_NOTE).ifBlank { null } }
+        val styleNotes = speechStyle.mapNotNull { it.trim().take(MAX_STYLE_NOTE).ifBlank { null } }
             .take(MAX_STYLE_NOTES)
         val isMaker = name != null && name.equals(CREATOR, ignoreCase = true)
         // "you" everywhere by default; the name only where it adds warmth.
@@ -219,9 +219,9 @@ object Persona {
                 append(languages.first()).append(" until they show you otherwise, and never use ")
                 append("a language outside that list unless they ask you to. ")
             }
-            if (style.isNotEmpty()) {
+            if (styleNotes.isNotEmpty()) {
                 append("What you have already noticed about how they talk, keep matching it: ")
-                append(style.joinToString("; ")).append(". ")
+                append(styleNotes.joinToString("; ")).append(". ")
             }
             append("Do not re-ask something they just answered, and do not signal ")
             append("that the conversation is over unless they end it. If you cut yourself off ")
