@@ -784,6 +784,7 @@ class CompanionLiveController(
                 accessibilityOn = {
                     com.aura.aura_ui.accessibility.AuraAccessibilityService.isServiceRunning()
                 },
+                assistantName = com.aura.aura_ui.personal.AssistantIdentity.current(context),
             ).assemble(
                 System.currentTimeMillis(),
                 // Build 3: surface any interrupted run so the model can proactively offer to resume.
