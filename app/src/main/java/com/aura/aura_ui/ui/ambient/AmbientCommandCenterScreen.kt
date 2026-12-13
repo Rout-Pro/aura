@@ -42,6 +42,35 @@ import com.aura.aura_ui.presentation.components.MonoDivider
 import com.aura.aura_ui.presentation.components.MonoRow
 import com.aura.aura_ui.presentation.components.MonoSectionLabel
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
+import android.content.Context
+import android.os.Build
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.aura.aura_ui.agent.ledger.ActiveRunRegistry
+import com.aura.aura_ui.ambient.AmbientStore
+import com.aura.aura_ui.ambient.PresenceState
+import com.aura.aura_ui.ambient.SmartPresence
+import com.aura.aura_ui.data.preferences.VoicePreferences
+import com.aura.aura_ui.intelligence.FeedbackKind
+import com.aura.aura_ui.intelligence.IntelligenceCoordinator
+import com.aura.aura_ui.intelligence.IntelligenceStore
+import com.aura.aura_ui.intelligence.ProactivePolicy
+import com.aura.aura_ui.intelligence.RoutineScheduler
+import com.aura.aura_ui.presentation.components.GlassDialog
+import com.aura.aura_ui.sync.SyncStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // ============================================================================
 // AMBIENT COMMAND CENTER (v9) — AURA across devices, honestly.
@@ -84,6 +113,9 @@ fun AmbientCommandCenterScreen(
         onBack = onBack,
         modifier = modifier,
     ) {
+        state.actionNotice?.let { notice ->
+            AmbientSection("Done") { AmbientBody(notice) }
+        }
         // ── Presence ────────────────────────────────────────────────────
         AmbientSection("Presence") {
             Column {
@@ -115,12 +147,16 @@ fun AmbientCommandCenterScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         AmbientTitle("Quiet hours")
                         AmbientBody(
-                            "${state.quietHours.startLabel} – ${state.quietHours.endLabel}" +
-                                if (state.quietHours.enabled) {
-                                    " · proactive help stays silent"
-                                } else {
-                                    " · currently off"
-                                },
+                            if (state.quietHours.startLabel.isBlank()) {
+                                "No quiet-hours window set yet"
+                            } else {
+                                "${state.quietHours.startLabel} – ${state.quietHours.endLabel}" +
+                                    if (state.quietHours.enabled) {
+                                        " · presence stays quiet in this window"
+                                    } else {
+                                        " · currently off"
+                                    }
+                            },
                             dim = true,
                         )
                     }
@@ -404,6 +440,330 @@ fun AmbientCommandCenterScreen(
 
         Spacer(Modifier.height(28.dp))
     }
+}
+
+
+// ============================================================================
+// WIRED ROUTE — presence/quiet hours from AmbientStore (the same store the
+// proactive policy reads), routines + suggestions from IntelligenceStore /
+// IntelligenceCoordinator, devices from SyncStore. Nothing invented: cloud
+// sync stays NOT CONFIGURED, paired devices stay NOT CONNECTED.
+// ============================================================================
+
+private fun PresenceMode.toPresenceState(): PresenceState = when (this) {
+    PresenceMode.AVAILABLE -> PresenceState.AVAILABLE
+    PresenceMode.BUSY -> PresenceState.BUSY
+    PresenceMode.FOCUS -> PresenceState.FOCUS
+    PresenceMode.DO_NOT_DISTURB -> PresenceState.DND
+    PresenceMode.AWAY -> PresenceState.AWAY
+    PresenceMode.OFFLINE -> PresenceState.OFFLINE
+}
+
+private fun PresenceState.toPresenceMode(): PresenceMode = when (this) {
+    PresenceState.AVAILABLE -> PresenceMode.AVAILABLE
+    PresenceState.BUSY -> PresenceMode.BUSY
+    PresenceState.FOCUS -> PresenceMode.FOCUS
+    PresenceState.DND -> PresenceMode.DO_NOT_DISTURB
+    PresenceState.AWAY -> PresenceMode.AWAY
+    PresenceState.OFFLINE -> PresenceMode.OFFLINE
+}
+
+@Composable
+fun AmbientCommandCenterRoute(
+    onBack: () -> Unit,
+    onOpenVoiceSettings: () -> Unit,
+    onOpenPrivacyCenter: () -> Unit,
+    onStartChat: (String?) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf(AmbientCommandCenterState()) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var editingQuiet by remember { mutableStateOf(false) }
+    var quietStartHour by remember { mutableIntStateOf(22) }
+    var quietEndHour by remember { mutableIntStateOf(7) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(refresh) {
+        val loaded = withContext(Dispatchers.IO) { loadAmbientState(context) }
+        state = loaded.copy(actionNotice = notice)
+        withContext(Dispatchers.IO) {
+            AmbientStore.hydrate(context)
+            quietStartHour = AmbientStore.presence.value.quietStartMinute / 60
+            quietEndHour = AmbientStore.presence.value.quietEndMinute / 60
+        }
+    }
+
+    fun act(message: String, block: suspend (Context) -> Unit) {
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { block(context.applicationContext) }.isSuccess
+            }
+            notice = if (ok) message else "That could not be done — nothing was changed."
+            refresh++
+        }
+    }
+
+    AmbientCommandCenterScreen(
+        state = state.copy(actionNotice = notice),
+        onBack = onBack,
+        onPresenceChange = { mode ->
+            act("Presence set to ${mode.label}.") { ctx ->
+                AmbientStore.updatePresence(ctx) { it.withManual(mode.toPresenceState()) }
+            }
+        },
+        onQuietHoursToggle = { enabled ->
+            act(if (enabled) "Quiet hours on." else "Quiet hours off.") { ctx ->
+                AmbientStore.updatePresence(ctx) { it.copy(quietHoursEnabled = enabled) }
+            }
+        },
+        onEditQuietHours = { editingQuiet = true },
+        onDeviceClick = { id ->
+            notice = if (id == "this-phone" || id == SyncStore.thisDevice.value?.id) {
+                "This is the phone AURA runs on."
+            } else {
+                "Paired list only — there is no live connection to this device yet. " +
+                    "Manage it in Privacy Center."
+            }
+            refresh++
+        },
+        onRoutineToggle = { id, enabled ->
+            act(if (enabled) "Routine enabled and scheduled." else "Routine disabled.") { ctx ->
+                IntelligenceStore.hydrate(ctx)
+                val routine = IntelligenceStore.routines.value
+                    .firstOrNull { it.id == id } ?: return@act
+                val updated = routine.copy(enabled = enabled)
+                IntelligenceStore.saveRoutine(ctx, updated)
+                if (enabled) RoutineScheduler.schedule(ctx, updated)
+                else RoutineScheduler.cancel(ctx, id)
+            }
+        },
+        onSuggestionAction = { id, action ->
+            scope.launch {
+                var seedToRun: String? = null
+                val report = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val suggestion = IntelligenceCoordinator.suggestions(context)
+                            .firstOrNull { it.id == id }
+                            ?: return@runCatching "That suggestion is no longer available."
+                        when (action) {
+                            SuggestionAction.ACCEPT -> IntelligenceCoordinator.accept(
+                                context, suggestion,
+                            ) { seed -> seedToRun = seed }
+                            SuggestionAction.DISMISS -> {
+                                IntelligenceCoordinator.applyFeedback(
+                                    context, suggestion, FeedbackKind.DISMISSED,
+                                )
+                                "Dismissed."
+                            }
+                            SuggestionAction.REMIND_LATER -> {
+                                IntelligenceCoordinator.applyFeedback(
+                                    context, suggestion, FeedbackKind.REMIND_LATER,
+                                )
+                                "Okay — reminding later."
+                            }
+                            SuggestionAction.DISABLE_SIMILAR -> {
+                                IntelligenceCoordinator.applyFeedback(
+                                    context, suggestion, FeedbackKind.NEVER,
+                                )
+                                "Similar suggestions disabled."
+                            }
+                        }
+                    }.getOrDefault("That could not be done — nothing was changed.")
+                }
+                notice = report
+                // Chat launch belongs on the main thread.
+                seedToRun?.let { onStartChat(it) }
+                refresh++
+            }
+        },
+        onOpenVoiceSettings = onOpenVoiceSettings,
+        onOpenPrivacyCenter = onOpenPrivacyCenter,
+    )
+
+    if (editingQuiet) {
+        GlassDialog(
+            title = "Quiet hours",
+            confirmText = "Save",
+            onConfirm = {
+                editingQuiet = false
+                act(
+                    "Quiet hours saved: " +
+                        "${ProactivePolicy.minuteLabel(quietStartHour * 60)} – " +
+                        "${ProactivePolicy.minuteLabel(quietEndHour * 60)}.",
+                ) { ctx ->
+                    // Both stores carry the window (presence + proactive);
+                    // write both so they can never disagree.
+                    AmbientStore.updatePresence(ctx) {
+                        it.copy(
+                            quietStartMinute = quietStartHour * 60,
+                            quietEndMinute = quietEndHour * 60,
+                        )
+                    }
+                    IntelligenceStore.updateSettings(ctx) {
+                        it.copy(
+                            quietStartMinute = quietStartHour * 60,
+                            quietEndMinute = quietEndHour * 60,
+                        )
+                    }
+                }
+            },
+            onDismiss = { editingQuiet = false },
+        ) {
+            Column {
+                AmbientBody(
+                    "Start ${ProactivePolicy.minuteLabel(quietStartHour * 60)} · " +
+                        "End ${ProactivePolicy.minuteLabel(quietEndHour * 60)}",
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassActionButton(
+                        text = "Start −1h",
+                        onClick = { quietStartHour = (quietStartHour + 23) % 24 },
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassActionButton(
+                        text = "Start +1h",
+                        onClick = { quietStartHour = (quietStartHour + 1) % 24 },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassActionButton(
+                        text = "End −1h",
+                        onClick = { quietEndHour = (quietEndHour + 23) % 24 },
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassActionButton(
+                        text = "End +1h",
+                        onClick = { quietEndHour = (quietEndHour + 1) % 24 },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One full real-state read. Call on IO. */
+private fun loadAmbientState(context: Context): AmbientCommandCenterState {
+    val app = context.applicationContext
+    AmbientStore.hydrate(app)
+    IntelligenceStore.hydrate(app)
+    SyncStore.hydrate(app)
+    val presence = AmbientStore.presence.value
+    val resolved = SmartPresence.resolve(presence, System.currentTimeMillis())
+    val settings = IntelligenceStore.settings.value
+
+    val devices = buildList {
+        val thisDevice = SyncStore.thisDevice.value
+        add(
+            AmbientDevice(
+                id = thisDevice?.id ?: "this-phone",
+                name = thisDevice?.displayName
+                    ?: listOf(Build.MANUFACTURER, Build.MODEL)
+                        .filter { it.isNotBlank() }.joinToString(" ")
+                        .ifBlank { "This phone" },
+                kind = DeviceKind.PHONE,
+                statusLabel = "This phone — AURA runs here",
+                connected = true,
+                isThisDevice = true,
+            ),
+        )
+        SyncStore.pairedDevices.value.forEach { paired ->
+            add(
+                AmbientDevice(
+                    id = paired.id,
+                    name = paired.displayName,
+                    kind = DeviceKind.OTHER,
+                    statusLabel = "NOT CONNECTED — paired list only, no live link",
+                    connected = false,
+                ),
+            )
+        }
+    }
+
+    val activeTasks = if (ActiveRunRegistry.shared.isRunning) {
+        listOf(
+            AmbientTask(
+                id = "active-run",
+                title = "Task running on this phone",
+                detail = "Open chat to see progress or stop it.",
+                progress = null,
+                deviceLabel = "This phone",
+            ),
+        )
+    } else {
+        emptyList()
+    }
+
+    val routines = IntelligenceStore.routines.value.map { routine ->
+        SmartRoutine(
+            id = routine.id,
+            name = routine.name,
+            triggerLabel = if (routine.scheduled) {
+                "Daily at %02d:%02d".format(routine.hour, routine.minute)
+            } else {
+                "Manual"
+            },
+            enabled = routine.enabled,
+        )
+    }
+
+    val suggestions = runCatching {
+        IntelligenceCoordinator.suggestions(app).map { suggestion ->
+            ContextualSuggestion(
+                id = suggestion.id,
+                title = suggestion.title,
+                body = suggestion.why,
+                categoryLabel = suggestion.category.name.lowercase(),
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    return AmbientCommandCenterState(
+        devices = devices,
+        cloudSyncConfigured = false,
+        currentContext = listOf(
+            AmbientContextItem(
+                id = "presence",
+                label = "Presence",
+                value = resolved.state.label,
+                detail = resolved.detail,
+            ),
+            AmbientContextItem(
+                id = "proactive",
+                label = "Proactive help",
+                value = if (settings.masterEnabled) "On" else "Off",
+                detail = if (settings.masterEnabled) {
+                    "Quiet hours ${ProactivePolicy.minuteLabel(settings.quietStartMinute)}–" +
+                        ProactivePolicy.minuteLabel(settings.quietEndMinute)
+                } else {
+                    "Default off — enable it in Privacy Center or Intelligence."
+                },
+            ),
+        ),
+        activeTasks = activeTasks,
+        crossDeviceActivity = emptyList(),
+        routines = routines,
+        suggestions = suggestions,
+        presence = resolved.state.toPresenceMode(),
+        quietHours = QuietHours(
+            enabled = presence.quietHoursEnabled,
+            startLabel = ProactivePolicy.minuteLabel(presence.quietStartMinute),
+            endLabel = ProactivePolicy.minuteLabel(presence.quietEndMinute),
+        ),
+        voiceSummaryLabel = "${VoicePreferences.profile(app).displayLabel} · " +
+            VoicePreferences.language(app).label,
+    )
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF050507)
