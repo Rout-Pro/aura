@@ -565,7 +565,7 @@ fun RemoteSmsSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Info,
                 title = "BACK · RECENT · SCROLL · SWIPE DOWN/LEFT/RIGHT",
-                subtitle = "Navigation gestures — the Aura accessibility service must be ON",
+                subtitle = "Navigation gestures — the Iris accessibility service must be ON",
             )
             MonoDivider()
             MonoRow(
