@@ -9,7 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,8 +33,10 @@ import kotlinx.coroutines.launch
 fun WebResearchScreen(onBack: () -> Unit, onOpenSearchKeySettings: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val research by EcosystemStore.research.collectAsState()
-    val configured = remember { TavilyKeyStore(context).isConfigured() }
+    val research by EcosystemStore.research.collectAsStateWithLifecycle()
+    val configured by produceStateOnResume(initial = false) {
+        TavilyKeyStore(context).isConfigured()
+    }
 
     var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
