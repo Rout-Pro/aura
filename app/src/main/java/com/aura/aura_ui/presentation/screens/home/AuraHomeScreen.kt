@@ -241,6 +241,12 @@ fun AuraHomeScreen(
     // phase + audio level to VoiceStatusRegistry, and mute/hold live in
     // VoiceSessionControls. No local/fake state.
     val voiceStatus by VoiceStatusRegistry.status.collectAsStateWithLifecycle()
+    // v18 Character mode: companion sprite beside the Orb when enabled.
+    androidx.compose.runtime.LaunchedEffect(context) {
+        com.aura.aura_ui.presence.character.CharacterModePrefs.hydrate(context)
+    }
+    val characterModeOn by com.aura.aura_ui.presence.character.CharacterModePrefs
+        .enabled.collectAsStateWithLifecycle()
     val audioLevelState = VoiceStatusRegistry.audioLevel.collectAsStateWithLifecycle()
     val sessionControls by VoiceSessionControls.state.collectAsStateWithLifecycle()
     val sessionActive = voiceStatus != AuraStatus.Idle || sessionControls.anyEngaged
@@ -382,6 +388,17 @@ fun AuraHomeScreen(
                                         },
                                         size = (152.dp * fit).coerceIn(136.dp, 172.dp),
                                     )
+                                    if (characterModeOn) {
+                                        com.aura.aura_ui.presence.character.IrisCharacter(
+                                            persona = com.aura.aura_ui.data.preferences
+                                                .VoicePreferences.personaStyle(context),
+                                            state = orbState,
+                                            size = 72.dp,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .offset(x = 34.dp, y = 10.dp),
+                                        )
+                                    }
                                     // Attention signal is a small badge, never
                                     // a colour change: the orb keeps its
                                     // Siri-like colours in every state (v13).
@@ -697,6 +714,9 @@ private fun HeroCard(
     runActive: Boolean,
     fit: Float,
 ) {
+    // v18: user-chosen assistant name, live from the one identity store.
+    val assistantName by com.aura.aura_ui.personal.AssistantIdentity.name
+        .collectAsStateWithLifecycle()
     Surface(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
         color = androidx.compose.ui.graphics.Color.Transparent,
@@ -752,7 +772,8 @@ private fun HeroCard(
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                "Iris sees your screen and gets it done.",
+                // v18: the user-chosen assistant name, same everywhere.
+                "$assistantName sees your screen and gets it done.",
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
                 color = cs.sub,
             )
