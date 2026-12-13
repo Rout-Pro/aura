@@ -34,12 +34,24 @@ class FrostedChromeTest {
 
     @Test
     fun `dock clearance covers capsule margins and navigation bar inset`() {
-        // Dock footprint above the inset: 6dp top margin + 70dp capsule +
-        // 12dp bottom margin = 88dp. Clearance must exceed it with a gap.
-        assertTrue(dockClearanceFor(0.dp) > 88.dp)
-        assertEquals(112.dp, dockClearanceFor(0.dp))
+        // Dock footprint above the inset: bottom margin + capsule height.
+        // Clearance must exceed it by the breathing gap.
+        val footprint = DockGeometry.BottomMargin + DockGeometry.Height
+        assertTrue(dockClearanceFor(0.dp) > footprint)
+        assertEquals(footprint + DockGeometry.ClearanceGap, dockClearanceFor(0.dp))
         // Gesture bar (~20dp) and three-button bar (~48dp) both add through.
-        assertEquals(132.dp, dockClearanceFor(20.dp))
-        assertEquals(160.dp, dockClearanceFor(48.dp))
+        assertEquals(dockClearanceFor(0.dp) + 20.dp, dockClearanceFor(20.dp))
+        assertEquals(dockClearanceFor(0.dp) + 48.dp, dockClearanceFor(48.dp))
+    }
+
+    @Test
+    fun `dock geometry matches the floating preview pill`() {
+        // Preview .dock: inset 16 from both edges (never full width),
+        // inner padding 6; height compact at 64 so nothing is oversized.
+        assertEquals(16.dp, DockGeometry.SideMargin)
+        assertEquals(64.dp, DockGeometry.Height)
+        assertEquals(6.dp, DockGeometry.InnerPadding)
+        assertEquals(52.dp, DockGeometry.PillHeight)
+        assertTrue(DockGeometry.BottomMargin >= 12.dp)
     }
 }
