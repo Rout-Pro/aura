@@ -671,14 +671,97 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      * Note: this is the always-works *typed* floor (Phase 3 slice 1). Speaking the
      * result (TTS) and spoken input (STT) are the next slices.
      */
+    /**
+     * Typed/spoken commands that arrived while a run was active. They used to be
+     * silently ignored ("a run is already active — ignoring") — the user typed,
+     * the text vanished, nothing ever ran it. Now they queue (bounded) and run
+     * in order when the current run finishes; the queue state is shown, and a
+     * full queue says so instead of dropping.
+     */
+    private val pendingAgentCommands = ArrayDeque<Pair<String, String>>()
+
+    /**
+     * Launch [block] as the tracked agent job. On normal completion the next
+     * queued command (if any) starts; on cancellation (dismiss/interrupt) the
+     * queue is cleared — queued work must not resurrect after the user stopped
+     * the session. Every agentRunJob assignment goes through here so the voice
+     * and resume paths drain the queue exactly like the typed path.
+     */
+    private fun launchTrackedAgent(block: suspend () -> Unit) {
+        agentRunJob = serviceScope.launch {
+            val self = coroutineContext[Job]
+            var cancelled = false
+            try {
+                block()
+            } catch (ce: CancellationException) {
+                cancelled = true
+                throw ce
+            } finally {
+                // Only the CURRENT tracked job drains/clears the queue. If a
+                // newer job replaced this one (voice path overwriting a typed
+                // run), draining here would start a parallel run.
+                if (agentRunJob !== self) return@launch
+                if (cancelled) {
+                    if (pendingAgentCommands.isNotEmpty()) {
+                        Log.i(TAG, "agent job cancelled — dropping ${pendingAgentCommands.size} queued command(s)")
+                        pendingAgentCommands.clear()
+                    }
+                    conversationViewModel.setConnectionStatus(null)
+                } else {
+                    drainQueuedAgentCommand()
+                }
+            }
+        }
+    }
+
+    private fun drainQueuedAgentCommand() {
+        val next = pendingAgentCommands.removeFirstOrNull()
+        if (next == null) {
+            // Only clear a status we own; a Live "Reconnecting…" is not ours.
+            if (conversationViewModel.state.value.connectionStatus
+                    ?.startsWith("Queued") == true
+            ) {
+                conversationViewModel.setConnectionStatus(null)
+            }
+            return
+        }
+        Log.i(TAG, "running queued command: '${next.first}' (${pendingAgentCommands.size} left)")
+        if (pendingAgentCommands.isEmpty()) {
+            conversationViewModel.setConnectionStatus(null)
+        } else {
+            conversationViewModel.setConnectionStatus(
+                "Queued — ${pendingAgentCommands.size} more after this",
+            )
+        }
+        launchTrackedAgent { executeAgent(next.first, next.second) }
+    }
+
     private fun runOnDeviceAgent(text: String, source: String = "text") {
         if (text.isBlank()) return
 
         if (agentRunJob?.isActive == true) {
-            Log.d(TAG, "runOnDeviceAgent: a run is already active — ignoring '$text'")
+            if (pendingAgentCommands.size >=
+                com.aura.aura_ui.agent.conversation.VoiceStallPolicy.MAX_QUEUED_AGENT_COMMANDS
+            ) {
+                Log.w(TAG, "runOnDeviceAgent: queue full — refusing '$text' out loud")
+                conversationViewModel.addAssistantMessage(
+                    "I already have ${pendingAgentCommands.size} commands queued — " +
+                        "let those finish, then ask again.",
+                )
+                return
+            }
+            pendingAgentCommands.addLast(text to source)
+            Log.i(TAG, "runOnDeviceAgent: queued '$text' (${pendingAgentCommands.size} waiting)")
+            conversationViewModel.setConnectionStatus(
+                if (pendingAgentCommands.size == 1) {
+                    "Queued — will run after the current task"
+                } else {
+                    "Queued — ${pendingAgentCommands.size} commands waiting"
+                },
+            )
             return
         }
-        agentRunJob = serviceScope.launch { executeAgent(text, source) }
+        launchTrackedAgent { executeAgent(text, source) }
     }
 
     /**
@@ -979,10 +1062,14 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         val offer = conversationViewModel.state.value.resumeOffer ?: return
         conversationViewModel.setResumeOffer(null)
         if (agentRunJob?.isActive == true) {
-            Log.d(TAG, "handleResumeClick: a run is already active — ignoring")
+            // Not silently ignored: tell the user, keep the offer dismissible.
+            conversationViewModel.addAssistantMessage(
+                "A task is already running — resume this once it finishes.",
+            )
+            conversationViewModel.setResumeOffer(offer)
             return
         }
-        agentRunJob = serviceScope.launch { executeResume(offer) }
+        launchTrackedAgent { executeResume(offer) }
     }
 
     /** User dismissed the resume chip → mark the ledger abandoned so it is never re-offered. */
@@ -1249,8 +1336,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         conversationViewModel.clearError()
         // Half-duplex: opening the mic always silences AURA first, or it would hear itself.
         if (ttsManagerLazy.isInitialized()) ttsManager.stop()
-        sttActive = true
-        localStt.start(
+        val started = localStt.start(
             onAmplitude = { amp ->
                 // The waveform shows the user's voice only; mic buffers outside LISTENING are not theirs to draw.
                 if (conversationViewModel.state.value.conversationState == ConversationPhase.LISTENING) {
@@ -1261,6 +1347,18 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             onSpeechStart = { onCascadeSpeechStart() },
             onSpeechEnd = { stopListeningAndRun() },
         )
+        if (!started) {
+            // Mic would not open (busy / permission / init failure). Do NOT claim
+            // LISTENING: sttActive stays false so the next tap retries for real
+            // instead of "stopping" a capture that never existed.
+            sttActive = false
+            audioAmplitude.floatValue = 0f
+            conversationViewModel.setError(
+                "I could not open the microphone — it may be busy. Tap the mic to retry.",
+            )
+            return false
+        }
+        sttActive = true
         conversationViewModel.updatePhase(phase)
         return true
     }
@@ -1282,7 +1380,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // Track the transcription on agentRunJob so a dismiss/cancel during the THINKING
         // window aborts it — otherwise the HTTP call would complete and launch a full
         // agent run against an overlay the user already dismissed.
-        agentRunJob = serviceScope.launch {
+        launchTrackedAgent {
             val text = try {
                 localStt.stopAndTranscribe()
             } catch (ce: CancellationException) {
@@ -1291,11 +1389,11 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 Log.e(TAG, "Transcribe failed: ${t.message}", t)
                 conversationViewModel.addAssistantMessage(t.message ?: "Couldn't transcribe that.")
                 conversationViewModel.updatePhase(ConversationPhase.IDLE)
-                return@launch
+                return@launchTrackedAgent
             }
             if (text.isBlank()) {
                 conversationViewModel.updatePhase(ConversationPhase.IDLE)
-                return@launch
+                return@launchTrackedAgent
             }
             conversationViewModel.addRecentCommand(text)
             com.aura.aura_ui.services.AgentStatusRegistry.setHeard(text)
@@ -2008,6 +2106,9 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private fun dismissVoiceSession() {
         val phase = conversationViewModel.state.value.conversationState
         Log.i(TAG, "dismissVoiceSession phase=$phase sttActive=$sttActive")
+        // Teardown steps are individually guarded and the hide is in `finally`:
+        // a throw in any cleanup step must never leave the panel stuck on screen.
+        try {
         // Cancel any ongoing operation and hide
         when (phase) {
             ConversationPhase.LISTENING -> {
@@ -2026,12 +2127,19 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             }
             else -> { }
         }
-        // Restore the non-focusable window so the dismissed/minimized overlay
-        // never holds the global input/focus channel.
-        deactivateTextInput()
-        // Always return to PASSIVE so wake word re-arms after dismiss
-        ListeningModeController.getInstance(this@AuraOverlayService).transitionToPassive()
-        hide(this@AuraOverlayService)
+        } catch (t: Throwable) {
+            Log.e(TAG, "dismissVoiceSession teardown failed: ${t.message}", t)
+        } finally {
+            // Queued commands die with the session (the job-cancel path also
+            // clears them; this covers dismiss-from-idle with a stale queue).
+            pendingAgentCommands.clear()
+            runCatching { deactivateTextInput() }
+            // Always return to PASSIVE so wake word re-arms after dismiss
+            runCatching {
+                ListeningModeController.getInstance(this@AuraOverlayService).transitionToPassive()
+            }
+            hide(this@AuraOverlayService)
+        }
     }
 
     // ── Call-style session controls (notification Mute/Hold/End) ──────────
@@ -2150,19 +2258,24 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             return
         }
         Log.i(TAG, "endVoiceConversation — task still running=${agentRunJob?.isActive == true}")
-        followUpJob?.cancel()
-        if (sttActive) {
-            sttActive = false
-            localStt.cancel()
-            audioAmplitude.floatValue = 0f
+        try {
+            followUpJob?.cancel()
+            if (sttActive) {
+                sttActive = false
+                localStt.cancel()
+                audioAmplitude.floatValue = 0f
+            }
+            if (ttsManagerLazy.isInitialized()) ttsManager.stop()
+            conversationViewModel.resetToIdle()
+        } catch (t: Throwable) {
+            Log.e(TAG, "endVoiceConversation teardown failed: ${t.message}", t)
+        } finally {
+            // Release the global input/focus channel before the window goes away.
+            runCatching { deactivateTextInput() }
+            // Re-arm the wake word so "Hey AURA" brings the assistant back.
+            runCatching { ListeningModeController.getInstance(this).transitionToPassive() }
+            hide(this)
         }
-        if (ttsManagerLazy.isInitialized()) ttsManager.stop()
-        conversationViewModel.resetToIdle()
-        // Release the global input/focus channel before the window goes away.
-        deactivateTextInput()
-        // Re-arm the wake word so "Hey AURA" brings the assistant back.
-        ListeningModeController.getInstance(this).transitionToPassive()
-        hide(this)
     }
 
     fun restoreOverlay() {
@@ -2907,6 +3020,11 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             agentSteps = agentSteps,
             resumeOffer = conversationState.resumeOffer,
             isScreenSharing = isSharingScreen,
+            // v15: error/connection status finally reach the UI. setError used
+            // to land in state nobody rendered — a dead link looked like AURA
+            // simply sitting there.
+            error = conversationState.error,
+            connectionStatus = conversationState.connectionStatus,
         )
 
         // Build 3: when the overlay is at rest (no messages, idle), check for an interrupted run
@@ -3186,18 +3304,26 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                             com.aura.aura_ui.services.VoiceStatusRegistry.setAudioLevel(amplitude)
                         },
                     )
+                    // Fresh session (wake word OR manual open): AURA greets and starts
+                    // listening, instead of connecting silently and waiting for a mic press.
+                    // initializeVoiceController only runs on a fresh overlay create — a
+                    // re-shown/persisted session early-returns before here, so no re-greet;
+                    // reconnects go through connect() directly, not this path.
+                    //
+                    // greet() FIRST (v15 P0): it marks the session wanted/active and
+                    // shows "Connecting…" before the socket exists, so if this first
+                    // connect dies before SetupComplete the controller's watchdog +
+                    // reconnect loop recover it. The old order (connect, then greet,
+                    // discard the controller on failure) meant a first-connect
+                    // failure was permanent silence with no error and no retry.
+                    // The greeting itself still only fires after SetupComplete.
+                    companionLiveController?.greet()
                     val byokConnected = companionLiveController?.connect() ?: false
                     if (!byokConnected) {
-                        Log.w(TAG, "BYOK Live connect failed — voice unavailable")
-                        companionLiveController = null
+                        Log.w(TAG, "BYOK Live first connect failed — controller kept, reconnecting")
+                        conversationViewModel.setConnectionStatus("Reconnecting…")
                     } else {
                         Log.i(TAG, "BYOK Live connected — direct companion is the voice pipeline")
-                        // Fresh session (wake word OR manual open): AURA greets and starts
-                        // listening, instead of connecting silently and waiting for a mic press.
-                        // initializeVoiceController only runs on a fresh overlay create — a
-                        // re-shown/persisted session early-returns before here, so no re-greet;
-                        // reconnects go through connect() directly, not this path.
-                        companionLiveController?.greet()
                     }
                     return@launch
                 }
