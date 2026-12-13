@@ -12,6 +12,8 @@
         <exclude domain="sharedpref" path="aura_secure_keys.xml" />
         <exclude domain="sharedpref" path="remote_sms_config.xml" />
         <exclude domain="sharedpref" path="remote_sms_store.xml" />
+        <!-- Voice Guardian voiceprint (v18): never leaves this phone. -->
+        <exclude domain="sharedpref" path="iris_voice_guardian.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="aura_mcp_trust.xml" />
@@ -21,5 +23,7 @@
         <exclude domain="sharedpref" path="aura_secure_keys.xml" />
         <exclude domain="sharedpref" path="remote_sms_config.xml" />
         <exclude domain="sharedpref" path="remote_sms_store.xml" />
+        <!-- Voice Guardian voiceprint (v18): never leaves this phone. -->
+        <exclude domain="sharedpref" path="iris_voice_guardian.xml" />
     </device-transfer>
 </data-extraction-rules>
