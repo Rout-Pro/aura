@@ -136,3 +136,26 @@
 # prove narrower rules on-device) ---
 -keep class ai.koog.** { *; }
 -dontwarn ai.koog.**
+
+# --- v19 audit additions (R8 still OFF — these only prepare the rules) ---
+# Manifest components added after the v15 block above. AGP keeps manifest
+# components by itself; belt-and-suspenders, same as the earlier blocks.
+-keep class com.aura.aura_ui.automation.registry.AppPackageChangeReceiver { *; }
+-keep class com.aura.aura_ui.callcontrol.IrisCallStateReceiver { *; }
+-keep class com.aura.aura_ui.livevision.CameraVisionActivity { *; }
+-keep class com.aura.aura_ui.presence.wallpaper.IrisWallpaperService { *; }
+
+# WebRTC (stream-webrtc-android, the PC-link DataChannel): JNI entry points and
+# observer callbacks are reached by name from native code.
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**
+
+# Enums persisted or sent by name (Toolset groups in the trusted-clients ledger,
+# MCP scope names): keep values()/valueOf() so name round-trips survive R8.
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
+# Crashlytics symbolication: keep source file + line numbers in stack traces.
+-keepattributes SourceFile,LineNumberTable
