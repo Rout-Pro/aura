@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 
 object Mono {
     // --- Canvas (white world) ---
-    val Canvas = Color(0xFF050507)          // preview --bg
+    val Canvas = Color(0xFF05070D)          // deep navy-black; sync: LiquidGlass.Bg/Capsule.canvas/Theme.background
     val CanvasHigh = Color(0xFF141416)      // elevated glass surface
     val Outline = Color(0x24FFFFFF)         // preview hairline: white 14%
     val TextPrimary = Color(0xFFF4F4F6)     // preview --ink
@@ -97,7 +97,7 @@ data class MonoScheme(
 // greige/charcoal Capsule palette. Mono.Ink/Blood constants are unchanged —
 // the overlay (frozen) keeps its exact colors.
 private val LightScheme = MonoScheme(
-    canvas = Color(0xFF050507),
+    canvas = Color(0xFF05070D), // deep navy-black canvas (see Mono.Canvas)
     card = Color(0x12FFFFFF),          // white 7% glass fill
     chip = Color(0x17FFFFFF),          // white 9% icon well
     chipContent = Color(0xFFF5F5F7),
@@ -110,7 +110,7 @@ private val LightScheme = MonoScheme(
 )
 
 private val DarkScheme = MonoScheme(
-    canvas = Color(0xFF050507),
+    canvas = Color(0xFF05070D), // deep navy-black canvas (see Mono.Canvas)
     card = Color(0x12FFFFFF),          // white 7% glass fill
     chip = Color(0x17FFFFFF),          // white 9% icon well
     chipContent = Color(0xFFF5F5F7),
