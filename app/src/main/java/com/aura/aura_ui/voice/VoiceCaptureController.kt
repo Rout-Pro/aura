@@ -80,6 +80,23 @@ class VoiceCaptureController(
     private var sessionId: String? = null
     private val ttsManager = AuraTTSManager(context)
     private var offlineSpeechRecognizer: SpeechRecognizer? = null
+
+    /**
+     * SpeechRecognizer watchdog (v15): the recognizer occasionally never calls
+     * onResults/onError (OEM service wedged), leaving isRecording=true and the
+     * overlay in LISTENING forever. Generation-guarded so a stale watchdog can
+     * never kill a newer recognizer.
+     */
+    private var recognizerWatchdogJob: Job? = null
+    private val recognizerGen = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * Legacy-backend reply watchdog: a text turn sent to the Python backend had
+     * no timeout at all — a dead-but-open socket meant THINKING forever.
+     * Re-armed by any inbound activity; fires only on total silence.
+     */
+    private var backendWatchdogJob: Job? = null
+    @Volatile private var backendReplyPending = false
     
     // Listening mode coordination
     private val listeningModeController: ListeningModeController by lazy {
@@ -161,6 +178,13 @@ class VoiceCaptureController(
                                 response: Response?,
                             ) {
                                 Log.e(TAG, "WebSocket error: ${t.message}")
+                                // Null the field: a dead socket left in place made
+                                // startCapture stream into a corpse instead of
+                                // falling back to offline recognition.
+                                if (this@VoiceCaptureController.webSocket === webSocket) {
+                                    this@VoiceCaptureController.webSocket = null
+                                }
+                                onBackendLinkDead()
                                 // Restore keyboard so it's never permanently hidden after a drop
                                 AuraAccessibilityService.instance?.restoreKeyboard()
                                 scope.launch {
@@ -176,6 +200,10 @@ class VoiceCaptureController(
                                 reason: String,
                             ) {
                                 Log.d(TAG, "WebSocket closing: $reason")
+                                if (this@VoiceCaptureController.webSocket === webSocket) {
+                                    this@VoiceCaptureController.webSocket = null
+                                }
+                                onBackendLinkDead()
                                 // Session ending — restore keyboard so IME is available again
                                 AuraAccessibilityService.instance?.restoreKeyboard()
                                 scope.launch {
@@ -191,6 +219,8 @@ class VoiceCaptureController(
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Connection timeout after 5 seconds")
+                runCatching { webSocket?.cancel() }
+                webSocket = null
                 viewModel.setError("Connection timeout")
                 false
             } catch (e: Exception) {
@@ -210,6 +240,7 @@ class VoiceCaptureController(
             return
         }
         Log.i(TAG, "🎤 START CAPTURE CALLED")
+        viewModel.clearError()
         captureWanted.set(true)
         if (isRecording.get()) {
             Log.w(TAG, "Already recording")
@@ -301,15 +332,23 @@ class VoiceCaptureController(
         }
 
         isRecording.set(true)
+        viewModel.clearError()
         viewModel.updatePhase(ConversationPhase.LISTENING)
         viewModel.updatePartialTranscript("Listening (offline)…")
         Log.i(TAG, "🎙️ Starting offline speech recognition (on-device: $onDeviceAvailable)")
+        armRecognizerWatchdog()
 
         scope.launch(Dispatchers.Main) {
-            val recognizer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && onDeviceAvailable) {
-                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-            } else {
-                SpeechRecognizer.createSpeechRecognizer(context)
+            val recognizer = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && onDeviceAvailable) {
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                } else {
+                    SpeechRecognizer.createSpeechRecognizer(context)
+                }
+            }.getOrElse { t ->
+                Log.e(TAG, "SpeechRecognizer creation failed: ${t.message}", t)
+                onRecognizerStartFailed()
+                return@launch
             }
             offlineSpeechRecognizer = recognizer
 
@@ -336,6 +375,7 @@ class VoiceCaptureController(
                     viewModel.updatePartialTranscript(partial)
                 }
                 override fun onResults(results: Bundle?) {
+                    recognizerWatchdogJob?.cancel()
                     isRecording.set(false)
                     offlineSpeechRecognizer = null
                     recognizer.destroy()
@@ -359,6 +399,7 @@ class VoiceCaptureController(
                     listeningModeController.onCommandComplete()
                 }
                 override fun onError(error: Int) {
+                    recognizerWatchdogJob?.cancel()
                     isRecording.set(false)
                     offlineSpeechRecognizer = null
                     recognizer.destroy()
@@ -411,7 +452,66 @@ class VoiceCaptureController(
                         putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, tag)
                     }
             }
-            recognizer.startListening(intent)
+            runCatching { recognizer.startListening(intent) }
+                .onFailure { t ->
+                    Log.e(TAG, "SpeechRecognizer.startListening failed: ${t.message}", t)
+                    if (offlineSpeechRecognizer === recognizer) {
+                        offlineSpeechRecognizer = null
+                    }
+                    runCatching { recognizer.destroy() }
+                    onRecognizerStartFailed()
+                }
+        }
+    }
+
+    /** Recognizer could not start at all: honest IDLE + message, never stuck LISTENING. */
+    private fun onRecognizerStartFailed() {
+        recognizerWatchdogJob?.cancel()
+        isRecording.set(false)
+        captureWanted.set(false)
+        listeningModeController.markSTTStopped()
+        onAmplitudeUpdate?.invoke(0f)
+        scope.launch {
+            viewModel.addAssistantMessage(
+                "Speech recognition could not start on this phone. " +
+                    "Type your command, or tap the mic to retry.",
+            )
+            viewModel.updatePartialTranscript("")
+            viewModel.updatePhase(ConversationPhase.IDLE)
+        }
+        listeningModeController.onCommandComplete()
+    }
+
+    /**
+     * 15 s with no result and no error = wedged recognizer. Cancel/destroy it,
+     * clear isRecording, and return to IDLE with a message (continuous mode
+     * re-opens the mic instead, exactly like a speech-timeout error).
+     */
+    private fun armRecognizerWatchdog() {
+        val gen = recognizerGen.incrementAndGet()
+        recognizerWatchdogJob?.cancel()
+        recognizerWatchdogJob = scope.launch {
+            delay(
+                com.aura.aura_ui.agent.conversation.VoiceStallPolicy
+                    .SPEECH_RECOGNIZER_WATCHDOG_MS,
+            )
+            if (gen != recognizerGen.get() || !isRecording.get()) return@launch
+            Log.w(TAG, "SpeechRecognizer watchdog fired — no result/error in time")
+            isRecording.set(false)
+            val recognizer = offlineSpeechRecognizer
+            offlineSpeechRecognizer = null
+            withContext(Dispatchers.Main) {
+                runCatching { recognizer?.cancel() }
+                runCatching { recognizer?.destroy() }
+            }
+            listeningModeController.markSTTStopped()
+            onAmplitudeUpdate?.invoke(0f)
+            if (restartIfContinuous()) return@launch
+            captureWanted.set(false)
+            viewModel.addAssistantMessage("Didn't catch that — tap the mic and try again.")
+            viewModel.updatePartialTranscript("")
+            viewModel.updatePhase(ConversationPhase.IDLE)
+            listeningModeController.onCommandComplete()
         }
     }
 
@@ -438,6 +538,8 @@ class VoiceCaptureController(
      */
     fun stopCapture() {
         captureWanted.set(false)
+        recognizerWatchdogJob?.cancel()
+        recognizerGen.incrementAndGet()
         if (!isRecording.get()) return
 
         isRecording.set(false)
@@ -472,6 +574,8 @@ class VoiceCaptureController(
         // Clear the want FIRST and never early-return past it: a pending continuous
         // restart must see the cancel even when the recognizer already finished.
         captureWanted.set(false)
+        recognizerWatchdogJob?.cancel()
+        recognizerGen.incrementAndGet()
         if (!isRecording.get()) {
             offlineSpeechRecognizer?.cancel()
             offlineSpeechRecognizer?.destroy()
@@ -599,6 +703,9 @@ class VoiceCaptureController(
      * Handle incoming websocket messages
      */
     private fun handleWebSocketMessage(text: String) {
+        // Any inbound frame proves the backend is alive: push the reply
+        // watchdog out. It only fires on total silence.
+        if (backendReplyPending) armBackendWatchdog()
         try {
             val json = JSONObject(text)
             val type = json.getString("type")
@@ -656,6 +763,11 @@ class VoiceCaptureController(
                         "Response - state: $state, intent: $intentType, ready: $readyForNext, hasAudio: ${audioBase64.isNotEmpty()}, audioLen: ${audioBase64.length}",
                     )
 
+                    if (readyForNext) {
+                        // Terminal reply: the watchdog's job is done.
+                        backendReplyPending = false
+                        backendWatchdogJob?.cancel()
+                    }
                     viewModel.addAssistantMessage(responseText)
                     viewModel.updatePhase(ConversationPhase.RESPONDING)
                     
@@ -684,11 +796,15 @@ class VoiceCaptureController(
                 }
 
                 "error" -> {
+                    backendReplyPending = false
+                    backendWatchdogJob?.cancel()
                     val message = json.optString("message", "Unknown error")
                     viewModel.setError(message)
                 }
 
                 "goodbye" -> {
+                    backendReplyPending = false
+                    backendWatchdogJob?.cancel()
                     viewModel.endSession()
                 }
 
@@ -1486,35 +1602,104 @@ class VoiceCaptureController(
 
         Log.i(TAG, "📝 Sending text command: $text")
 
-        viewModel.addUserMessage(text)
+        // Tracked bubble: SENT only when the socket accepts, ERROR (retryable)
+        // when it does not — the send() result used to be ignored entirely.
+        val bubbleId = viewModel.addUserMessageTracked(
+            text,
+            com.aura.aura_ui.conversation.MessageStatus.SENDING,
+        )
         viewModel.updatePhase(ConversationPhase.THINKING)
 
-        sendToBackend(text)
+        if (sendToBackend(text)) {
+            viewModel.markMessageStatus(
+                bubbleId,
+                com.aura.aura_ui.conversation.MessageStatus.SENT,
+            )
+            backendReplyPending = true
+            armBackendWatchdog()
+        } else {
+            viewModel.markMessageStatus(
+                bubbleId,
+                com.aura.aura_ui.conversation.MessageStatus.ERROR,
+            )
+        }
+    }
+
+    /**
+     * 30 s of total backend silence after a text turn → honest error instead of
+     * THINKING forever. Re-armed by every inbound frame (see
+     * [handleWebSocketMessage]), so a long task that keeps reporting progress
+     * is never cut off by it.
+     */
+    private fun armBackendWatchdog() {
+        backendWatchdogJob?.cancel()
+        backendWatchdogJob = scope.launch {
+            delay(
+                com.aura.aura_ui.agent.conversation.VoiceStallPolicy
+                    .BACKEND_REPLY_WATCHDOG_MS,
+            )
+            if (!backendReplyPending) return@launch
+            backendReplyPending = false
+            Log.w(TAG, "Backend reply watchdog fired — no activity in time")
+            viewModel.addAssistantMessage(
+                "The server did not reply. Check the connection and tap retry on your message.",
+            )
+            viewModel.setError("Server did not reply — connection may be down.")
+        }
+    }
+
+    /** Link died: a pending reply will never arrive; fail it now, not in 30 s. */
+    private fun onBackendLinkDead() {
+        backendWatchdogJob?.cancel()
+        if (backendReplyPending) {
+            backendReplyPending = false
+            scope.launch {
+                viewModel.addAssistantMessage(
+                    "Connection lost before the server replied. Tap retry on your message.",
+                )
+            }
+        }
     }
 
     /**
      * Send a command to the backend via WebSocket (normal flow).
+     * @return true only when the socket actually accepted the frame.
      */
-    private fun sendToBackend(text: String) {
-        if (webSocket == null) {
+    private fun sendToBackend(text: String): Boolean {
+        val socket = webSocket
+        if (socket == null) {
             Log.w(TAG, "WebSocket not connected — cannot send command to backend")
             scope.launch {
                 viewModel.addAssistantMessage("Server not connected. Connect to the server and try again.")
                 viewModel.updatePhase(ConversationPhase.IDLE)
             }
-            return
+            return false
         }
         val voicePrefs = context.getSharedPreferences("aura_voice_settings", Context.MODE_PRIVATE)
         val voiceId = voicePrefs.getString("selected_voice_id", "en-US-AriaNeural") ?: "en-US-AriaNeural"
-        
+
         val message = JSONObject().apply {
             put("type", "text_input")
             put("text", text)
             put("session_id", sessionId)
             put("voice_id", voiceId)
         }
-        webSocket?.send(message.toString())
+        val sent = runCatching { socket.send(message.toString()) }.getOrDefault(false)
+        if (!sent) {
+            // Dead/saturated socket: drop the reference so the next capture
+            // falls back offline instead of streaming into a corpse.
+            Log.w(TAG, "Backend send rejected — socket dead")
+            if (webSocket === socket) webSocket = null
+            scope.launch {
+                viewModel.addAssistantMessage(
+                    "Could not reach the server. Check the connection and tap retry.",
+                )
+                viewModel.updatePhase(ConversationPhase.IDLE)
+            }
+            return false
+        }
         Log.i(TAG, "📤 Text command sent to backend with voice: $voiceId")
+        return true
     }
 
     /**
@@ -1532,7 +1717,18 @@ class VoiceCaptureController(
             put("voice_id", voiceId)
             put("local_context", localContext)
         }
-        webSocket?.send(message.toString())
+        val sent = webSocket?.send(message.toString()) ?: false
+        if (!sent) {
+            Log.w(TAG, "Hybrid backend send rejected — socket dead")
+            webSocket = null
+            scope.launch {
+                viewModel.addAssistantMessage("Could not reach the server. Please try again.")
+                viewModel.updatePhase(ConversationPhase.IDLE)
+            }
+            return
+        }
+        backendReplyPending = true
+        armBackendWatchdog()
         Log.i(TAG, "📤 Hybrid command sent to backend with local context")
     }
 
@@ -1552,18 +1748,23 @@ class VoiceCaptureController(
      * End conversation
      */
     fun endConversation() {
-        if (isRecording.get()) {
-            stopCapture()
-        }
-
-        val message =
-            JSONObject().apply {
-                put("type", "end_conversation")
+        try {
+            if (isRecording.get()) {
+                stopCapture()
             }
-        webSocket?.send(message.toString())
-
-        cleanup()
-        viewModel.endSession()
+            val message =
+                JSONObject().apply {
+                    put("type", "end_conversation")
+                }
+            runCatching { webSocket?.send(message.toString()) }
+        } catch (t: Throwable) {
+            Log.e(TAG, "endConversation failed: ${t.message}", t)
+        } finally {
+            // Cleanup + session end happen even if a step above threw.
+            runCatching { cleanup() }
+                .onFailure { Log.e(TAG, "cleanup failed: ${it.message}", it) }
+            viewModel.endSession()
+        }
     }
 
     /**
@@ -1572,17 +1773,26 @@ class VoiceCaptureController(
     fun cleanup() {
         captureWanted.set(false)
         isRecording.set(false)
+        recognizerWatchdogJob?.cancel()
+        recognizerGen.incrementAndGet()
+        backendWatchdogJob?.cancel()
+        backendReplyPending = false
         recordingJob?.cancel()
         recordingJob = null
 
-        audioRecord?.stop()
-        audioRecord?.release()
+        runCatching { audioRecord?.stop() }
+        runCatching { audioRecord?.release() }
         audioRecord = null
 
-        webSocket?.close(1000, "Cleanup")
+        // The recognizer was never destroyed here — a wedged one kept the mic.
+        runCatching { offlineSpeechRecognizer?.cancel() }
+        runCatching { offlineSpeechRecognizer?.destroy() }
+        offlineSpeechRecognizer = null
+
+        runCatching { webSocket?.close(1000, "Cleanup") }
         webSocket = null
 
-        ttsManager.release()
+        runCatching { ttsManager.release() }
         
         // Reset amplitude
         onAmplitudeUpdate?.invoke(0f)
