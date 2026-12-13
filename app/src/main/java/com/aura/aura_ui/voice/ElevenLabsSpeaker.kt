@@ -96,12 +96,12 @@ object ElevenLabsSettings {
      */
     fun saveKey(context: Context, key: String): Boolean {
         val store = securePrefs(context) ?: return false
-        store.edit().putString(KEY_API_KEY, key.trim()).apply()
-        return true
+        // Synchronous commit: a saved key must survive an immediate process kill.
+        return store.edit().putString(KEY_API_KEY, key.trim()).commit()
     }
 
     fun clearKey(context: Context) {
-        securePrefs(context)?.edit()?.remove(KEY_API_KEY)?.apply()
+        securePrefs(context)?.edit()?.remove(KEY_API_KEY)?.commit()
     }
 
     internal fun apiKey(context: Context): String? =
