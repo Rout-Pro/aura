@@ -15,7 +15,7 @@ class SessionTranscriptTest {
         assertEquals(2, t.userTurnCount())
         val r = t.render()
         assertTrue(r.contains("User: what's the weather"))
-        assertTrue(r.contains("AURA: Sunny."))
+        assertTrue(r.contains("Iris: Sunny."))
         assertTrue(r.indexOf("what's the weather") < r.indexOf("thanks"))
     }
 
