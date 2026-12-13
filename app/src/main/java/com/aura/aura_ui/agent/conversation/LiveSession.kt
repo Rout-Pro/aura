@@ -2,7 +2,9 @@ package com.aura.aura_ui.agent.conversation
 
 import android.util.Base64
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -73,7 +75,11 @@ class LiveSession(
     private val socketFactory: (Request, WebSocketListener) -> WebSocket =
         { request, wsListener -> client.newWebSocket(request, wsListener) },
 ) {
-    private var ws: WebSocket? = null
+    @Volatile private var ws: WebSocket? = null
+
+    /** In-flight tool dispatches by call id, so a server cancellation (or our
+     *  own close) actually stops the work instead of only notifying. */
+    private val toolJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
 
     // ── Terminal-state discipline (field incident 2026-07-15) ────────────────────
     // OkHttp fires onClosing AND onClosed for one death, and fires them for OUR OWN
@@ -99,6 +105,10 @@ class LiveSession(
     }
 
     fun connect(): Boolean {
+        // Second connect on one session object leaked the first socket and
+        // double-delivered every frame through the shared listener.
+        if (ws != null && !closedByUs.get()) return true
+        if (closedByUs.get()) return false
         val url = "$ENDPOINT?key=$connectKey"
         ws = socketFactory(
             Request.Builder().url(url).build(),
@@ -132,7 +142,14 @@ class LiveSession(
                         !is LiveServerMessage.Unparsed -> Log.d(TAG, "diag: in ${msg0::class.simpleName}")
                         else -> {}
                     }
-                    when (val msg = msg0) {
+                    // A listener throw must not kill OkHttp's reader thread —
+                    // that wedges the session with no onClosed ever firing.
+                    runCatching { dispatch(socket, msg0) }
+                        .onFailure { Log.e(TAG, "listener dispatch failed: ${it.message}", it) }
+                }
+
+                private fun dispatch(socket: WebSocket, msg: LiveServerMessage) {
+                    when (msg) {
                         is LiveServerMessage.SetupComplete -> listener.onSetupComplete()
                         is LiveServerMessage.ServerContent -> {
                             msg.userTranscript?.let(listener::onUserTranscript)
@@ -166,7 +183,12 @@ class LiveSession(
                             }
                             decision.allowed.forEach { call -> dispatchToolCall(socket, call) }
                         }
-                        is LiveServerMessage.ToolCallCancellation -> listener.onToolCancelled(msg.ids)
+                        is LiveServerMessage.ToolCallCancellation -> {
+                            // Actually stop the cancelled work: forwarding the
+                            // notice alone left a cancelled phone task driving.
+                            msg.ids.forEach { id -> toolJobs.remove(id)?.cancel() }
+                            listener.onToolCancelled(msg.ids)
+                        }
                         is LiveServerMessage.SessionResumptionUpdate -> listener.onResumeHandle(msg.handle)
                         is LiveServerMessage.Usage -> listener.onUsage(msg.totalTokens)
                         is LiveServerMessage.GoAway -> listener.onGoAway()
@@ -174,16 +196,20 @@ class LiveSession(
                     }
                 }
                 override fun onClosing(socket: WebSocket, code: Int, reason: String) {
-                    Log.w(TAG, "Live socket closing: code=$code reason=$reason ours=${closedByUs.get()}")
+                    Log.w(TAG, "Live socket closing: code=$code ours=${closedByUs.get()}")
                     noteAsyncRejectionIfAny(code, reason)
-                    listener.onUnparsed("CLOSING code=$code reason=$reason")
+                    if (!closedByUs.get()) listener.onUnparsed("CLOSING code=$code")
                     signalClosedOnce()
                 }
                 override fun onClosed(socket: WebSocket, code: Int, reason: String) { signalClosedOnce() }
                 override fun onFailure(socket: WebSocket, t: Throwable, response: Response?) {
-                    val body = runCatching { response?.body?.string() }.getOrNull()
+                    // Body truncated + never forwarded raw: provider errors can
+                    // echo request material; diagnostics need the code, not it.
+                    val body = runCatching { response?.body?.string() }.getOrNull()?.take(200)
                     Log.w(TAG, "Live socket failed: ${t.message} http=${response?.code} body=$body")
-                    listener.onUnparsed("FAILURE ${t.message} http=${response?.code} body=$body")
+                    if (!closedByUs.get()) {
+                        listener.onUnparsed("FAILURE http=${response?.code}")
+                    }
                     signalClosedOnce()
                 }
             },
@@ -213,9 +239,9 @@ class LiveSession(
      * which is what every blocking tool already does.
      */
     private fun dispatchToolCall(socket: WebSocket, call: CompanionToolCall) {
-        scope.launch {
+        val job = scope.launch {
             listener.onToolStarted(call.name)
-            var escalated = false
+            val escalatedFlag = java.util.concurrent.atomic.AtomicBoolean(false)
 
             val sink = EscalationSink { label ->
                 when {
@@ -232,7 +258,7 @@ class LiveSession(
                     }
 
                     else -> {
-                        escalated = true
+                        escalatedFlag.set(true)
                         sentEarlyAck.set(true)
                         // The brain lane must know a task is underway, or it will happily offer to
                         // start the same work again on the user's next sentence.
@@ -246,9 +272,14 @@ class LiveSession(
             }
 
             try {
-                val result = runCatching { tools.handle(call, sink) }
-                    .getOrElse { CompanionToolResult("Tool ${call.name} failed: ${it.message}", isError = true) }
-                if (escalated) {
+                val result = try {
+                    tools.handle(call, sink)
+                } catch (ce: CancellationException) {
+                    throw ce // runCatching swallowed this: cancelled tasks kept driving
+                } catch (t: Throwable) {
+                    CompanionToolResult("Tool ${call.name} failed: ${t.message}", isError = true)
+                }
+                if (escalatedFlag.get()) {
                     buildFinishFrames(call.id, call.name, result.text).forEach(socket::send)
                 } else {
                     socket.send(LiveProtocol.buildToolResponse(call.id, call.name, result.text))
@@ -257,14 +288,17 @@ class LiveSession(
                 // In a finally because a handler that throws AFTER escalating would otherwise
                 // leave the tracker slot claimed forever — every later task silently refused,
                 // with nothing in the logs to say why.
-                if (escalated) {
+                if (escalatedFlag.get()) {
                     tracker.onFinished()
                     com.aura.aura_ui.agent.state.AuraStateStore.onTaskFinished()
                     listener.onLongRunningFinished()
                 }
                 listener.onToolFinished(call.name)
+                toolJobs.remove(call.id)
             }
         }
+        toolJobs[call.id] = job
+        job.invokeOnCompletion { toolJobs.remove(call.id, job) }
     }
 
     /**
@@ -320,8 +354,13 @@ class LiveSession(
 
     fun sendAudio(pcm: ByteArray) {
         if (closedByUs.get()) return
-        val b64 = Base64.encodeToString(pcm, Base64.NO_WRAP)
         val socket = ws
+        // Backlog cap: on a stalled link OkHttp queues up to 16 MB and the
+        // user's words arrive tens of seconds late. Stale speech is worse
+        // than a gap — drop chunks while the queue is saturated; the ping
+        // watchdog + reconnect recover the link itself.
+        if ((socket?.queueSize() ?: 0L) > MAX_OUTBOUND_QUEUE_BYTES) return
+        val b64 = Base64.encodeToString(pcm, Base64.NO_WRAP)
         val ok = socket?.send(LiveProtocol.buildRealtimeAudio(b64)) ?: false
         if (++audioChunksSent % QUEUE_LOG_EVERY == 0L) {
             val backlog = socket?.queueSize() ?: -1
@@ -334,7 +373,10 @@ class LiveSession(
     }
 
     /** Tell the server the mic stream paused (>1 s) so it flushes cached audio + VAD state. */
-    fun sendAudioStreamEnd() { ws?.send(LiveProtocol.buildAudioStreamEnd()) }
+    fun sendAudioStreamEnd() {
+        if (closedByUs.get()) return
+        ws?.send(LiveProtocol.buildAudioStreamEnd())
+    }
 
     /**
      * Drive the session with a TEXT turn instead of audio. Same setup + tool loop as a spoken turn, so
@@ -357,6 +399,7 @@ class LiveSession(
     }
 
     fun updateSystemInstruction(text: String) {
+        if (closedByUs.get()) return
         ws?.send(
             buildJsonObject {
                 putJsonObject("systemInstruction") {
@@ -370,13 +413,24 @@ class LiveSession(
         // Mark BEFORE closing: the close's own onClosing/onClosed callbacks must not
         // be forwarded as a failure (that feedback loop was the reconnect storm).
         closedByUs.set(true)
-        ws?.close(1000, "bye")
+        // Stop in-flight tool work with the session: its result frames would
+        // go to a dead socket and its listener callbacks would touch the
+        // controller as a stale session.
+        toolJobs.values.forEach { it.cancel() }
+        toolJobs.clear()
+        val socket = ws
         ws = null
+        // close() refuses when the outbound queue is saturated; cancel() is
+        // the only way that socket actually dies then.
+        if (socket != null && !socket.close(1000, "bye")) socket.cancel()
     }
 
     private companion object {
         const val TAG = "LiveSession"
         const val QUEUE_LOG_EVERY = 25L   // one diag line per second at 40 ms chunks
+
+        /** ~6 s of base64 mic audio; beyond this, drop instead of queueing stale speech. */
+        const val MAX_OUTBOUND_QUEUE_BYTES = 256L * 1024
 
         /**
          * WebSocket close code Google uses for "invalid argument" — the same code a pre-setup
