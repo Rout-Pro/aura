@@ -51,7 +51,7 @@ internal object VoiceControl {
 
     /** Stripped before matching so "ok stop" and "please pause" still register. */
     private val FILLER = setOf(
-        "ok", "okay", "hey", "aura", "please", "now", "just", "can", "you",
+        "ok", "okay", "hey", "aura", "iris", "please", "now", "just", "can", "you",
         // Hinglish politeness: "zara ruko", "band karo na".
         "zara", "na",
     )
