@@ -119,7 +119,7 @@ object SceneRunner {
             StepResult(step, ok = true, message = reply)
         } else {
             onRunWithAgent(goal)
-            StepResult(step, ok = true, message = "Started with AURA: $goal")
+            StepResult(step, ok = true, message = "Started with Iris: $goal")
         }
     }
 
@@ -131,7 +131,7 @@ object SceneRunner {
                     .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             } ?: return StepResult(
                 step, ok = false,
-                message = "This phone has no flashlight AURA can control.",
+                message = "This phone has no flashlight Iris can control.",
             )
             manager.setTorchMode(camId, on)
             StepResult(step, ok = true, message = if (on) "Torch on." else "Torch off.")
