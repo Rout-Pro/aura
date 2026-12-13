@@ -342,18 +342,18 @@ fun AuraAppShell(
             // Fluid but ghost-free transitions (v12): the OUTGOING screen
             // leaves instantly (ExitTransition.None — the 2026-12-12
             // text-over-text ghosting came from crossfading two screens),
-            // while the INCOMING screen settles in with a short fade +
-            // 1.5% scale over the ambient background. One screen's text is
-            // ever on screen; reduced motion gets the instant swap.
+            // while the INCOMING screen settles in with a short fade over
+            // the ambient background. One screen's text is ever on screen;
+            // reduced motion gets the instant swap. (v14: the old 1.5%
+            // scaleIn forced a full-screen layer transform for 220ms on
+            // every tab switch — dropped; a 140ms fade alone reads just
+            // as fluid and lets the incoming screen rasterize once.)
             enterTransition = {
                 if (shellReducedMotion) {
                     EnterTransition.None
                 } else {
                     androidx.compose.animation.fadeIn(
-                        animationSpec = tween(durationMillis = 180),
-                    ) + androidx.compose.animation.scaleIn(
-                        initialScale = 0.985f,
-                        animationSpec = tween(durationMillis = 220),
+                        animationSpec = tween(durationMillis = 140),
                     )
                 }
             },
@@ -363,10 +363,7 @@ fun AuraAppShell(
                     EnterTransition.None
                 } else {
                     androidx.compose.animation.fadeIn(
-                        animationSpec = tween(durationMillis = 180),
-                    ) + androidx.compose.animation.scaleIn(
-                        initialScale = 0.985f,
-                        animationSpec = tween(durationMillis = 220),
+                        animationSpec = tween(durationMillis = 140),
                     )
                 }
             },
