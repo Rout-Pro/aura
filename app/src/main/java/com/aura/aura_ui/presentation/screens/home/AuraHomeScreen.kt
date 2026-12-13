@@ -84,7 +84,6 @@ import com.aura.aura_ui.presentation.components.AuraWhiteLogo
 import com.aura.aura_ui.presentation.components.BloodDot
 import com.aura.aura_ui.presentation.components.dockBottomClearance
 import com.aura.aura_ui.presentation.components.LiquidGlass
-import com.aura.aura_ui.presentation.components.ambientGlow
 import com.aura.aura_ui.presentation.components.liquidGlass
 import com.aura.aura_ui.ui.theme.Capsule
 import com.aura.aura_ui.ui.theme.CapsuleScheme
@@ -222,10 +221,12 @@ fun AuraHomeScreen(
     remember(context) { RecentCommandsStore.hydrate(context) }
     val recentCommands by RecentCommandsStore.commands.collectAsState()
 
+    // No ambientGlow here: the shell Box (AuraAppShell) already paints it
+    // full-screen behind the NavHost, so Home stays transparent and the
+    // shell glow shows through — painting it again doubled the
+    // full-screen gradient layers (and the glow intensity) on Home only.
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .ambientGlow(),
+        modifier = modifier.fillMaxSize(),
     ) {
         // Scrollable body FIRST, frosted header overlaid on top (preview v2):
         // content scrolls behind the header and dims under its translucent
