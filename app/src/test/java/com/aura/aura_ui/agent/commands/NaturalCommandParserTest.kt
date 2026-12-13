@@ -336,4 +336,74 @@ class NaturalCommandParserTest {
         assertEquals(CommandStep.OpenApp("instagram"), steps[0])
         assertEquals(CommandStep.SearchInApp(null, "lofi"), steps[1])
     }
+
+    @Test
+    fun `spoken filler never lands in the app query`() {
+        // These used to resolve "mujhe instagram" / "instagram app" and
+        // falsely report the app as not installed.
+        assertEquals(listOf(CommandStep.OpenApp("instagram")), plan("mujhe Instagram kholo"))
+        assertEquals(listOf(CommandStep.OpenApp("instagram")), plan("mujhko Instagram khol do"))
+        assertEquals(listOf(CommandStep.OpenApp("instagram")), plan("Instagram app kholo"))
+        assertEquals(listOf(CommandStep.OpenApp("whatsapp")), plan("mera WhatsApp kholo"))
+        assertEquals(listOf(CommandStep.OpenApp("gallery")), plan("meri gallery kholo"))
+        assertEquals(listOf(CommandStep.CloseApp("instagram")), plan("Instagram app band karo"))
+        assertEquals(listOf(CommandStep.CloseApp("instagram")), plan("mera Instagram band karo"))
+        // "app band karo" still means the foreground app, not bare Stop.
+        assertEquals(listOf(CommandStep.CloseApp(null)), plan("app band karo"))
+        assertEquals(listOf(CommandStep.CloseApp(null)), plan("ye app band karo"))
+    }
+
+    @Test
+    fun `polite question phrasings are claimed`() {
+        assertEquals(listOf(CommandStep.OpenApp("instagram")), plan("Instagram open karna hai"))
+        assertEquals(listOf(CommandStep.OpenApp("instagram")), plan("Instagram khol sakti ho"))
+        assertEquals(listOf(CommandStep.OpenApp("instagram")), plan("kya tum Instagram khol do"))
+        assertEquals(
+            listOf(CommandStep.OpenApp("instagram")),
+            plan("kya tum Instagram khol sakti ho"),
+        )
+        assertEquals(listOf(CommandStep.VolumeChange(LevelMode.UP)), plan("thoda volume badhao"))
+        assertEquals(listOf(CommandStep.VolumeChange(LevelMode.UP)), plan("zara volume badhao"))
+        assertEquals(
+            listOf(CommandStep.VolumeChange(LevelMode.UP)),
+            plan("kya tum volume badha sakti ho"),
+        )
+        assertEquals(
+            listOf(CommandStep.BrightnessChange(LevelMode.DOWN)),
+            plan("thoda brightness kam karo"),
+        )
+        // A dictated query keeps its "thoda" — device filler is local only.
+        assertEquals(
+            listOf(CommandStep.SearchInApp(null, "thoda pyaar")),
+            plan("thoda pyaar search karo"),
+        )
+    }
+
+    @Test
+    fun `dictated payload keeps pronoun words`() {
+        // Filler stripping must not eat dictated text.
+        assertEquals(
+            listOf(CommandStep.WhatsAppMessage("rahul", "mera phone kho gaya")),
+            plan("WhatsApp par Rahul ko bolo ki mera phone kho gaya"),
+        )
+        assertEquals(
+            listOf(CommandStep.WhatsAppMessage("rahul", "mujhe kal aana hai")),
+            plan("please WhatsApp par Rahul ko bolo ki mujhe kal aana hai"),
+        )
+    }
+
+    @Test
+    fun `generic setup phrases claim setup help`() {
+        assertEquals(listOf(CommandStep.SetupPermissions), plan("setup poora karo"))
+        assertEquals(listOf(CommandStep.SetupPermissions), plan("permission theek karo"))
+        assertEquals(listOf(CommandStep.SetupPermissions), plan("permissions theek karo"))
+        assertEquals(
+            listOf(CommandStep.SetupPermissions),
+            plan("screen kyun nahi dekh sakti"),
+        )
+        assertEquals(
+            listOf(CommandStep.SetupPermissions),
+            plan("tum screen kyun nahi dekh sakti"),
+        )
+    }
 }
