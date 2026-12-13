@@ -42,6 +42,11 @@ object FeatureCommands {
     /** Reply when [goal] is a feature question/command, else null (agent's job). */
     fun tryHandle(context: Context, goal: String): String? {
         val app = context.applicationContext
+        // v18 persona switches first ("Butler mode on karo", "Dark persona
+        // on karo") — including the dark-theme collision, which must never
+        // be claimed as a persona or a theme change.
+        com.aura.aura_ui.presence.persona.PersonaVoiceCommands.tryHandle(app, goal)
+            ?.let { return it }
         return when (val query = FeatureQueryParser.parse(goal)) {
             FeatureQuery.None -> null
             FeatureQuery.ListAll -> {
@@ -120,12 +125,10 @@ object FeatureCommands {
     private fun liveStateLine(context: Context, feature: AuraFeature): String? =
         runCatching {
             when (feature.id) {
-                "professional_mode", "ruby_mode", "identity" -> {
-                    val mode = when (VoicePreferences.personaStyle(context)) {
-                        PersonaStyle.PROFESSIONAL -> "Professional Mode"
-                        PersonaStyle.GF -> "Ruby Mode"
-                        PersonaStyle.STANDARD -> "Standard mode"
-                    }
+                "professional_mode", "ruby_mode", "butler_mode", "dark_persona",
+                "dost_mode", "identity" -> {
+                    val mode = com.aura.aura_ui.presence.persona.PersonaCatalog
+                        .displayName(VoicePreferences.personaStyle(context))
                     "Abhi $mode chal raha hai, voice ${VoicePreferences.profile(context).displayLabel}, " +
                         "language ${VoicePreferences.language(context).label}."
                 }
@@ -235,8 +238,29 @@ object FeatureCommands {
 
     // ── Enable ───────────────────────────────────────────────────────────
 
-    private fun enable(context: Context, feature: AuraFeature): String =
-        when (feature.enable) {
+    private fun enable(context: Context, feature: AuraFeature): String {
+        // v18: "commentary chalu karo" / "camera vision chalu karo" land
+        // here via the enable words — actually start/open them instead of
+        // only explaining where they live.
+        when (feature.id) {
+            "screen_commentary" -> {
+                status("Screen Commentary on")
+                return com.aura.aura_ui.livevision.ScreenCommentary.start(context)
+            }
+            "camera_vision" -> {
+                status("Opening Camera Vision")
+                return runCatching {
+                    com.aura.aura_ui.livevision.CameraVisionActivity.open(
+                        context, "Ye kya hai?",
+                    )
+                    "Camera khol diya — Capture dabao, photo save nahi hoga " +
+                        "jab tak tum Save nahi dabaoge."
+                }.getOrElse {
+                    "Camera screen khul nahi payi. ${feature.howTo}"
+                }
+            }
+        }
+        return when (feature.enable) {
             FeatureEnable.IN_APP -> enableInApp(context, feature)
             FeatureEnable.SYSTEM_SETTINGS -> {
                 val permission = feature.permissionId?.let { PermissionRegistry.byId(it) }
@@ -278,6 +302,7 @@ object FeatureCommands {
                 }
             }
         }
+    }
 
     /**
      * A catalog-NOT_CONFIGURED feature whose live check passes can really be
@@ -347,6 +372,24 @@ object FeatureCommands {
                 VoicePreferences.setPersonaStyle(context, PersonaStyle.GF)
                 VoicePreferences.personaStyle(context) == PersonaStyle.GF
             }
+            "butler_mode" -> {
+                VoicePreferences.setPersonaStyle(context, PersonaStyle.BUTLER)
+                VoicePreferences.personaStyle(context) == PersonaStyle.BUTLER
+            }
+            "dark_persona" -> {
+                VoicePreferences.setPersonaStyle(context, PersonaStyle.DARK)
+                VoicePreferences.personaStyle(context) == PersonaStyle.DARK
+            }
+            "dost_mode" -> {
+                VoicePreferences.setPersonaStyle(context, PersonaStyle.DOST)
+                VoicePreferences.personaStyle(context) == PersonaStyle.DOST
+            }
+            "character_mode" -> {
+                com.aura.aura_ui.presence.character.CharacterModePrefs
+                    .setEnabled(context, true)
+                com.aura.aura_ui.presence.character.CharacterModePrefs
+                    .isEnabled(context)
+            }
             "hands_free" -> {
                 VoicePreferences.setContinuousMode(context, true)
                 VoicePreferences.continuousMode(context)
@@ -369,6 +412,12 @@ object FeatureCommands {
                     liveSessionNote()
                 "professional_mode" -> "Professional Mode ON kar diya, Boss." +
                     liveSessionNote()
+                "butler_mode" -> "Butler Mode ON kar diya, Sir." + liveSessionNote()
+                "dark_persona" -> "Dark Persona ON kar diya. Ye persona hai, theme nahi badla." +
+                    liveSessionNote()
+                "dost_mode" -> "Dost Mode ON, bhai!" + liveSessionNote()
+                "character_mode" -> "Character mode ON kar diya — companion Home par Orb ke saath dikhega."
+
                 else -> "${feature.name} ON kar diya."
             }
         } else {
