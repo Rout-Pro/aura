@@ -81,7 +81,7 @@ object EnvironmentScenes {
     /** Shown wherever smart-home control would appear. Never softened. */
     const val SMART_HOME_NOT_CONFIGURED =
         "Smart home: NOT CONFIGURED — no smart-home provider is connected, " +
-            "so AURA cannot control lights, locks or appliances."
+            "so Iris cannot control lights, locks or appliances."
 
     const val MAX_STEPS = 12
 
