@@ -81,6 +81,11 @@ object NaturalCommandExecutor {
      * and the model agent should get it unchanged.
      */
     suspend fun tryHandle(context: Context, goal: String): String? {
+        // Macros/proposals/rename first (v18): "subah wala routine banao…",
+        // "prastaav approve karo", "tumhara naam Zoya rakho" — explicit
+        // patterns only, everything else falls through unchanged.
+        com.aura.aura_ui.personal.MacroCommands.tryHandle(context, goal)
+            ?.let { return it }
         // Feature questions/commands first ("tumhare andar kya-kya hai",
         // "Edge Light kya hai", "use on kar do") — answered from the real
         // feature registry, never invented by a model.
@@ -110,6 +115,23 @@ object NaturalCommandExecutor {
                 status(AgentStatusRegistry.Kind.HOLD, "Stopped — you took control")
                 return reply(done, "Ruk gayi — tumne control le liya, baaki steps nahi kiye.")
             }
+            // Voice Guardian (v18): consequential steps run only for the
+            // owner's verified voice when the guard is on. Guard off / not
+            // enrolled → Allow, i.e. exactly the pre-v18 behaviour.
+            guardActionFor(step)?.let { action ->
+                when (val decision =
+                    com.aura.aura_ui.guardian.VoiceGuardianManager.check(context, action)) {
+                    is com.aura.aura_ui.guardian.GuardDecision.Deny -> {
+                        status(AgentStatusRegistry.Kind.HOLD, "Voice Guardian: not verified")
+                        return reply(done, decision.spokenReason)
+                    }
+                    is com.aura.aura_ui.guardian.GuardDecision.RequireRepeat -> {
+                        status(AgentStatusRegistry.Kind.HOLD, "Voice Guardian: repeat please")
+                        return reply(done, decision.spokenReason)
+                    }
+                    is com.aura.aura_ui.guardian.GuardDecision.Allow -> Unit
+                }
+            }
             val outcome = executeStep(context, step)
             if (outcome.success) {
                 done += outcome.summary
@@ -125,6 +147,37 @@ object NaturalCommandExecutor {
         failure == null -> done.joinToString(" ")
         done.isEmpty() -> failure
         else -> done.joinToString(" ") + " " + failure
+    }
+
+    /**
+     * Which steps Voice Guardian gates (v18): sending a message, public
+     * send/post/delete, placing/answering/ending a call. Everyday steps
+     * (open app, volume, torch…) return null and are never gated.
+     */
+    private fun guardActionFor(step: CommandStep): com.aura.aura_ui.guardian.GuardAction? =
+        when (step) {
+            is CommandStep.WhatsAppMessage,
+            is CommandStep.AskAiApp -> com.aura.aura_ui.guardian.GuardAction.SEND_MESSAGE
+            is CommandStep.ConfirmTap -> com.aura.aura_ui.guardian.GuardAction.PUBLIC_ACTION
+            is CommandStep.CallContact -> com.aura.aura_ui.guardian.GuardAction.PLACE_CALL
+            CommandStep.AnswerCall,
+            CommandStep.HangUpCall -> com.aura.aura_ui.guardian.GuardAction.CALL_CONTROL
+            else -> null
+        }
+
+    /** Call Control (v18): answer/hang up via Telecom, state-verified. */
+    private suspend fun callControl(context: Context, answer: Boolean): StepOutcome {
+        val message = if (answer) {
+            com.aura.aura_ui.callcontrol.CallControlManager.answerCall(context)
+        } else {
+            com.aura.aura_ui.callcontrol.CallControlManager.hangUpCall(context)
+        }
+        val ok = message.startsWith("Call utha liya") || message.startsWith("Call kaat diya")
+        status(
+            if (ok) AgentStatusRegistry.Kind.DONE else AgentStatusRegistry.Kind.HOLD,
+            if (answer) "Answer call" else "End call",
+        )
+        return StepOutcome(ok, message)
     }
 
     private data class StepOutcome(val success: Boolean, val summary: String)
@@ -153,9 +206,48 @@ object NaturalCommandExecutor {
         is CommandStep.SetAlarm -> setAlarm(context, step.hour, step.minute)
         is CommandStep.SetTimer -> setTimer(context, step.seconds)
         is CommandStep.CallContact -> callContact(context, step.name)
+        CommandStep.AnswerCall -> callControl(context, answer = true)
+        CommandStep.HangUpCall -> callControl(context, answer = false)
         CommandStep.SetupPermissions -> setupPermissions(context)
         CommandStep.LatestNews -> latestNews()
         is CommandStep.DescribeScreen -> describeScreen(context, step.focus, step.picture)
+        is CommandStep.Commentary -> commentary(context, step.on)
+        is CommandStep.CameraVision -> cameraVision(context, step.question)
+    }
+
+    // --- v18 live vision ---------------------------------------------------
+
+    private fun commentary(context: Context, on: Boolean): StepOutcome {
+        val reply = if (on) {
+            com.aura.aura_ui.livevision.ScreenCommentary.start(context)
+        } else {
+            com.aura.aura_ui.livevision.ScreenCommentary.stop()
+        }
+        val running = com.aura.aura_ui.livevision.ScreenCommentary.isRunning
+        status(
+            if (running) AgentStatusRegistry.Kind.WORK else AgentStatusRegistry.Kind.DONE,
+            if (running) "Commentary on" else "Commentary band",
+        )
+        return StepOutcome(true, reply)
+    }
+
+    private fun cameraVision(context: Context, question: String): StepOutcome {
+        status(AgentStatusRegistry.Kind.SEARCH, "Camera khol rahi hoon…")
+        return runCatching {
+            com.aura.aura_ui.livevision.CameraVisionActivity.open(context, question)
+            StepOutcome(
+                true,
+                "Camera khol diya — jo dikhana hai uski taraf phone karo aur " +
+                    "Capture dabao. Photo save nahi hoga jab tak tum Save nahi " +
+                    "dabaoge.",
+            )
+        }.getOrElse {
+            StepOutcome(
+                false,
+                "Camera screen khul nahi payi (${it.message}). Agent → Command " +
+                    "Center → Live Vision se khol sakte ho.",
+            )
+        }
     }
 
     // --- open app ----------------------------------------------------------
