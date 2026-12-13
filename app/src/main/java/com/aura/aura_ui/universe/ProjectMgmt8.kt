@@ -109,7 +109,7 @@ object ProjectMgmt8 {
         return ProjectPlan8(
             title = cleanTitle,
             goal = goal.trim().ifEmpty { cleanTitle } +
-                "\n(Starter plan from Aura templates — edit tasks to match reality.)",
+                "\n(Starter plan from Iris templates — edit tasks to match reality.)",
             tasks = phases + featureTasks,
             createdAtMillis = nowMillis,
             updatedAtMillis = nowMillis,
