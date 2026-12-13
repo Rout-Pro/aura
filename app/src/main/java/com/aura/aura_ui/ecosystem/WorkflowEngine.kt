@@ -167,7 +167,7 @@ object WorkflowEngine {
                             finish(
                                 WorkflowRunStatus.FAILED,
                                 "Step ${index + 1} failed: \"${step.detail}\" is not a deterministic " +
-                                    "phone command AURA can run safely. Edit the step and retry.",
+                                    "phone command Iris can run safely. Edit the step and retry.",
                             )
                             return
                         }
