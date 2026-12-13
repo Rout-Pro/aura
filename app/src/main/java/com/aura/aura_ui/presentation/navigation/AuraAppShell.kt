@@ -306,39 +306,24 @@ fun AuraAppShell(
                 }
             }
     Box(Modifier.fillMaxSize().ambientGlow()) {
-    Scaffold(
-        containerColor = Color.Transparent,
-        bottomBar = {
-            // The capsule is the app's ONE navigation element: tab icons on
-            // top-level screens, ‹ back · title on subpages (Capsule design).
-            // Remembered so the capsule can skip recomposition while screens
-            // animate. saveState/restoreState preserve each tab's saveable
-            // state (scroll positions, fields) across switches; the guard
-            // makes re-tapping the active tab a no-op instead of a rebuild.
-            val onSelectTab = remember(navController) {
-                { route: String ->
-                    if (navController.currentDestination?.route != route) {
-                        navController.navigate(route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    }
+    // Floating dock (preview v2): the capsule OVERLAYS the content instead
+    // of reserving a Scaffold bottom bar, so screens scroll behind its
+    // translucent liquid glass. Screens carry bottom clearance
+    // (AuraScreenScaffold / Home) so the last row can scroll clear of it.
+    val onSelectTab = remember(navController) {
+        { route: String ->
+            if (navController.currentDestination?.route != route) {
+                navController.navigate(route) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
                 }
             }
-            val onCapsuleBack: () -> Unit = remember(navController) { { navController.navigateUp() } }
-            MonoBottomBar(
-                currentRoute = currentRoute,
-                scheme = scheme,
-                onSelect = onSelectTab,
-                onBack = onCapsuleBack,
-            )
-        },
-    ) { padding ->
+        }
+    }
+    val onCapsuleBack: () -> Unit = remember(navController) { { navController.navigateUp() } }
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
+            modifier = Modifier.fillMaxSize(),
         ) {
             if (state is GateState.UpdateAvailable && state.updateUrl.isNotBlank() && !updateDismissed) {
                 UpdateBanner(
@@ -347,22 +332,44 @@ fun AuraAppShell(
                     onDismiss = { updateDismissed = true },
                 )
             }
+        val shellReducedMotion = rememberReducedMotion()
         NavHost(
             navController = navController,
             startDestination = startDestination,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            // INSTANT transitions, no crossfade/slide: screens sit on a
-            // transparent canvas (glass cards over the scaffold), so any
-            // fade/slide keeps the outgoing screen composed and drawing
-            // under the incoming one — text-over-text ghosting on every
-            // tab switch (user screen recording, 2026-12-12). Instant swap
-            // = one screen on screen, readable on the first frame, zero
-            // overlap. The dock pill spring still animates the switch.
-            enterTransition = { EnterTransition.None },
+            // Fluid but ghost-free transitions (v12): the OUTGOING screen
+            // leaves instantly (ExitTransition.None — the 2026-12-12
+            // text-over-text ghosting came from crossfading two screens),
+            // while the INCOMING screen settles in with a short fade +
+            // 1.5% scale over the ambient background. One screen's text is
+            // ever on screen; reduced motion gets the instant swap.
+            enterTransition = {
+                if (shellReducedMotion) {
+                    EnterTransition.None
+                } else {
+                    androidx.compose.animation.fadeIn(
+                        animationSpec = tween(durationMillis = 180),
+                    ) + androidx.compose.animation.scaleIn(
+                        initialScale = 0.985f,
+                        animationSpec = tween(durationMillis = 220),
+                    )
+                }
+            },
             exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None },
+            popEnterTransition = {
+                if (shellReducedMotion) {
+                    EnterTransition.None
+                } else {
+                    androidx.compose.animation.fadeIn(
+                        animationSpec = tween(durationMillis = 180),
+                    ) + androidx.compose.animation.scaleIn(
+                        initialScale = 0.985f,
+                        animationSpec = tween(durationMillis = 220),
+                    )
+                }
+            },
             popExitTransition = { ExitTransition.None },
         ) {
             // ── Top level ──────────────────────────────────────────────
@@ -624,6 +631,13 @@ fun AuraAppShell(
             }
         }
         }
+    Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+        MonoBottomBar(
+            currentRoute = currentRoute,
+            scheme = scheme,
+            onSelect = onSelectTab,
+            onBack = onCapsuleBack,
+        )
     }
     EdgeLightOverlay(
         settings = edgeSettings,
@@ -794,7 +808,7 @@ private fun CapsuleTabs(
         animationSpec = if (reducedMotion) {
             androidx.compose.animation.core.snap()
         } else {
-            spring(dampingRatio = 0.78f, stiffness = 320f)
+            spring(dampingRatio = 0.72f, stiffness = 340f)
         },
         label = "navHighlight",
     )
