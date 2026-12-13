@@ -69,20 +69,28 @@ class AskUserBroker {
         }
     }
 
-    /** UI answer path. False when [id] is stale (question already resolved/replaced). */
+    /**
+     * UI answer path. False when [id] is stale (question already resolved/replaced).
+     * First decision wins: pending is cleared atomically here, so a racing tap,
+     * voice answer, or dismiss for the same question cannot also land.
+     */
     fun answer(id: String, text: String): Boolean = synchronized(this) {
         val q = _pending.value ?: return false
         if (q.id != id) return false
-        deferred?.complete(AskUserAnswer.Answered(text)) ?: return false
+        val d = deferred ?: return false
+        if (!d.complete(AskUserAnswer.Answered(text))) return false
+        _pending.value = null
         true
     }
 
-    /** UI close-without-answer path. */
+    /** UI close-without-answer path. First decision wins, same as [answer]. */
     fun dismiss(id: String) {
         synchronized(this) {
             val q = _pending.value ?: return
             if (q.id != id) return
-            deferred?.complete(AskUserAnswer.Dismissed)
+            if (deferred?.complete(AskUserAnswer.Dismissed) == true) {
+                _pending.value = null
+            }
         }
     }
 
