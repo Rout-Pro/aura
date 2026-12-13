@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.aura.aura_ui.agent.conversation.PersonaOwner
@@ -244,7 +245,7 @@ fun AuraHomeScreen(
                             // ── THE HERO — one grainy-peach card carrying the voice moment.
                             Box(
                                 modifier = Modifier.auraHomeEnter(1)
-                                    .androidx.compose.ui.graphics.graphicsLayer {
+                                    .graphicsLayer {
                                         // Gentle parallax: the greeting
                                         // drifts slower than the scroll.
                                         translationY = homeScroll.value * 0.08f
