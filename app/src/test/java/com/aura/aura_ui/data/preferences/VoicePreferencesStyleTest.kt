@@ -18,7 +18,14 @@ class VoicePreferencesStyleTest {
 
     private val ctx: Context = RuntimeEnvironment.getApplication()
 
-    @Test fun `default conversation mode is standard`() {
+    @Test fun `default with the female voice is professional`() {
+        // Female — Warm is the default profile, and Professional is its default mode.
+        assertEquals(VoiceProfile.FEMALE, VoicePreferences.profile(ctx))
+        assertEquals(PersonaStyle.PROFESSIONAL, VoicePreferences.personaStyle(ctx))
+    }
+
+    @Test fun `default with another voice is standard`() {
+        VoicePreferences.setProfile(ctx, VoiceProfile.MALE)
         assertEquals(PersonaStyle.STANDARD, VoicePreferences.personaStyle(ctx))
     }
 
@@ -27,7 +34,7 @@ class VoicePreferencesStyleTest {
         assertEquals(PersonaStyle.PROFESSIONAL, VoicePreferences.personaStyle(ctx))
         val prompt = VoicePreferences.promptInstruction(ctx).lowercase()
         assertTrue(prompt.contains("professional mode"))
-        assertTrue(prompt.contains("lead with the answer"))
+        assertTrue(prompt.contains("address the user as boss"))
     }
 
     @Test fun `gf mode persists and reaches the prompt with its fences`() {
@@ -35,8 +42,8 @@ class VoicePreferencesStyleTest {
         assertEquals(PersonaStyle.GF, VoicePreferences.personaStyle(ctx))
         val prompt = VoicePreferences.promptInstruction(ctx).lowercase()
         assertTrue(prompt.contains("gf mode"))
-        assertTrue(prompt.contains("sona, babu or jaan"))
-        assertTrue(prompt.contains("never a real girlfriend"))
+        assertTrue(prompt.contains("your name in this mode is ruby"))
+        assertTrue(prompt.contains("nothing explicit or erotic, ever"))
     }
 
     @Test fun `changing the mode never changes the voice profile`() {
