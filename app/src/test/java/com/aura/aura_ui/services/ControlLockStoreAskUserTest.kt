@@ -1,6 +1,7 @@
 package com.aura.aura_ui.services
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,6 +14,10 @@ import org.junit.Test
  * signal, and the lock's whole job is to treat human signals as the human taking the wheel away.
  * While a question is pending that reading is exactly backwards: the run is stopped and waiting,
  * and the touch is the run proceeding.
+ *
+ * Since v16 a touch during a local run no longer pauses anyway — but it must not stamp a
+ * touch disturbance either, or the turn after the answer opens with a spurious "user
+ * touched the screen, verify" note for the touches that *were* the answer.
  */
 class ControlLockStoreAskUserTest {
 
@@ -22,17 +27,20 @@ class ControlLockStoreAskUserTest {
     ).also { it.noteLocalRunStarted() }
 
     @Test
-    fun `a human signal pauses a driving run when no question is pending`() {
+    fun `a human signal disturbs a driving run when no question is pending`() {
         val lock = store(awaiting = { false })
         lock.onObservedEvent(isHumanSignal = true)
-        assertTrue("the ordinary case must still pause", lock.isPausedByHuman)
+        assertFalse("touch must not pause a local run", lock.isPausedByHuman)
+        assertTrue("the ordinary case must still register", lock.consumeTouchDisturbance() != null)
     }
 
     @Test
-    fun `answering a pending question does not pause the run`() {
+    fun `answering a pending question neither pauses nor disturbs the run`() {
         val lock = store(awaiting = { true })
         lock.onObservedEvent(isHumanSignal = true)
+        lock.onHumanTouch()
         assertFalse("answering must not be read as taking the wheel", lock.isPausedByHuman)
+        assertNull("answering must not flag a disturbance", lock.consumeTouchDisturbance())
     }
 
     /**
@@ -42,20 +50,25 @@ class ControlLockStoreAskUserTest {
     @Test
     fun `every touch while a question is pending is suppressed`() {
         val lock = store(awaiting = { true })
-        repeat(6) { lock.onObservedEvent(isHumanSignal = true) }
+        repeat(6) {
+            lock.onObservedEvent(isHumanSignal = true)
+            lock.onHumanTouch()
+        }
         assertFalse(lock.isPausedByHuman)
+        assertNull(lock.consumeTouchDisturbance())
     }
 
-    /** Once the question resolves, the lock goes straight back to protecting the user. */
+    /** Once the question resolves, touch detection goes straight back to protecting the run. */
     @Test
-    fun `the lock re-arms as soon as the question is answered`() {
+    fun `touch detection re-arms as soon as the question is answered`() {
         var pending = true
         val lock = store(awaiting = { pending })
         lock.onObservedEvent(isHumanSignal = true)
-        assertFalse(lock.isPausedByHuman)
+        assertNull(lock.consumeTouchDisturbance())
 
         pending = false
         lock.onObservedEvent(isHumanSignal = true)
-        assertTrue("suppression must not outlive the question", lock.isPausedByHuman)
+        assertFalse(lock.isPausedByHuman)
+        assertTrue("suppression must not outlive the question", lock.consumeTouchDisturbance() != null)
     }
 }
