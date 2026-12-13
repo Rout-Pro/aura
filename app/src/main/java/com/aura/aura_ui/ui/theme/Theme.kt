@@ -51,7 +51,7 @@ private val AppleDarkColorScheme = darkColorScheme(
     onSurfaceVariant = AppleColors.LabelDark.Secondary,
     
     // Background — Pure black
-    background = Color(0xFF050507), // preview --bg
+    background = Color(0xFF05070D), // deep navy-black; sync: LiquidGlass.Bg/Capsule.canvas/Mono.Canvas
     onBackground = AppleColors.LabelDark.Primary,
     
     // Outline and borders
