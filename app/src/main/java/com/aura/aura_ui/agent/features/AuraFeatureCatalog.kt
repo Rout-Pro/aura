@@ -368,15 +368,38 @@ object AuraFeatureCatalog {
         }
     }
 
-    /** Compact catalog for the voice system prompt: answer feature questions ONLY from this. */
-    fun promptSection(): String = buildString {
+    /**
+     * Compact catalog for the voice system prompt: answer feature questions ONLY from this.
+     *
+     * @param accessibilityOn the accessibility service's real on/off state at session start, or
+     *  null when unknown. Injected because without it the model guessed "setup adhura" and
+     *  refused even app-opening, which never needed accessibility (v16 audit).
+     */
+    fun promptSection(accessibilityOn: Boolean? = null): String = buildString {
         append("# What is inside AURA (answer feature questions ONLY from this list)\n")
         append("If the user asks what features you have, what a feature is, or how to use one, ")
         append("answer from this list and nothing else. Never invent a feature. ")
         append("Items marked [NEEDS SETUP IF NOT CONFIGURED] need the user's own key/setup; ")
         append("whether it is already configured is a live check — never claim either way from this list, ")
-        append("route the user's exact words through ask_aura/drive_phone for a checked answer. ")
-        append("To switch a feature on, route through ask_aura/drive_phone with the user's exact words.\n")
+        append("route the user's exact words through ask_aura for a checked answer. ")
+        append("To switch a feature on, route through ask_aura with the user's exact words. ")
+        // The guard: setup labels describe ONLY those features. Unqualified, they primed the
+        // model to treat "setup" as a general reason to refuse phone tasks.
+        append("Those setup labels apply only to the marked features themselves — they are ")
+        append("never a reason to refuse or delay opening an app or any other phone task.\n")
+        when (accessibilityOn) {
+            true -> append(
+                "Accessibility is currently ON, so reading and tapping inside apps is available.\n",
+            )
+            false -> append(
+                "Accessibility is currently OFF. That only limits reading and tapping inside " +
+                    "apps. Opening apps, volume, torch, alarms and timers still work — never " +
+                    "refuse or delay those because accessibility is off, and never call the " +
+                    "setup incomplete as a reason not to try them. Mention switching " +
+                    "accessibility on only when a task truly needs work inside an app.\n",
+            )
+            null -> Unit
+        }
         all.forEach { f ->
             append("- ").append(f.name).append(": ").append(f.description)
             append(" (").append(f.howTo).append(')')
