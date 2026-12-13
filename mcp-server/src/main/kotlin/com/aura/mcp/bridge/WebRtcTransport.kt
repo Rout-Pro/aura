@@ -225,6 +225,17 @@ class WebRtcTransport(
         return status()
     }
 
+    /**
+     * Rotates the pairing PIN on the user's request (MCP Center "New Code"). The new PIN
+     * reaches the UI through [onStatusChanged] (via [PinGate.onPinChanged]); any pair
+     * command copied earlier stops working. Null once [close]d — there is no live PIN
+     * to rotate. The lockout/failure state is untouched; see [PinGate.rotate].
+     */
+    fun rotatePin(): String? {
+        if (closed) return null
+        return pinGate.rotate()
+    }
+
     private fun status() = LanStatus(pinGate.pin, server?.port ?: 0, network.lanAddresses())
 
     private fun publishStatus() {
