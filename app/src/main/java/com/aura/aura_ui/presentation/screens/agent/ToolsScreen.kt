@@ -3,7 +3,6 @@ package com.aura.aura_ui.presentation.screens.agent
 import com.aura.aura_ui.presentation.components.liquidGlass
 import com.aura.aura_ui.presentation.components.dockBottomClearance
 
-import com.aura.aura_ui.presentation.components.ambientGlow
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -23,7 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -89,8 +88,7 @@ fun ToolsScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .ambientGlow(),
+            .fillMaxSize(), // shell paints the ambient backdrop; no double glow
     ) {
         // Back is owned by the global capsule nav bar — no redundant top-bar back.
         MonoTopBar(
@@ -99,7 +97,7 @@ fun ToolsScreen(
             scheme = scheme,
         )
 
-        Row(modifier = Modifier.padding(horizontal = 16.dp)) {
+        Row(modifier = Modifier.padding(horizontal = Mono.ScreenH)) {
             MonoSegmented(
                 options = listOf("All", "Read", "Write"),
                 selectedIndex = filter,
@@ -113,7 +111,7 @@ fun ToolsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = Mono.ScreenH),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 bottom = dockBottomClearance(),
             ),
@@ -181,7 +179,7 @@ fun ToolsScreen(
 @Composable
 private fun RecordableVoiceRow(scheme: MonoScheme) {
     val context = LocalContext.current
-    val recordable by RecordableVoiceStore.enabled.collectAsState()
+    val recordable by RecordableVoiceStore.enabled.collectAsStateWithLifecycle()
 
     Surface(shape = Mono.ShapeCard, color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(Mono.ShapeCard)) {
         Row(
@@ -225,7 +223,7 @@ private fun RecordableVoiceRow(scheme: MonoScheme) {
 private fun DeveloperModeSection(scheme: MonoScheme) {
     val context = LocalContext.current
     remember(context) { DeveloperModeStore.hydrate(context) }
-    val enabled by DeveloperModeStore.enabled.collectAsState()
+    val enabled by DeveloperModeStore.enabled.collectAsStateWithLifecycle()
 
     Column {
         Text(
@@ -340,7 +338,7 @@ private fun DeveloperModeSection(scheme: MonoScheme) {
 private fun UiStreamRow(scheme: MonoScheme) {
     val context = LocalContext.current
     remember(context) { UiStreamStore.hydrate(context) }
-    val on by UiStreamStore.enabled.collectAsState()
+    val on by UiStreamStore.enabled.collectAsStateWithLifecycle()
 
     Surface(shape = Mono.ShapeCard, color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(Mono.ShapeCard)) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -404,7 +402,7 @@ private fun UiStreamRow(scheme: MonoScheme) {
 @Composable
 private fun ReadScreenImageRow(scheme: MonoScheme) {
     val context = LocalContext.current
-    val on by ReadScreenImageStore.enabled.collectAsState()
+    val on by ReadScreenImageStore.enabled.collectAsStateWithLifecycle()
     Row(
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
