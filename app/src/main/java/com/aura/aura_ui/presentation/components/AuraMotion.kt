@@ -91,19 +91,32 @@ fun Modifier.auraPressScale(
 fun Modifier.auraEnter(delayMillis: Int = 0): Modifier = this
 
 /**
+ * Process-wide latch: the Home entrance plays once per cold start, never on
+ * a tab return. NavHost disposes Home's composition when another tab is
+ * selected, so without this every return to Home replayed the stagger from
+ * 35% alpha — the screen visibly dimmed and re-rose on each switch, which
+ * read as the tab-switch dim flash/jank in the v15 video.
+ */
+private var homeEntrancePlayed = false
+
+/**
  * One-shot staggered entrance for the Home screen's fixed groups (preview
  * `.rise`): a short spring rise + fade, [index] × 55ms apart. Unlike the old
  * list entry animation this is only for content that never recycles, so it
  * cannot replay mid-scroll. Starts at 35% alpha (readable on frame one),
  * reads its value in the layer phase only, and is a no-op under reduced
- * motion.
+ * motion and on every Home visit after the first (see [homeEntrancePlayed]).
  */
 @Composable
 fun Modifier.auraHomeEnter(index: Int): Modifier {
     val reducedMotion = rememberReducedMotion()
-    val progress = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val alreadyPlayed = remember { homeEntrancePlayed }
+    val progress = remember {
+        Animatable(if (reducedMotion || alreadyPlayed) 1f else 0f)
+    }
     LaunchedEffect(Unit) {
-        if (reducedMotion) return@LaunchedEffect
+        if (reducedMotion || alreadyPlayed) return@LaunchedEffect
+        homeEntrancePlayed = true
         delay(index * 55L)
         progress.animateTo(
             targetValue = 1f,
