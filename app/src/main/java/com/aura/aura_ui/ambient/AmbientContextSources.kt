@@ -278,7 +278,7 @@ object AmbientContextSources {
                             MemoryType.USER -> Triple(
                                 ContextSourceKind.MEMORY,
                                 EvidenceClass.VERIFIED,
-                                "What you told AURA",
+                                "What you told Iris",
                             )
                             MemoryType.FEEDBACK -> Triple(
                                 ContextSourceKind.PREFERENCE,
@@ -326,7 +326,7 @@ object AmbientContextSources {
                 AmbientContextItem(
                     id = "preference:identity",
                     kind = ContextSourceKind.PREFERENCE,
-                    title = "AURA voice and language preferences",
+                    title = "Iris voice and language preferences",
                     text = "Voice profile ${VoicePreferences.profile(app).displayLabel}, " +
                         "language ${VoicePreferences.language(app).label}, " +
                         "persona warmth ${VoicePreferences.personaIntensity(app)}",
@@ -352,7 +352,7 @@ object AmbientContextSources {
                         text = suggestion.why,
                         atEpochMs = nowEpochMs,
                         evidence = EvidenceClass.PREDICTION,
-                        sourceLabel = "AURA prediction",
+                        sourceLabel = "Iris prediction",
                         weight = 0.8,
                     ),
                 )
