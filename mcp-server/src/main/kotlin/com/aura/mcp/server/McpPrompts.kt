@@ -93,7 +93,7 @@ private fun String?.orEmptyPlaceholder(): String = this?.takeIf { it.isNotBlank(
 private fun automateTaskRunbook(goal: String): String = """
     Goal: $goal
 
-    Drive the AURA device with this loop. ONE consequential action per turn; the
+    Drive the Iris device with this loop. ONE consequential action per turn; the
     screen is ground truth, so re-read it each step.
 
     1. Identify the target app. If you only have a name, call lookup_app.
