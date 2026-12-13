@@ -86,6 +86,44 @@ class OemCompatTest {
         assertTrue(steps.contains("pop-up", ignoreCase = true))
     }
 
+    @Test
+    fun `vivo needs exactly three extra steps in order`() {
+        assertTrue(OemCompat.hasHiddenOverlayGate(Oem.VIVO))
+        val steps = OemCompat.overlayFixSteps(Oem.VIVO)!!
+        assertEquals(3, steps.size)
+        assertTrue(steps[0].contains("Floating windows"))
+        assertTrue(steps[1].contains("Autostart"))
+        assertTrue(steps[2].contains("Battery"))
+    }
+
+    @Test
+    fun `vivo step taps only where a real settings screen exists`() {
+        val items = OemCompat.overlayFixStepItems(Oem.VIVO)!!
+        assertEquals(
+            listOf(
+                OemStepAction.OVERLAY_SETTINGS,
+                OemStepAction.AUTOSTART_SETTINGS,
+                // Battery step: no intent opens vivo's high-background-power
+                // list, so it must stay text-only — never a fake tap.
+                null,
+            ),
+            items.map { it.action },
+        )
+    }
+
+    @Test
+    fun `structured steps match plain steps for every OEM`() {
+        // One source for the expandable Settings steps and the plain
+        // Check Permissions note: texts and counts can never drift.
+        Oem.entries.forEach { oem ->
+            assertEquals(
+                "$oem structured/plain steps diverged",
+                OemCompat.overlayFixSteps(oem),
+                OemCompat.overlayFixStepItems(oem)?.map { it.text },
+            )
+        }
+    }
+
     // ── Settings component candidates ─────────────────────────────────────
 
     @Test
