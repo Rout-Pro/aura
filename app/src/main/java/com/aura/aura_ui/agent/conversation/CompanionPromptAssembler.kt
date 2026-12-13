@@ -60,6 +60,9 @@ class CompanionPromptAssembler(
         val style = runCatching { memory.styleNotes() }.getOrDefault(emptyList())
         return buildString {
             append(Persona.text(ownerName, style, languages, style = personaStyle))
+            append("\n\n").append(
+                com.aura.aura_ui.agent.features.AuraFeatureCatalog.promptSection(),
+            )
             if (voiceInstruction.isNotBlank()) append("\n\n").append(voiceInstruction)
             if (tail.isNotBlank()) append("\n\n# Context I remember\n").append(tail)
             if (!briefing.isNullOrBlank()) append("\n\n").append(briefing)
