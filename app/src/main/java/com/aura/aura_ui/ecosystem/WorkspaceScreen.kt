@@ -21,7 +21,7 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,15 +56,15 @@ fun WorkspaceScreen(
             RecentCommandsStore.hydrate(context)
         }
     }
-    val projects by EcosystemStore.projects.collectAsState()
-    val tasks by EcosystemStore.tasks.collectAsState()
-    val notes by EcosystemStore.notes.collectAsState()
-    val research by EcosystemStore.research.collectAsState()
-    val documents by EcosystemStore.documents.collectAsState()
-    val creative by EcosystemStore.creative.collectAsState()
-    val workflows by EcosystemStore.workflows.collectAsState()
-    val links by EcosystemStore.links.collectAsState()
-    val recentCommands by RecentCommandsStore.commands.collectAsState()
+    val projects by EcosystemStore.projects.collectAsStateWithLifecycle()
+    val tasks by EcosystemStore.tasks.collectAsStateWithLifecycle()
+    val notes by EcosystemStore.notes.collectAsStateWithLifecycle()
+    val research by EcosystemStore.research.collectAsStateWithLifecycle()
+    val documents by EcosystemStore.documents.collectAsStateWithLifecycle()
+    val creative by EcosystemStore.creative.collectAsStateWithLifecycle()
+    val workflows by EcosystemStore.workflows.collectAsStateWithLifecycle()
+    val links by EcosystemStore.links.collectAsStateWithLifecycle()
+    val recentCommands by RecentCommandsStore.commands.collectAsStateWithLifecycle()
 
     var tab by remember { mutableStateOf(WorkspaceTab.PROJECTS) }
     var newProjectName by remember { mutableStateOf("") }
