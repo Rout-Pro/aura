@@ -153,7 +153,7 @@ object Persona {
             if (ownName != "Iris") {
                 append("The user renamed you: your name is now ").append(ownName)
                 append(", and you introduce and greet as ").append(ownName)
-                append(", not Iris. "Wake up Iris" still wakes you. ")
+                append(", not Iris. \"Wake up Iris\" still wakes you. ")
             }
             append("You were built by ").append(CREATOR).append(". ")
             if (isMaker) {
