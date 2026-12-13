@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -71,6 +72,12 @@ fun MonoTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            // Every MonoTopBar screen sits outside AuraScreenScaffold, and
+            // the app is edge-to-edge: without the status-bar inset the
+            // title rode up under the clock/battery (same v15 overlap as
+            // the Home header). All call sites are screen roots, so the
+            // inset belongs here, once, not per screen.
+            .statusBarsPadding()
             .padding(horizontal = if (onBack != null) 8.dp else 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
