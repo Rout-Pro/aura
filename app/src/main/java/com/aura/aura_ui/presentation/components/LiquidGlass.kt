@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 
@@ -122,8 +123,12 @@ object LiquidGlass {
      * Do not lower these alphas toward the card fills above: that is exactly
      * the see-through dock the v15 video showed.
      */
-    val FrostedTop: Color = Color(0xFF1B1B21).copy(alpha = 0.92f)
-    val FrostedBottom: Color = Color(0xFF101014).copy(alpha = 0.88f)
+    // Deep navy, not grey (v18 screenshot verdict: the old 0x1B1B21 base
+    // under a 13% white strong-brush + 14% sheen stacked into a pale grey
+    // slab). Alpha stays high because there is no backdrop blur: ~12% of
+    // what scrolls behind survives as a colour hint, never readable text.
+    val FrostedTop: Color = Color(0xFF151B2E).copy(alpha = 0.90f)
+    val FrostedBottom: Color = Color(0xFF0A0E1A).copy(alpha = 0.87f)
     val frostedBrush: Brush = Brush.verticalGradient(
         colors = listOf(FrostedTop, FrostedBottom),
     )
@@ -149,7 +154,54 @@ object LiquidGlass {
 fun Modifier.frostedGlass(shape: Shape = LiquidGlass.ShapePill): Modifier = this
     .clip(shape)
     .background(LiquidGlass.frostedBrush)
-    .liquidGlass(shape, strong = true)
+    // Deliberately NOT liquidGlass(strong = true): stacking its 13% white
+    // fill + sheen + sweep over the frosted base is what turned the dock
+    // pale grey in the v17 screenshot. One quiet sheen + the preview's
+    // 17% hairline is enough for the glass to read.
+    .drawWithCache {
+        val sheenBrush = Brush.verticalGradient(
+            colors = listOf(Color(0x1AFFFFFF), Color.Transparent),
+            startY = 0f,
+            endY = size.height * 0.42f,
+        )
+        onDrawBehind {
+            drawRect(brush = sheenBrush)
+            drawLine(
+                color = Color(0x40FFFFFF),
+                start = Offset(0f, 0.5f),
+                end = Offset(size.width, 0.5f),
+                strokeWidth = 1f,
+            )
+        }
+    }
+    .border(1.dp, Color(0x2BFFFFFF), shape)
+
+/**
+ * Floating dock geometry — the Gemini preview's numbers, one place only
+ * (preview `.dock`: left/right 16, height 68, padding 6; `.dock-pill`
+ * top/bottom 6). Height is 64 here, a touch more compact than the
+ * preview's 68 so nothing reads oversized on the phone (v17 verdict),
+ * with the same 6dp inner padding so the selected pill keeps its inset.
+ * AuraAppShell lays the dock out with these; AuraScreenScaffold derives
+ * scroll clearance from them, so the two can never drift apart.
+ */
+object DockGeometry {
+    /** Gap from each screen edge — the dock never spans full width. */
+    val SideMargin: Dp = 16.dp
+    /** Gap above the system navigation-bar inset. */
+    val BottomMargin: Dp = 14.dp
+    val Height: Dp = 64.dp
+    /** Inner padding around the tab row / selected pill. */
+    val InnerPadding: Dp = 6.dp
+    /** Selected pill height: capsule minus inner padding top+bottom. */
+    val PillHeight: Dp = Height - InnerPadding * 2
+    /** Breathing room between the dock's top edge and scrolled content. */
+    val ClearanceGap: Dp = 18.dp
+
+    /** Total bottom space screens reserve: inset + margin + dock + gap. */
+    fun clearanceFor(navBarBottom: Dp): Dp =
+        navBarBottom + BottomMargin + Height + ClearanceGap
+}
 
 /**
  * Frosted-glass surface: translucent gradient fill, 1px hairline border and
