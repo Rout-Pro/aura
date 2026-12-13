@@ -9,12 +9,13 @@ import org.junit.Test
 
 class OrbThemeAndLipSyncTest {
 
-    @Test fun `classic is the default and unknown values fall back to it`() {
-        assertEquals(OrbTheme.CLASSIC, OrbTheme.fromStored(null))
-        assertEquals(OrbTheme.CLASSIC, OrbTheme.fromStored(""))
-        assertEquals(OrbTheme.CLASSIC, OrbTheme.fromStored("something-else"))
+    @Test fun `character is the default and unknown values fall back to it`() {
+        assertEquals(OrbTheme.CHARACTER, OrbTheme.fromStored(null))
+        assertEquals(OrbTheme.CHARACTER, OrbTheme.fromStored(""))
+        assertEquals(OrbTheme.CHARACTER, OrbTheme.fromStored("something-else"))
+        assertEquals(OrbTheme.CLASSIC, OrbTheme.fromStored("CLASSIC"))
         assertEquals(OrbTheme.HUD_REACTOR, OrbTheme.fromStored("HUD_REACTOR"))
-        assertEquals(OrbTheme.CLASSIC, OrbTheme.entries.first())
+        assertEquals(OrbTheme.CHARACTER, OrbTheme.entries.first())
     }
 
     @Test fun `hud ring listening colour is green`() {
