@@ -1,6 +1,7 @@
 package com.aura.aura_ui.presentation.screens
 
 import com.aura.aura_ui.presentation.components.ambientGlow
+import com.aura.aura_ui.presentation.components.dockBottomClearance
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -130,7 +131,7 @@ fun McpSessionLogScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = dockBottomClearance()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(sessions, key = { it.sessionId }) { session ->
@@ -150,7 +151,6 @@ fun McpSessionLogScreen(
                     },
                 )
             }
-            item { Spacer(Modifier.height(24.dp)) }
         }
     }
 }
