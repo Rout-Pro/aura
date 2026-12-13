@@ -7,10 +7,10 @@ class HomeScaleTest {
 
     @Test
     fun `tall phone grows the home, short phone shrinks it, both clamped`() {
-        // Design height is 600dp since the Try Saying buttons replaced
-        // the taller marquee arc + caption.
-        assertEquals(1f, homeScale(bodyHeightDp = 600f, widthDp = 360f), 0.001f)
-        assertEquals(1.25f, homeScale(bodyHeightDp = 750f, widthDp = 360f), 0.01f)
+        // Design height is 690dp since the app flow strip returned
+        // below Try Saying (v18).
+        assertEquals(1f, homeScale(bodyHeightDp = 690f, widthDp = 360f), 0.001f)
+        assertEquals(1.25f, homeScale(bodyHeightDp = 862.5f, widthDp = 360f), 0.01f)
         assertEquals(1.3f, homeScale(bodyHeightDp = 2000f, widthDp = 600f), 0.001f)
         assertEquals(0.8f, homeScale(bodyHeightDp = 300f, widthDp = 360f), 0.001f)
     }
