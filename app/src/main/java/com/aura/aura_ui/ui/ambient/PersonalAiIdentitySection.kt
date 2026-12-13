@@ -396,6 +396,9 @@ fun PersonalAiIdentityRoute(onBack: () -> Unit, onOpenVoiceSettings: () -> Unit)
                         PersonalityStyle.PROFESSIONAL -> PersonaStyle.PROFESSIONAL
                         PersonalityStyle.RUBY -> PersonaStyle.GF
                         PersonalityStyle.STANDARD -> PersonaStyle.STANDARD
+                        PersonalityStyle.BUTLER -> PersonaStyle.BUTLER
+                        PersonalityStyle.DARK -> PersonaStyle.DARK
+                        PersonalityStyle.DOST -> PersonaStyle.DOST
                     },
                 )
             }
@@ -486,6 +489,9 @@ private fun loadIdentityState(context: Context): PersonalAiIdentityState {
             PersonaStyle.PROFESSIONAL -> PersonalityStyle.PROFESSIONAL
             PersonaStyle.GF -> PersonalityStyle.RUBY
             PersonaStyle.STANDARD -> PersonalityStyle.STANDARD
+            PersonaStyle.BUTLER -> PersonalityStyle.BUTLER
+            PersonaStyle.DARK -> PersonalityStyle.DARK
+            PersonaStyle.DOST -> PersonalityStyle.DOST
         },
         languageOptions = VoiceLanguage.entries.map {
             IdentityOption(it.name, it.label, it.blurb)
