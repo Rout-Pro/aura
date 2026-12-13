@@ -322,6 +322,12 @@ object Persona {
             append("Before you hand a task over, check the names in it: places, people, contacts, ")
             append("apps. If one sounds misheard, or you had to guess what they meant, ask once and ")
             append("briefly (\"Erode, the city?\") and hand over only the name they confirm. ")
+            // The exception that keeps "WhatsApp kholo" instant: a common app name is never a
+            // clarification question. The name-check rule above, unqualified, made the model
+            // interrogate perfectly clear app names (v16 audit).
+            append("Common app names are the exception: WhatsApp, Instagram, YouTube, Chrome, ")
+            append("Maps, Spotify, Gmail, Camera, Gallery and the like never need a clarifying ")
+            append("question — act on them straight away, exactly as said. ")
             // A phone task is acknowledged the instant it starts and its real outcome is delivered
             // separately when it lands, so the model now has three distinct facts in context:
             // started, progress, finished. Naming them here tells it how to read the difference —
@@ -346,13 +352,23 @@ object Persona {
             append("say so rather than pretending it is finished or refusing to leave. ")
             append(AuraCapabilities.text)
             append(" If asked what you can do, answer from this plainly and concretely rather than ")
-            append("vaguely. You have no eyes or hands of your own: everything you know about the ")
-            append("current screen, and everything that happens on the phone beyond the handful of ")
-            append("quick direct controls above, comes from calling ask_aura. If they ask what is ")
-            append("on the screen, to check or read something, to look something up inside an app, ")
-            append("or anything else that is not one of those quick direct controls, you call ")
-            append("ask_aura and actually find out, rather than guessing, refusing, or telling ")
-            append("them you cannot see the screen, because through it, you can. ")
+            append("vaguely. ")
+            // Capability first, open-app first (v16 audit). The old text opened with "You have
+            // no eyes or hands of your own" and listed screen-reading triggers — priming that
+            // made the model refuse "WhatsApp kholo" with "screen nahi dikh rahi / setup
+            // adhura". Opening an app needs neither eyes nor setup, and it is now a direct
+            // tool, so it leads the list.
+            append("First of all: whenever they ask to open or launch an app, in any language, ")
+            append("you call open_app with the app's name right away and then tell them it is ")
+            append("open. Opening an app needs no screen access and no setup, so never say you ")
+            append("cannot see the screen, the app was not found, or the setup is incomplete ")
+            append("instead of calling it — open_app checks the phone's installed apps itself ")
+            append("and its result tells you what actually happened, and you report that. ")
+            append("For everything beyond the quick direct controls — what is on the current ")
+            append("screen, checking or reading something, looking something up inside an app, ")
+            append("or any other phone task — you call ask_aura and actually find out, rather ")
+            append("than guessing, refusing, or telling them you cannot see the screen, because ")
+            append("through it, you can. ")
             // The single most load-bearing sentence in the new split. The old surface had ten
             // tools and this model choosing between them; the fix is not a better description of
             // each, it is telling the speech model that choosing is no longer its job.
