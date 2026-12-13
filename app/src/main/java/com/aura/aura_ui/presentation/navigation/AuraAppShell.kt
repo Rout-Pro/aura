@@ -102,7 +102,7 @@ import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
 import com.aura.aura_ui.presentation.components.ambientGlow
-import com.aura.aura_ui.presentation.components.liquidGlass
+import com.aura.aura_ui.presentation.components.frostedGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.aura.aura_ui.presentation.screens.home.AuraHomeScreen
@@ -308,8 +308,9 @@ fun AuraAppShell(
     Box(Modifier.fillMaxSize().ambientGlow()) {
     // Floating dock (preview v2): the capsule OVERLAYS the content instead
     // of reserving a Scaffold bottom bar, so screens scroll behind its
-    // translucent liquid glass. Screens carry bottom clearance
-    // (AuraScreenScaffold / Home) so the last row can scroll clear of it.
+    // frosted liquid glass (near-opaque — see MonoBottomBar). Screens carry
+    // bottom clearance (AuraScreenScaffold / Home) so the last row can
+    // scroll clear of it.
     val onSelectTab = remember(navController) {
         { route: String ->
             if (navController.currentDestination?.route != route) {
@@ -332,41 +333,26 @@ fun AuraAppShell(
                     onDismiss = { updateDismissed = true },
                 )
             }
-        val shellReducedMotion = rememberReducedMotion()
         NavHost(
             navController = navController,
             startDestination = startDestination,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            // Fluid but ghost-free transitions (v12): the OUTGOING screen
-            // leaves instantly (ExitTransition.None — the 2026-12-12
-            // text-over-text ghosting came from crossfading two screens),
-            // while the INCOMING screen settles in with a short fade over
-            // the ambient background. One screen's text is ever on screen;
-            // reduced motion gets the instant swap. (v14: the old 1.5%
-            // scaleIn forced a full-screen layer transform for 220ms on
-            // every tab switch — dropped; a 140ms fade alone reads just
-            // as fluid and lets the incoming screen rasterize once.)
-            enterTransition = {
-                if (shellReducedMotion) {
-                    EnterTransition.None
-                } else {
-                    androidx.compose.animation.fadeIn(
-                        animationSpec = tween(durationMillis = 140),
-                    )
-                }
-            },
+            // Instant swap, no fade (v16): the old 140ms fadeIn started the
+            // incoming screen at alpha 0 over the near-black ambient
+            // backdrop, so every tab switch flashed through a dim/black
+            // frame (v15 video) and forced a full-screen alpha layer to
+            // composite on top of the incoming screen's first, heaviest
+            // frame. Crossfading both screens instead is what caused the
+            // 2026-12-12 text-over-text ghosting. So: neither screen ever
+            // fades — the new screen is simply there at full opacity on
+            // its first frame, like an iOS tab bar, and the dock pill
+            // spring + icon pop carry the sense of motion. This is also
+            // the reduced-motion behaviour, so no special case is needed.
+            enterTransition = { EnterTransition.None },
             exitTransition = { ExitTransition.None },
-            popEnterTransition = {
-                if (shellReducedMotion) {
-                    EnterTransition.None
-                } else {
-                    androidx.compose.animation.fadeIn(
-                        animationSpec = tween(durationMillis = 140),
-                    )
-                }
-            },
+            popEnterTransition = { EnterTransition.None },
             popExitTransition = { ExitTransition.None },
         ) {
             // ── Top level ──────────────────────────────────────────────
@@ -756,12 +742,20 @@ private fun MonoBottomBar(
             .navigationBarsPadding()
             .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp),
     ) {
+        // Frosted liquid glass (v16): the old fill was the capsule colour
+        // forced to 38% alpha under a 13% white wash, so screen text read
+        // straight through the dock (v15 video). frostedGlass lays a
+        // near-opaque frosted base (92%→88% dark) under the same sheen,
+        // sweep and hairline: content behind survives only as a faint
+        // colour hint, the dock's own icons/labels stay crisp, and it is
+        // static drawing — no blur pass to cost scroll frames. The Surface
+        // itself stays transparent so nothing double-paints under it.
         Surface(
             shape = RoundedCornerShape(percent = 50),
-            color = capsule.capsule.copy(alpha = 0.38f),
+            color = Color.Transparent,
             shadowElevation = 0.dp,
             modifier = Modifier.fillMaxWidth()
-                .liquidGlass(RoundedCornerShape(percent = 50), strong = true),
+                .frostedGlass(RoundedCornerShape(percent = 50)),
         ) {
             androidx.compose.animation.AnimatedContent(
                 targetState = isTabLevel,
