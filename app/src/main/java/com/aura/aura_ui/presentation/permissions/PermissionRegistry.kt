@@ -72,7 +72,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "microphone",
             title = "Microphone",
-            why = "Lets AURA hear your voice commands and talk with you.",
+            why = "Lets Iris hear your voice commands and talk with you.",
             tier = 1,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = listOf(Manifest.permission.RECORD_AUDIO),
@@ -81,7 +81,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "overlay",
             title = "Display over other apps",
-            why = "Lets AURA show its chat bubble over the app you are using.",
+            why = "Lets Iris show its chat bubble over the app you are using.",
             tier = 1,
             kind = PermissionKind.SPECIAL,
             isGranted = { Settings.canDrawOverlays(it) },
@@ -98,7 +98,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "accessibility",
             title = "Accessibility service",
-            why = "Lets AURA read the screen and tap, swipe and type for you. Banking and payment apps are always blocked.",
+            why = "Lets Iris read the screen and tap, swipe and type for you. Banking and payment apps are always blocked.",
             tier = 1,
             kind = PermissionKind.SPECIAL,
             isGranted = { ctx ->
@@ -126,7 +126,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "notifications",
             title = "Notifications",
-            why = "Lets AURA update you on task progress while it works in the background.",
+            why = "Lets Iris update you on task progress while it works in the background.",
             tier = 1,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = if (Build.VERSION.SDK_INT >= 33) {
@@ -143,7 +143,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "contacts",
             title = "Contacts",
-            why = "Lets AURA find a contact's number on this phone. Numbers never leave your device.",
+            why = "Lets Iris find a contact's number on this phone. Numbers never leave your device.",
             tier = 2,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = listOf(Manifest.permission.READ_CONTACTS),
@@ -152,7 +152,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "files",
             title = "Photos, media & files",
-            why = "Lets AURA search and open your photos and files when you ask.",
+            why = "Lets Iris search and open your photos and files when you ask.",
             tier = 2,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = if (Build.VERSION.SDK_INT >= 33) {
@@ -179,7 +179,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "notification_access",
             title = "Notification access",
-            why = "Lets AURA read and reply to notifications for you. Banking and security alerts are always filtered out.",
+            why = "Lets Iris read and reply to notifications for you. Banking and security alerts are always filtered out.",
             tier = 2,
             kind = PermissionKind.SPECIAL,
             isGranted = {
@@ -189,7 +189,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "camera",
             title = "Camera",
-            why = "Lets AURA use the camera and flashlight when a task needs them.",
+            why = "Lets Iris use the camera and flashlight when a task needs them.",
             tier = 2,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = listOf(Manifest.permission.CAMERA),
@@ -198,7 +198,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "location",
             title = "Location",
-            why = "Lets AURA answer location questions and share your location when you ask.",
+            why = "Lets Iris answer location questions and share your location when you ask.",
             tier = 2,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = listOf(
@@ -214,7 +214,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "exact_alarms",
             title = "Alarms & reminders",
-            why = "Lets AURA set alarms and reminders at the exact time you ask.",
+            why = "Lets Iris set alarms and reminders at the exact time you ask.",
             tier = 2,
             kind = PermissionKind.SPECIAL,
             isGranted = { ctx ->
@@ -228,7 +228,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "battery",
             title = "Unrestricted battery",
-            why = "Lets AURA keep long tasks running while the screen is off.",
+            why = "Lets Iris keep long tasks running while the screen is off.",
             tier = 2,
             kind = PermissionKind.SPECIAL,
             isGranted = { ctx ->
@@ -238,8 +238,8 @@ object PermissionRegistry {
         ),
         AuraPermission(
             id = "aura_keyboard",
-            title = "AURA Keyboard",
-            why = "Lets AURA type in apps where standard typing does not work. It never reads what you type.",
+            title = "Iris Keyboard",
+            why = "Lets Iris type in apps where standard typing does not work. It never reads what you type.",
             tier = 1,
             kind = PermissionKind.SPECIAL,
             isGranted = { ctx -> isAuraKeyboardEnabled(ctx) },
@@ -257,7 +257,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "sms",
             title = "SMS (Remote SMS)",
-            why = "Lets Remote SMS receive owner commands and send replies. Only your saved owner number can command AURA.",
+            why = "Lets Remote SMS receive owner commands and send replies. Only your saved owner number can command Iris.",
             tier = 2,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = listOf(
@@ -276,7 +276,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "bluetooth",
             title = "Bluetooth",
-            why = "Lets AURA route voice to your Bluetooth earbuds or speaker and check Bluetooth state.",
+            why = "Lets Iris route voice to your Bluetooth earbuds or speaker and check Bluetooth state.",
             tier = 2,
             kind = PermissionKind.RUNTIME,
             runtimePermissions = if (Build.VERSION.SDK_INT >= 31) {
@@ -291,7 +291,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "usage_access",
             title = "Usage access",
-            why = "Lets AURA show screen-time and app-usage in Device Intelligence and the daily briefing.",
+            why = "Lets Iris show screen-time and app-usage in Device Intelligence and the daily briefing.",
             tier = 2,
             kind = PermissionKind.SPECIAL,
             isGranted = { ctx ->
@@ -306,7 +306,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "modify_settings",
             title = "Modify system settings",
-            why = "Lets AURA change brightness and similar system settings when you ask.",
+            why = "Lets Iris change brightness and similar system settings when you ask.",
             tier = 2,
             kind = PermissionKind.SPECIAL,
             isGranted = { Settings.System.canWrite(it) },
@@ -314,7 +314,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "dnd_access",
             title = "Do Not Disturb access",
-            why = "Lets AURA turn Do Not Disturb on or off when you ask.",
+            why = "Lets Iris turn Do Not Disturb on or off when you ask.",
             tier = 2,
             kind = PermissionKind.SPECIAL,
             isGranted = { ctx ->
@@ -327,7 +327,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "internet_network",
             title = "Internet & network state",
-            why = "Lets AURA reach AI services and check whether Wi-Fi or mobile data is on. Android grants this automatically.",
+            why = "Lets Iris reach AI services and check whether Wi-Fi or mobile data is on. Android grants this automatically.",
             tier = 3,
             kind = PermissionKind.INSTALL_TIME,
             isGranted = { it.has(Manifest.permission.INTERNET) },
@@ -335,7 +335,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "background_work",
             title = "Background work & wake lock",
-            why = "Lets AURA keep a voice session or long task running, wake the screen for alarms, and restart after reboot. Android grants this automatically.",
+            why = "Lets Iris keep a voice session or long task running, wake the screen for alarms, and restart after reboot. Android grants this automatically.",
             tier = 3,
             kind = PermissionKind.INSTALL_TIME,
             isGranted = { it.has(Manifest.permission.WAKE_LOCK) },
@@ -343,7 +343,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "vibration_flashlight",
             title = "Vibration, flashlight & audio routing",
-            why = "Lets AURA vibrate for feedback, use the torch, and route call/voice audio. Android grants this automatically.",
+            why = "Lets Iris vibrate for feedback, use the torch, and route call/voice audio. Android grants this automatically.",
             tier = 3,
             kind = PermissionKind.INSTALL_TIME,
             isGranted = { it.has(Manifest.permission.VIBRATE) },
@@ -351,7 +351,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "installed_apps_list",
             title = "See installed apps",
-            why = "Lets AURA list your launchable apps so \"open <app>\" finds the right one. Used only for app list/open. Android grants this automatically.",
+            why = "Lets Iris list your launchable apps so \"open <app>\" finds the right one. Used only for app list/open. Android grants this automatically.",
             tier = 3,
             kind = PermissionKind.INSTALL_TIME,
             isGranted = { it.has("android.permission.QUERY_ALL_PACKAGES") },
