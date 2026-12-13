@@ -37,6 +37,9 @@ sealed interface CommandStep {
     data object Back : CommandStep
     data object Home : CommandStep
 
+    /** "Recents kholo" — GLOBAL_ACTION_RECENTS via the accessibility service. */
+    data object Recents : CommandStep
+
     /** "Ruk jao" / "stop" — pause whatever AURA is driving (ControlLock). */
     data object Stop : CommandStep
 
@@ -373,6 +376,7 @@ object NaturalCommandParser {
         // --- navigation ---
         if (segment in BACK_PHRASES) return SegmentResult.Step(CommandStep.Back)
         if (segment in HOME_PHRASES) return SegmentResult.Step(CommandStep.Home)
+        if (segment in RECENTS_PHRASES) return SegmentResult.Step(CommandStep.Recents)
         if (segment in NEXT_PHRASES) return SegmentResult.Step(CommandStep.NextItem)
         if (segment in PREVIOUS_PHRASES) return SegmentResult.Step(CommandStep.PreviousItem)
         if (segment in SCROLL_DOWN_PHRASES) return SegmentResult.Step(CommandStep.ScrollDown)
@@ -413,6 +417,23 @@ object NaturalCommandParser {
                     description = "Delete",
                     fallbackLabels = listOf("Delete", "हटाएं", "मिटाएं"),
                     confirmQuestion = "Delete kar doon? Ye wapas nahi aayega — confirm karo.",
+                ),
+            )
+        }
+
+        // Purchase/payment taps are consequential exactly like send/post:
+        // the command alone is never consent to spend money.
+        if (segment in PURCHASE_PHRASES) {
+            return SegmentResult.Step(
+                CommandStep.ConfirmTap(
+                    actionId = "purchase",
+                    description = "Purchase",
+                    fallbackLabels = listOf(
+                        "Buy now", "Place order", "Place your order",
+                        "Pay now", "Confirm order", "Checkout",
+                    ),
+                    confirmQuestion = "Purchase/payment kar doon? Isme paise kat sakte hain — " +
+                        "screen par amount dekhkar confirm karo.",
                 ),
             )
         }
@@ -595,10 +616,15 @@ object NaturalCommandParser {
 
     /** "Screen par kya hai" family. See [CommandStep.DescribeScreen]. */
     private fun describeScreenFor(segment: String): CommandStep.DescribeScreen? {
-        if (segment in DESCRIBE_PICTURE_PHRASES) {
+        // "is tasveer mein kya hai batao" — the trailing batao is framing,
+        // not a different command.
+        val core = segment
+            .removeSuffix(" batao").removeSuffix(" bata")
+            .removeSuffix(" sunao").trim()
+        if (core in DESCRIBE_PICTURE_PHRASES) {
             return CommandStep.DescribeScreen(focus = null, picture = true)
         }
-        if (segment in DESCRIBE_SCREEN_PHRASES) {
+        if (core in DESCRIBE_SCREEN_PHRASES) {
             return CommandStep.DescribeScreen(focus = null, picture = false)
         }
         val focus = LOCATE_REGEX.matchEntire(segment)?.groupValues?.get(1)?.trim()
@@ -901,6 +927,20 @@ object NaturalCommandParser {
     private val HOME_PHRASES = setOf(
         "home jao", "home par jao", "home pe jao", "home screen par jao",
         "home screen", "go home", "home", "home kholo", "home screen kholo",
+    )
+
+    private val RECENTS_PHRASES = setOf(
+        "recents kholo", "recents dikhao", "recent apps kholo",
+        "recent apps dikhao", "recent apps", "recents",
+        "open recents", "show recents", "pichle apps dikhao",
+        "khule apps dikhao", "रीसेंट्स खोलो",
+    )
+
+    private val PURCHASE_PHRASES = setOf(
+        "buy kar do", "buy karo", "kharid lo", "kharido",
+        "purchase kar do", "purchase karo", "order kar do", "order karo",
+        "place order karo", "place order kar do",
+        "payment kar do", "payment karo", "pay kar do", "pay karo",
     )
 
     private val NEXT_PHRASES = setOf(
@@ -1255,16 +1295,23 @@ object NaturalCommandParser {
             else -> 0
         }
         if (minute !in 0..59) return null
+        // "paune aath" is 7:45 — a quarter TO eight, so the spoken hour is
+        // the NEXT hour. "saade saat" is 7:30 and keeps the spoken hour.
+        val baseHour = if (half == "paune" && minuteToken == null) {
+            if (spokenHour == 1) 12 else spokenHour - 1
+        } else {
+            spokenHour
+        }
         val hour = when (period) {
-            "subah" -> if (spokenHour == 12) 0 else spokenHour
-            "dopahar" -> if (spokenHour in 1..11) spokenHour + 12 else spokenHour
-            "shaam" -> if (spokenHour in 1..11) spokenHour + 12 else spokenHour
+            "subah" -> if (baseHour == 12) 0 else baseHour
+            "dopahar" -> if (baseHour in 1..11) baseHour + 12 else baseHour
+            "shaam" -> if (baseHour in 1..11) baseHour + 12 else baseHour
             "raat" -> when {
-                spokenHour == 12 -> 0
-                spokenHour in 1..11 -> spokenHour + 12
-                else -> spokenHour
+                baseHour == 12 -> 0
+                baseHour in 1..11 -> baseHour + 12
+                else -> baseHour
             }
-            else -> spokenHour
+            else -> baseHour
         }
         if (hour !in 0..23) return null
         // With a period word the spoken hour must be a 12-hour value;
@@ -1391,9 +1438,19 @@ object NaturalCommandParser {
      * notification reading are refused here.
      */
     private fun refusalFor(cleaned: String): String? {
+        // Looking to ANSWER is not capturing to keep: "is tasveer mein kya
+        // hai batao" is a describe request, and refusing it as a capture
+        // command broke Screen Vision's own phrase family.
+        if (DESCRIBE_SCREEN_PHRASES.any { cleaned == it || cleaned.startsWith("$it ") } ||
+            DESCRIBE_PICTURE_PHRASES.any { cleaned == it || cleaned.startsWith("$it ") }
+        ) {
+            return null
+        }
         val words = cleaned.split(' ').toSet()
+        // Verbs match as WHOLE WORDS: substring matching made "lo" fire
+        // inside "kholo", refusing "tasveer kholo" as a capture command.
         val capture = CAPTURE_WORDS.any { it in cleaned } &&
-            CAPTURE_VERBS.any { it in words || it in cleaned }
+            CAPTURE_VERBS.any { it in words }
         if (capture) {
             return "Ye main nahi kar sakti — camera/photo/screenshot/location capture " +
                 "commands band hain. Screen par jo hai, usme madad kar sakti hoon."
@@ -1408,7 +1465,8 @@ object NaturalCommandParser {
 
     private val CAPTURE_WORDS = listOf(
         "screenshot", "screen shot", "photo kheecho", "photo khicho", "photo lo",
-        "tasveer", "selfie", "location bhejo", "location batao", "meri location",
+        "tasveer kheecho", "tasveer khicho", "tasveer lo",
+        "selfie", "location bhejo", "location batao", "meri location",
         "स्क्रीनशॉट", "फोटो खींचो", "फोटो लो",
     )
     private val CAPTURE_VERBS = listOf(
@@ -1434,12 +1492,13 @@ object NaturalCommandParser {
         .lowercase()
         .filter {
             it.isLetterOrDigit() || it.isWhitespace() || it == ',' || it == ';' ||
-                it == '.' || it == ':' || Character.getType(it) in MARK_TYPES
+                it == '.' || it == ':' || it == '-' ||
+                Character.getType(it) in MARK_TYPES
         }
         .split(Regex("""\s+"""))
         // Sentence punctuation clings to word edges ("kholo."); a domain's
         // dot is internal ("youtube.com") and must survive for OpenWebsite.
-        .map { it.trim('.', ':') }
+        .map { it.trim('.', ':', '-') }
         .filter { it.isNotBlank() }
         .joinToString(" ")
         .trim()
