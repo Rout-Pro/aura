@@ -215,7 +215,7 @@ object ElevenLabsSpeaker {
                         file.delete()
                         return@execute
                     }
-                    val ok = play(file, loud, gen) {
+                    val ok = play(file, loud, gen, chunks[i].length) {
                         if (!playedAny) {
                             playedAny = true
                             AgentStatusRegistry.setSpoken(text)
@@ -269,8 +269,19 @@ object ElevenLabsSpeaker {
         }
     }
 
-    /** Blocking playback of one MP3 chunk; true when it played to the end. */
-    private fun play(file: File, loud: Boolean, gen: Int, onFirstAudio: () -> Unit): Boolean {
+    /**
+     * Blocking playback of one MP3 chunk; true when it played to the end.
+     * Bounded by a per-chunk cap: a MediaPlayer that never fires completion
+     * used to hang this latch (and the single playback worker, so every later
+     * utterance) forever.
+     */
+    private fun play(
+        file: File,
+        loud: Boolean,
+        gen: Int,
+        chunkLength: Int,
+        onFirstAudio: () -> Unit,
+    ): Boolean {
         val done = CountDownLatch(1)
         val errored = AtomicBoolean(false)
         val mp = MediaPlayer()
@@ -292,8 +303,16 @@ object ElevenLabsSpeaker {
             player = mp
             mp.start()
             onFirstAudio()
+            val capMs = com.aura.aura_ui.agent.conversation.VoiceStallPolicy
+                .elevenLabsChunkCapMs(chunkLength)
+            val deadline = System.currentTimeMillis() + capMs
             while (gen == generation.get() && !done.await(100, TimeUnit.MILLISECONDS)) {
                 // Poll so stop()/a newer utterance can cut playback promptly.
+                if (System.currentTimeMillis() >= deadline) {
+                    Log.w(TAG, "ElevenLabs chunk exceeded ${capMs}ms cap — ending playback")
+                    errored.set(true)
+                    break
+                }
             }
             gen == generation.get() && !errored.get()
         } catch (t: Throwable) {
