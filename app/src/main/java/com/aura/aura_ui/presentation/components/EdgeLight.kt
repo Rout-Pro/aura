@@ -309,6 +309,21 @@ fun EdgeLightOverlay(
             }
         }
 
+        // Reused every frame: the 16 palette samples (rotation only) and
+        // one stops array per glow pass (alpha differs per pass). The old
+        // code allocated 5 arrays and re-interpolated the palette 80 times
+        // per frame; now it interpolates 16 times and mutates in place.
+        // Brush.sweepGradient copies the stops into the shader at draw
+        // time, so mutating the arrays next frame cannot corrupt a frame
+        // already recorded.
+        val samples = 16
+        val sampleColors = remember { Array(samples) { Color.Transparent } }
+        val passStops = remember {
+            Array(edgeLightPasses.size) {
+                Array(samples) { i -> (i.toFloat() / samples) to Color.Transparent }
+            }
+        }
+
         Canvas(
             modifier = modifier
                 .fillMaxSize()
@@ -357,15 +372,19 @@ fun EdgeLightOverlay(
             // 16 sweep samples keep the palette blend smooth (the stops are
             // interpolated by the shader) at ~40% less stop/brush work
             // than the old 28.
-            val samples = 16
-            for ((widthFraction, alphaFraction) in edgeLightPasses) {
+            for (i in 0 until samples) {
+                val stop = i.toFloat() / samples
+                sampleColors[i] = paletteColorAt(style.palette, stop - rotation)
+            }
+            for ((passIndex, pass) in edgeLightPasses.withIndex()) {
+                val (widthFraction, alphaFraction) = pass
                 val strokeWidth = (maxGlowPx * widthFraction).coerceAtLeast(1f)
                 val inset = strokeWidth / 2f
                 val alpha = (alphaFraction * alphaScale * intensityAlpha * style.alphaFactor)
                     .coerceIn(0f, 1f)
-                val stops = Array(samples) { i ->
-                    val stop = i.toFloat() / samples
-                    stop to paletteColorAt(style.palette, stop - rotation).copy(alpha = alpha)
+                val stops = passStops[passIndex]
+                for (i in 0 until samples) {
+                    stops[i] = stops[i].first to sampleColors[i].copy(alpha = alpha)
                 }
                 drawRoundRect(
                     brush = Brush.sweepGradient(colorStops = stops, center = center),
