@@ -35,7 +35,7 @@ class PermissionRegistryTest {
         // Full form under the applicationId (the v12 OFF-bug shape).
         assertTrue(componentListContains("$pkg/$cls", pkg, cls))
         // With an IME subtype suffix, among other keyboards.
-        assertTrue(componentListContains("com.google.android.inputmethod.latin/.LatinIME;$pkg/$cls;en_US", pkg, cls))
+        assertTrue(componentListContains("com.google.android.inputmethod.latin/.LatinIME:$pkg/$cls;en_US", pkg, cls))
         // Relative class form.
         assertTrue(componentListContains("com.aura.aura_ui/.ime.AuraKeyboardService", "com.aura.aura_ui", cls))
         // A different app sharing the class name must not match.
