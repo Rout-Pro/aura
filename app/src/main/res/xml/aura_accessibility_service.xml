@@ -9,6 +9,10 @@
   which apps' accessibility EVENTS reach the service, silently breaking
   event-driven observation (screen_changed, watch_device_events) in every
   non-listed app.
+  notificationTimeout=75 coalesces event bursts (scrolls, animations emit
+  typeAllMask events continuously) before they hit the main looper; at 0 the
+  service was flooded with an event per frame. Event TYPES stay typeAllMask
+  on purpose — narrowing them would silently break observation features.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
@@ -23,5 +27,5 @@
     android:canTakeScreenshot="true"
     tools:targetApi="r"
     android:description="@string/accessibility_service_description"
-    android:notificationTimeout="0"
+    android:notificationTimeout="75"
     android:settingsActivity="com.aura.aura_ui.MainActivity" />
