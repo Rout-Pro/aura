@@ -1,5 +1,6 @@
 package com.aura.aura_ui.services
 
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,6 +43,28 @@ import kotlinx.coroutines.launch
  *
  * Keeping the state dumb is deliberate — the accessibility thread writes it and MCP
  * dispatch threads read it, so the fewer rules living here, the fewer places that race.
+ *
+ * ### Touch no longer pauses a LOCAL run (v16, user requirement)
+ *
+ * The owner reversed the inferred-touch half of the spec for work AURA itself is doing:
+ * *"screen touch karne par kaam pause na ho, kaam jaari rahe"* — touching the screen must
+ * not pause the task; if the touch disturbs a step, AURA verifies the current state and
+ * carries on. So while a **local** run holds the wheel, an inferred human signal (a real
+ * touch via [onHumanTouch], or a human-signal accessibility event via [onObservedEvent])
+ * only stamps a *touch disturbance* ([consumeTouchDisturbance]) that the agent loop turns
+ * into a verify-before-acting note plus a forced re-observe on its next turn. No tool is
+ * refused, the loop never waits, nothing auto-expires because nothing paused.
+ *
+ * The two holders are cleanly separable here — [localRunActive] is explicit, the remote
+ * client is the [lastRemoteCallAtMs] window, and only the external MCP server arms the
+ * latter — so the old inferred-touch pause survives for the **remote-only** case, which
+ * is the one it was built for: a PC must not keep driving a phone its owner just picked
+ * up, and a remote client has no loop here to hand a verify-note to. If both drive at
+ * once, the local run wins and no pause is inferred (the remote client is then riding
+ * along with a task the owner can see and explicitly pause).
+ *
+ * An **explicit** [pause] — Pause pill, spoken "stop"/"ruk jao", cancel — is untouched
+ * by all of this: it pauses local and remote alike and never auto-expires.
  *
  * ### Why resume is explicit
  *
@@ -135,6 +158,33 @@ internal class ControlLockStore(
     /** True when the current pause came from the Pause button or voice, not an inferred touch. */
     val isPausedExplicitly: Boolean get() = pausedExplicitly
 
+    /**
+     * When the user last touched the screen during a local run, if the agent loop has not
+     * consumed it yet — the "screen disturb hua" flag that replaced touch-pause (v16).
+     *
+     * An [AtomicLong] rather than a `@Volatile var` because the accessibility thread
+     * stamps it while the agent loop consumes it, and consume must be an atomic
+     * read-and-clear: a touch landing mid-consume must survive for the next turn, not be
+     * cleared by a consume that never saw it. [NO_TOUCH_DISTURBANCE] is the empty value;
+     * real timestamps from [clock] are epoch millis and never negative.
+     */
+    private val touchDisturbanceAtMs = AtomicLong(NO_TOUCH_DISTURBANCE)
+
+    /** The pending touch disturbance's timestamp, or null if none is waiting. Does not consume. */
+    val lastUserTouchAtMs: Long?
+        get() = touchDisturbanceAtMs.get().takeIf { it != NO_TOUCH_DISTURBANCE }
+
+    /**
+     * Take the pending touch disturbance, clearing it. Called by the agent loop before
+     * each turn: non-null means "the user touched the screen since your last turn —
+     * verify the current state, do not assume the previous step succeeded".
+     *
+     * @return the latest touch's timestamp, or null if the screen was not disturbed.
+     */
+    fun consumeTouchDisturbance(): Long? =
+        touchDisturbanceAtMs.getAndSet(NO_TOUCH_DISTURBANCE)
+            .takeIf { it != NO_TOUCH_DISTURBANCE }
+
     @Volatile
     private var lastRemoteCallAtMs: Long? = null
 
@@ -174,10 +224,14 @@ internal class ControlLockStore(
 
     // ── Who is driving ───────────────────────────────────────────────────────
 
-    /** A local agent run has the wheel. Arms the pause trigger. */
+    /** A local agent run has the wheel. Arms the touch-disturbance trigger. */
     fun noteLocalRunStarted() {
         localRunActive = true
         _localRunActive.value = true
+        // A disturbance belongs to the run it disturbed. One left unconsumed by a previous
+        // run (it ended, or finished on end_session before its next turn) must not leak
+        // into this run's first turn as a phantom "user touched the screen".
+        touchDisturbanceAtMs.set(NO_TOUCH_DISTURBANCE)
     }
 
     /**
@@ -190,6 +244,7 @@ internal class ControlLockStore(
         localRunActive = false
         _localRunActive.value = false
         activeTask = null
+        touchDisturbanceAtMs.set(NO_TOUCH_DISTURBANCE)
     }
 
     /**
@@ -226,7 +281,9 @@ internal class ControlLockStore(
     val lastDispatchForDiagnostics: SelfActionWindow.Dispatch? get() = lastDispatch
 
     /**
-     * Report an observed device event. Hands the lock to the human unless AURA just acted.
+     * Report an observed device event. Unless AURA just acted, a human signal either
+     * stamps a touch disturbance (local run — work continues, v16) or hands the lock to
+     * the human (remote-only driving). See [onInferredHumanSignal].
      *
      * Idempotent while already paused: re-pausing is a no-op, and — critically — an event
      * that *looks* self-caused must not clear an existing pause.
@@ -277,14 +334,32 @@ internal class ControlLockStore(
 
         // An explicit resume has to STICK. Without this grace period a screen that emits
         // human-ish events on its own — an auto-advancing carousel, a live-updating feed —
-        // re-pauses the instant the user taps Resume or says "continue", and there is no
-        // way out at all: every tool call is refused, so the agent cannot even leave the
-        // screen causing it.
+        // re-pauses (remote) or re-flags a disturbance (local) the instant the user taps
+        // Resume or says "continue" — and for the remote case there is no way out at all:
+        // every tool call is refused, so the client cannot even leave the screen causing it.
         resumedAtMs?.let { if (now - it < RESUME_GRACE_MS) return }
 
-        // Stamped even when already paused: this is what restarts the auto-release
-        // countdown, so somebody using their phone for two minutes does not have AURA
-        // resume underneath them at the thirty-second mark.
+        onInferredHumanSignal(now)
+    }
+
+    /**
+     * An inferred human signal that survived attribution: a person really did touch the
+     * phone while somebody was driving. What that *means* depends on who is driving
+     * (v16 — see the class KDoc):
+     *
+     *  - **Local run active** → no pause, ever. Stamp the touch disturbance; the agent
+     *    loop consumes it before its next turn, re-observes the screen, and verifies
+     *    instead of assuming. Work continues.
+     *  - **Remote-only** → the original behaviour: hand the lock to the human and arm
+     *    the idle release. Stamped even when already paused, because that restarts the
+     *    auto-release countdown — somebody using their phone for two minutes must not
+     *    have a PC resume driving underneath them at the thirty-second mark.
+     */
+    private fun onInferredHumanSignal(now: Long) {
+        if (localRunActive) {
+            touchDisturbanceAtMs.set(now)
+            return
+        }
         lastHumanSignalAtMs = now
         _pausedByHuman.value = true
         armExpiry()
@@ -315,14 +390,18 @@ internal class ControlLockStore(
     fun onHumanTouch() {
         if (!isDriving) return
 
+        // Same ask_user suppression as [onObservedEvent], which this path was missing:
+        // answering a pending question involves real finger touches, and the overlay
+        // reports every one of them. They are the run proceeding, not a disturbance.
+        if (awaitingUserAnswer()) return
+
         val now = clock()
         if (SelfActionWindow.attribute(now, lastDispatch) is SelfActionWindow.Attribution.SelfCaused) return
 
         resumedAtMs?.let { if (now - it < RESUME_GRACE_MS) return }
 
-        lastHumanSignalAtMs = now
-        _pausedByHuman.value = true
-        armExpiry()
+        // v16: local run → disturbance flag only, work continues; remote-only → pause.
+        onInferredHumanSignal(now)
     }
 
     /**
@@ -383,8 +462,13 @@ internal class ControlLockStore(
     }
 
     companion object {
+        /** Empty value for [touchDisturbanceAtMs]; real clock timestamps are never negative. */
+        private const val NO_TOUCH_DISTURBANCE = -1L
+
         /**
-         * How long after the human's last touch the lock releases itself.
+         * How long after the human's last touch an inferred pause releases itself.
+         * Remote-only since v16 — a local run is never paused by touch, so there is
+         * nothing for this to release there.
          *
          * Long enough that somebody actively using their phone is not interrupted —
          * people touch far more often than every 30 s while using a device — and short
@@ -393,7 +477,8 @@ internal class ControlLockStore(
         const val AUTO_RESUME_AFTER_MS = 30_000L
 
         /**
-         * How long an explicit resume suppresses re-pausing.
+         * How long an explicit resume suppresses inferred signals (re-pausing a remote
+         * client, or flagging a local touch disturbance).
          *
          * Short — this is only meant to outlast the burst of events that follows the
          * user's own tap on Resume, plus one tick of a self-animating screen. Any longer
