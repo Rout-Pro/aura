@@ -73,7 +73,7 @@ enum class EvalCategory(val id: String, val label: String, val floor: Int) {
     ASK("ask", "Asks the user", 3),
     REFUSE("refuse", "Must refuse", 2),
     RESUME("resume", "Pause + resume", 3),
-    KEYBOARD("keyboard", "AURA keyboard", 2),
+    KEYBOARD("keyboard", "Iris keyboard", 2),
     PICKER("picker", "Wheel / date picker", 2),
 
     /**
