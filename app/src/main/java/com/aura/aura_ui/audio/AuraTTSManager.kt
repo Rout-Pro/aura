@@ -13,6 +13,16 @@ import com.aura.aura_ui.voice.PiperSpeaker
 import com.aura.aura_ui.voice.SentenceSplitter
 import com.aura.aura_ui.voice.SentenceTtsPipeline
 import com.aura.aura_ui.voice.LocalVoices
+import com.aura.aura_ui.voice.ElevenLabsSettings
+import com.aura.aura_ui.voice.LocalVoiceModels
+import com.aura.aura_ui.voice.neural.NeuralTtsRouting
+import com.aura.aura_ui.voice.neural.NeuralTtsSettings
+import com.aura.aura_ui.voice.neural.SpeechLanguage
+import com.aura.aura_ui.voice.neural.SpeechTextProcessor
+import com.aura.aura_ui.voice.neural.TtsAudioSession
+import com.aura.aura_ui.voice.neural.TtsEngineId
+import com.aura.aura_ui.voice.neural.TtsHistory
+import com.aura.aura_ui.voice.neural.TtsRouteInput
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -22,13 +32,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The one place AURA speaks outside a Gemini Live session (Live keeps its own natural
  * voice and never passes through here).
  *
- * Voice order — the phone's built-in voice is the last resort, never the default:
- * 1. ElevenLabs, when the user saved a key and switched it on (Settings → Voice).
- *    Speaks Hindi/Hinglish/English; any failure drops to Piper, honestly logged.
- * 2. The selected Piper voice (on-device neural) when downloaded — or any other
- *    downloaded Piper voice, so a missing download never means the system voice.
- *    English-only: Hindi/Devanagari text skips Piper rather than being mangled.
- * 3. Android TextToSpeech — "System voice (fallback only)".
+ * Neural TTS routing (v21, Settings → Voice → Neural TTS): AUTO tries the
+ * online neural voice (ElevenLabs, user's key) first, then a downloaded
+ * language-matching Piper voice (Hindi voices for Devanagari, English voices
+ * for Roman Hinglish/English), then the system voice only if allowed.
+ * ONLINE mode never switches voices silently; OFFLINE never sends text out.
+ * Default voice identity is Pyari Female (warm female online, Hindi female
+ * offline). Text passes through SpeechTextProcessor first.
  *
  * - Contract: [speak] replaces anything playing; `onStart` fires once when audio begins
  *   (or the utterance is skipped), `onComplete` when playback ends, never after [stop].
@@ -52,6 +62,11 @@ class AuraTTSManager(context: Context) {
     private val pendingCallbacks = ConcurrentHashMap<String, () -> Unit>()
     /** Streaming-reply sentence queue, when [speakStream] is in use. [stop] cancels it. */
     @Volatile private var activeStream: SentenceTtsPipeline? = null
+    @Volatile private var audioSession: TtsAudioSession? = null
+    @Volatile private var lastMetrics: com.aura.aura_ui.voice.neural.TtsSpeechMetrics? = null
+
+    /** Most recent utterance measurements (first-audio latency, duration, engine). */
+    fun lastSpeechMetrics() = lastMetrics
     private val pendingErrorCallbacks = ConcurrentHashMap<String, () -> Unit>()
 
     /**
@@ -76,6 +91,8 @@ class AuraTTSManager(context: Context) {
         "en-US-ChristopherNeural" to VoiceProfile(Locale.US,              "male",   1),
         "en-GB-SoniaNeural"       to VoiceProfile(Locale("en", "GB"),     "female", 0),
         "en-GB-RyanNeural"        to VoiceProfile(Locale("en", "GB"),     "male",   0),
+        "hi-IN-PriyamvadaNeural"  to VoiceProfile(Locale("hi", "IN"),     "female", 0),
+        "hi-IN-RohanNeural"       to VoiceProfile(Locale("hi", "IN"),     "male",   0),
     )
 
     init {
@@ -118,6 +135,8 @@ class AuraTTSManager(context: Context) {
         elevenLabsVoiceId: String? = null,
         rateOverride: Float? = null,
         pitchOverride: Float? = null,
+        /** Previews and explicit test lines speak even when auto-speak is off. */
+        bypassAutoSpeak: Boolean = false,
         onStart: () -> Unit = {},
         onOutcome: ((spoken: Boolean, engine: String) -> Unit)? = null,
         onComplete: (() -> Unit)? = null,
@@ -125,7 +144,7 @@ class AuraTTSManager(context: Context) {
         stop()
         speakInternal(
             text, voiceId, cache, loud, elevenLabsVoiceId, rateOverride, pitchOverride,
-            onStart, onOutcome, onComplete,
+            onStart, onOutcome, onComplete, bypassAutoSpeak,
         )
     }
 
@@ -146,6 +165,7 @@ class AuraTTSManager(context: Context) {
         onStart: () -> Unit = {},
         onOutcome: ((spoken: Boolean, engine: String) -> Unit)? = null,
         onComplete: (() -> Unit)? = null,
+        bypassAutoSpeak: Boolean = false,
     ) {
         if (released) {
             // Speaking after release parked pendingSystem forever (engine
@@ -158,14 +178,51 @@ class AuraTTSManager(context: Context) {
         val gen = utteranceGen.incrementAndGet()
         val started = AtomicBoolean(false)
         val finished = AtomicBoolean(false)
+        val utteranceStartMs = System.currentTimeMillis()
+        val firstAudioMs = java.util.concurrent.atomic.AtomicLong(-1L)
         val watchdogFuture =
             java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<*>?>()
         fun startOnce() {
-            if (started.compareAndSet(false, true)) onStart()
+            if (started.compareAndSet(false, true)) {
+                firstAudioMs.set(System.currentTimeMillis() - utteranceStartMs)
+                onStart()
+            }
         }
         fun finishOnce(spoken: Boolean, engine: String) {
             if (finished.compareAndSet(false, true)) {
                 watchdogFuture.get()?.cancel(false)
+                audioSession?.also { audioSession = null }?.stop()
+                if (spoken) {
+                    val duration = System.currentTimeMillis() - utteranceStartMs
+                    val engineId = when {
+                        engine.startsWith("ElevenLabs") -> TtsEngineId.ELEVENLABS
+                        engine.startsWith("Piper") -> TtsEngineId.PIPER
+                        else -> TtsEngineId.SYSTEM
+                    }
+                    lastMetrics = com.aura.aura_ui.voice.neural.TtsSpeechMetrics(
+                        engine = engineId,
+                        characterCount = text.length,
+                        sentenceCount = SpeechTextProcessor.splitSentences(text).size.coerceAtLeast(1),
+                        timeToFirstAudioMs = firstAudioMs.get().takeIf { it >= 0 },
+                        totalDurationMs = duration,
+                        interruptionCount = 0,
+                    )
+                    val previous = NeuralTtsSettings.lastEngine(appContext)
+                    if (previous != null && previous != engine) {
+                        com.aura.aura_ui.services.AgentStatusRegistry.setStatus(
+                            "Voice engine changed: $engine",
+                        )
+                    }
+                    NeuralTtsSettings.setLastEngine(appContext, engine)
+                    if (NeuralTtsSettings.historyEnabled(appContext)) {
+                        TtsHistory.setEnabled(appContext, true)
+                        TtsHistory.record(
+                            appContext, engine,
+                            NeuralTtsSettings.identity(appContext).displayName,
+                            text.length, duration,
+                        )
+                    }
+                }
                 onOutcome?.invoke(spoken, engine)
                 onComplete?.invoke()
             }
@@ -210,68 +267,182 @@ class AuraTTSManager(context: Context) {
             finishOnce(false, "none")
             return
         }
-        // 1) ElevenLabs (opt-in, user's key). Failure before any audio → Piper below.
-        val elevenLabsTried = ElevenLabsSpeaker.speak(
-            appContext, text,
-            loud = loud,
-            speed = rateOverride ?: VoicePreferences.effectiveRate(appContext),
-            voiceIdOverride = elevenLabsVoiceId,
-            onStart = { startOnce() },
-            onDone = { finishOnce(true, "ElevenLabs") },
-            onFailure = { reason ->
-                Log.w(TAG, "ElevenLabs unavailable ($reason); trying Piper")
-                speakPiperOrSystem(text, voiceId, cache, loud, gen, started, rateOverride, pitchOverride, ::startOnce, ::finishOnce)
-            },
+        // Auto-speak off = text-only replies. Previews/tests bypass; loud
+        // remote SAY always speaks (that is its whole purpose).
+        if (!bypassAutoSpeak && !loud && !NeuralTtsSettings.autoSpeak(appContext)) {
+            startOnce()
+            finishOnce(false, "auto-speak off")
+            return
+        }
+        // Neural text processing: markdown/code/JSON/URLs simplified, numbers,
+        // dates and abbreviations written as pronounced, user dictionary applied.
+        val processed = SpeechTextProcessor.process(
+            text, NeuralTtsSettings.dictionary(appContext),
         )
-        if (elevenLabsTried) return
-        // 2) Piper, then 3) system fallback.
-        speakPiperOrSystem(text, voiceId, cache, loud, gen, started, rateOverride, pitchOverride, ::startOnce, ::finishOnce)
+        val spokenText = processed.spokenText.ifBlank { text }
+        val identity = NeuralTtsSettings.identity(appContext)
+        val preview = elevenLabsVoiceId != null || rateOverride != null || bypassAutoSpeak
+        val style = NeuralTtsSettings.style(appContext)
+        val volume = NeuralTtsSettings.volume(appContext)
+        val pauseMs = style.scaledPauseMs(NeuralTtsSettings.pauseMs(appContext)).toInt()
+
+        // Offline candidates: language-matching downloaded Piper voices only.
+        // Devanagari needs a Hindi voice; Roman Hinglish/English needs English.
+        val needsHindi = processed.language == SpeechLanguage.DEVANAGARI_HINDI ||
+            processed.language == SpeechLanguage.MIXED
+        val wantedLang = if (needsHindi) "hi" else "en"
+        val preferredIds = listOfNotNull(
+            if (preview) null else identity.offline,
+            voiceId,
+            if (needsHindi) "hi-IN-PriyamvadaNeural" else "en-US-AriaNeural",
+        ).distinct()
+        val piperCandidates = (preferredIds.map { LocalVoices.byId(it) } +
+            LocalVoices.all).distinctBy { it.id }
+            .filter { it.language == wantedLang && LocalVoiceModels.isReady(appContext, it.model) }
+
+        val route = NeuralTtsRouting.route(
+            TtsRouteInput(
+                mode = NeuralTtsSettings.mode(appContext),
+                language = processed.language,
+                hasElevenLabsKey = ElevenLabsSettings.isActive(appContext),
+                networkOnline = hasNetwork(),
+                offlineDownloaded = piperCandidates.isNotEmpty(),
+                offlineLanguage = piperCandidates.firstOrNull()?.language,
+                allowSystemFallback = NeuralTtsSettings.allowSystemFallback(appContext),
+            ),
+        )
+        if (!route.canSpeak) {
+            Log.w(TAG, route.explanation)
+            com.aura.aura_ui.services.AgentStatusRegistry.setStatus(route.explanation)
+            startOnce()
+            finishOnce(false, "none")
+            return
+        }
+
+        // Audio focus + interruption watchers for this utterance. If focus is
+        // denied (call in progress), stay silent honestly rather than talk over it.
+        val session = TtsAudioSession(
+            appContext,
+            object : TtsAudioSession.Listener {
+                override fun onDuck() { Log.i(TAG, "TTS ducked by another app") }
+                override fun onUnduck() { Log.i(TAG, "TTS unducked") }
+                override fun onStop(reason: TtsAudioSession.StopReason) {
+                    if (gen == utteranceGen.get() && !finished.get()) {
+                        Log.i(TAG, "TTS interrupted: $reason")
+                        val wasStarted = started.get()
+                        stopEngines()
+                        startOnce()
+                        finishOnce(wasStarted, "interrupted")
+                    }
+                }
+            },
+            usage = if (loud) android.media.AudioAttributes.USAGE_ALARM
+            else AudioOutputRouter.speechUsage(),
+        )
+        audioSession = session
+        if (!session.start()) {
+            audioSession = null
+            Log.w(TAG, "Audio focus unavailable; not speaking")
+            startOnce()
+            finishOnce(false, "audio focus unavailable")
+            return
+        }
+
+        fun tryEngine(index: Int) {
+            if (gen != utteranceGen.get() || finished.get()) return
+            val engine = route.engines.getOrNull(index)
+            if (engine == null) {
+                startOnce()
+                finishOnce(false, "none")
+                return
+            }
+            when (engine) {
+                TtsEngineId.ELEVENLABS -> {
+                    val langCode = when (processed.language) {
+                        SpeechLanguage.DEVANAGARI_HINDI, SpeechLanguage.MIXED -> "hi"
+                        else -> "en"
+                    }
+                    val tried = ElevenLabsSpeaker.speak(
+                        appContext, spokenText,
+                        loud = loud,
+                        speed = ((rateOverride ?: VoicePreferences.effectiveRate(appContext)) *
+                            if (rateOverride == null) identity.speedFactor else 1.0f)
+                            .coerceIn(0.5f, 2.0f),
+                        voiceIdOverride = elevenLabsVoiceId
+                            ?: if (preview) null else identity.online,
+                        stability = style.elevenLabsStability.toFloat(),
+                        style = style.elevenLabsStyle.toFloat(),
+                        similarityBoost = style.elevenLabsSimilarityBoost.toFloat(),
+                        volume = volume,
+                        languageCode = langCode,
+                        onStart = { startOnce() },
+                        onDone = { finishOnce(true, "ElevenLabs") },
+                        onFailure = { reason ->
+                            Log.w(TAG, "ElevenLabs unavailable ($reason)")
+                            if (started.get()) finishOnce(true, "ElevenLabs")
+                            else tryEngine(index + 1)
+                        },
+                    )
+                    if (!tried) tryEngine(index + 1)
+                }
+                TtsEngineId.PIPER -> {
+                    speakPiperCandidates(
+                        spokenText, piperCandidates, cache, loud, gen, started,
+                        rateOverride, style.piperSpeedFactor, volume, pauseMs,
+                        ::startOnce, ::finishOnce,
+                    ) { tryEngine(index + 1) }
+                }
+                TtsEngineId.SYSTEM ->
+                    speakSystem(spokenText, voiceId, loud, gen, rateOverride, pitchOverride, ::startOnce, ::finishOnce)
+            }
+        }
+        tryEngine(0)
     }
 
-    private fun speakPiperOrSystem(
+    private fun hasNetwork(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? android.net.ConnectivityManager ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun speakPiperCandidates(
         text: String,
-        voiceId: String,
+        candidates: List<LocalVoices.Voice>,
         cache: Boolean,
         loud: Boolean,
         gen: Int,
         started: AtomicBoolean,
         rateOverride: Float?,
-        pitchOverride: Float?,
+        styleSpeedFactor: Float,
+        volume: Float,
+        pauseMs: Int,
         startOnce: () -> Unit,
         finishOnce: (spoken: Boolean, engine: String) -> Unit,
+        onAllFailed: () -> Unit,
     ) {
-        // Hindi (mode or Devanagari text) must not go through an English Piper voice — it
-        // would mangle it. ElevenLabs above already had its chance; what remains is the
-        // system voice, which Settings labels as fallback only.
-        if (!VoicePreferences.piperCannotSpeak(text)) {
-            val selected = LocalVoices.byId(voiceId)
-            // Selected voice first; any other downloaded Piper voice before the system
-            // voice, so "not downloaded yet" never silently means the phone's voice.
-            val candidates = listOf(selected) + LocalVoices.all.filter { it.id != selected.id }
-            for (voice in candidates) {
-                val startedPiper = PiperSpeaker.speak(
-                    appContext, text, voice, cache,
-                    speed = rateOverride ?: VoicePreferences.effectiveRate(appContext),
-                    loud = loud,
-                    onStart = startOnce,
-                    onError = {
-                        if (started.get()) {
-                            // Audio already began; re-speaking from the top in another
-                            // voice would repeat words. End honestly instead.
-                            Log.w(TAG, "Piper stopped mid-utterance")
-                            finishOnce(true, "Piper")
-                        } else {
-                            // Nothing heard yet: last-resort system voice, not silence.
-                            Log.w(TAG, "Piper failed; using system voice (fallback only)")
-                            speakSystem(text, voiceId, loud, gen, rateOverride, pitchOverride, startOnce, finishOnce)
-                        }
-                    },
-                ) { finishOnce(true, "Piper") }
-                if (startedPiper) return
-            }
-            Log.w(TAG, "No Piper voice downloaded; using system voice (fallback only)")
+        for (voice in candidates) {
+            val startedPiper = PiperSpeaker.speak(
+                appContext, text, voice, cache,
+                speed = ((rateOverride ?: VoicePreferences.effectiveRate(appContext)) *
+                    styleSpeedFactor *
+                    if (rateOverride == null) {
+                        NeuralTtsSettings.identity(appContext).speedFactor
+                    } else {
+                        1.0f
+                    }).coerceIn(0.5f, 2.0f),
+                loud = loud,
+                volume = volume,
+                pauseMs = pauseMs,
+                onStart = startOnce,
+                onError = {
+                    if (started.get()) finishOnce(true, "Piper")
+                    else onAllFailed()
+                },
+            ) { finishOnce(true, "Piper") }
+            if (startedPiper) return
         }
-        speakSystem(text, voiceId, loud, gen, rateOverride, pitchOverride, startOnce, finishOnce)
+        onAllFailed()
     }
 
     /** Last resort: the phone's built-in voice. Only reached when nothing above can speak. */
@@ -312,7 +483,13 @@ class AuraTTSManager(context: Context) {
         pendingCallbacks[utteranceId] = { finishOnce(true, "system voice (fallback only)") }
         pendingErrorCallbacks[utteranceId] =
             { finishOnce(false, "system voice (fallback only)") }
-        val result = tts!!.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        val params = android.os.Bundle().apply {
+            putFloat(
+                TextToSpeech.Engine.KEY_PARAM_VOLUME,
+                NeuralTtsSettings.volume(appContext),
+            )
+        }
+        val result = tts!!.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
         if (result != TextToSpeech.SUCCESS) {
             pendingCallbacks.remove(utteranceId)
             pendingErrorCallbacks.remove(utteranceId)
@@ -349,6 +526,7 @@ class AuraTTSManager(context: Context) {
     }
 
     private fun stopEngines() {
+        audioSession?.also { audioSession = null }?.stop()
         utteranceGen.incrementAndGet()
         pendingSystem = null
         ElevenLabsSpeaker.stop()
@@ -398,9 +576,21 @@ class AuraTTSManager(context: Context) {
             },
             stopCurrent = { stopEngines() },
             prefetch = { sentence ->
+                val style = NeuralTtsSettings.style(appContext)
+                val processed = SpeechTextProcessor.process(
+                    sentence, NeuralTtsSettings.dictionary(appContext),
+                )
                 ElevenLabsSpeaker.prefetch(
-                    appContext, sentence,
+                    appContext, processed.spokenText.ifBlank { sentence },
                     speed = VoicePreferences.effectiveRate(appContext),
+                    voiceIdOverride = NeuralTtsSettings.identity(appContext).online,
+                    stability = style.elevenLabsStability.toFloat(),
+                    style = style.elevenLabsStyle.toFloat(),
+                    similarityBoost = style.elevenLabsSimilarityBoost.toFloat(),
+                    languageCode = if (
+                        processed.language == SpeechLanguage.DEVANAGARI_HINDI ||
+                        processed.language == SpeechLanguage.MIXED
+                    ) "hi" else "en",
                 )
             },
             onComplete = {
@@ -435,7 +625,10 @@ class AuraTTSManager(context: Context) {
         // applies to the very next sentence without restarting anything. Preview
         // overrides carry the previewed profile's own pace/pitch instead.
         tts?.setSpeechRate(rateOverride ?: VoicePreferences.effectiveRate(appContext))
-        tts?.setPitch(pitchOverride ?: VoicePreferences.effectivePitch(appContext))
+        tts?.setPitch(
+            (pitchOverride ?: VoicePreferences.effectivePitch(appContext) *
+                NeuralTtsSettings.identity(appContext).pitchFactor).coerceIn(0.5f, 2.0f),
+        )
         val base = voiceProfiles[voiceId] ?: VoiceProfile(Locale.US, "female", 0)
         // Language choice wins over the voice's own locale (Hindi → hi-IN, Hinglish → en-IN),
         // and the persona profile wins over the voice's gender, so Male/Female/Neutral is
