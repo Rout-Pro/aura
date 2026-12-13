@@ -69,6 +69,14 @@ object Doctrine {
                 "keep working in that tab.",
         ),
         section(
+            "opening_apps",
+            "launch_app, open_deeplink, system_intent and media_control need no accessibility " +
+                "and no readable screen. Never refuse or delay them because the screen cannot " +
+                "be read or setup looks incomplete.",
+            "launch_app success means the app is open and that goal is done, even if its screen " +
+                "cannot be read. Mention accessibility only for work inside an app.",
+        ),
+        section(
             "planning",
             "For a goal with several steps, call set_plan in the same turn as your first action. " +
                 "Steps are actions; do not add \"verify\" steps. Skip set_plan for a single action.",
@@ -132,8 +140,9 @@ object Doctrine {
             "finishing",
             "Finish with end_session. Its reason is spoken to the user, so write it as your answer: " +
                 "specific and in your own voice — what you saw, found or did, not a flat \"done\".",
-            "Claim success only when the latest screen you saw confirms it. If it did not work, or " +
-                "only partly, say so with outcome failure or partial; that is always accepted.",        ),
+            "Claim success only when the latest screen you saw confirms it — a successful " +
+                "launch_app, open_deeplink or system_intent confirms itself. If it did not work, " +
+                "or only partly, say so with outcome failure or partial; that is always accepted.",        ),
     )
 
     /**
