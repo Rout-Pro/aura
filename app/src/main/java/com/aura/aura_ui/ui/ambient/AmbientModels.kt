@@ -17,8 +17,8 @@ enum class PresenceMode(val label: String, val detail: String) {
     AVAILABLE("Available", "Suggestions and proactive help are welcome."),
     BUSY("Busy", "Only important updates break through."),
     FOCUS("Focus", "Quiet, except urgent items you approved."),
-    DO_NOT_DISTURB("Do Not Disturb", "Nothing proactive. AURA waits to be asked."),
-    AWAY("Away", "AURA keeps working and summarises when you return."),
+    DO_NOT_DISTURB("Do Not Disturb", "Nothing proactive. Iris waits to be asked."),
+    AWAY("Away", "Iris keeps working and summarises when you return."),
     OFFLINE("Offline", "No proactive activity at all."),
 }
 
