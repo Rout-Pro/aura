@@ -25,7 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -113,43 +113,45 @@ fun Modifier.liquidGlass(
 ): Modifier = this
     .clip(shape)
     .background(if (strong) LiquidGlass.strongBrush else LiquidGlass.cardBrush)
-    .drawBehind {
+    // drawWithCache: the three brushes depend only on size, so they are
+    // built once per size instead of on every draw (scrolling glass cards
+    // redraw constantly; brush/shader allocation there is pure waste).
+    .drawWithCache {
         // Specular sheen under the content, over the fill.
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color(0x24FFFFFF), Color.Transparent),
-                startY = 0f,
-                endY = size.height * 0.26f,
-            ),
+        val sheenBrush = Brush.verticalGradient(
+            colors = listOf(Color(0x24FFFFFF), Color.Transparent),
+            startY = 0f,
+            endY = size.height * 0.26f,
         )
         // Diagonal light sweep: glass catching light from the top-left,
         // fading across the surface (layered transparency, no blur pass).
-        drawRect(
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    Color(0x14FFFFFF),
-                    Color.Transparent,
-                    Color(0x08FFFFFF),
-                ),
-                start = Offset(0f, 0f),
-                end = Offset(size.width, size.height),
+        val sweepBrush = Brush.linearGradient(
+            colors = listOf(
+                Color(0x14FFFFFF),
+                Color.Transparent,
+                Color(0x08FFFFFF),
             ),
+            start = Offset(0f, 0f),
+            end = Offset(size.width, size.height),
         )
         // Soft shade pooling at the bottom edge gives the glass depth.
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.Transparent, Color(0x14000000)),
-                startY = size.height * 0.72f,
-                endY = size.height,
-            ),
+        val shadeBrush = Brush.verticalGradient(
+            colors = listOf(Color.Transparent, Color(0x14000000)),
+            startY = size.height * 0.72f,
+            endY = size.height,
         )
-        // Crisp 1px light line right on the top edge.
-        drawLine(
-            color = Color(0x33FFFFFF),
-            start = Offset(0f, 0.5f),
-            end = Offset(size.width, 0.5f),
-            strokeWidth = 1f,
-        )
+        onDrawBehind {
+            drawRect(brush = sheenBrush)
+            drawRect(brush = sweepBrush)
+            drawRect(brush = shadeBrush)
+            // Crisp 1px light line right on the top edge.
+            drawLine(
+                color = Color(0x33FFFFFF),
+                start = Offset(0f, 0.5f),
+                end = Offset(size.width, 0.5f),
+                strokeWidth = 1f,
+            )
+        }
     }
     .border(1.dp, if (strong) LiquidGlass.Stroke else LiquidGlass.StrokeSoft, shape)
 
@@ -167,42 +169,37 @@ fun AuraAmbientBackground(modifier: Modifier = Modifier) {
 /** Ambient backdrop as a modifier, for screens that paint their own canvas. */
 fun Modifier.ambientGlow(): Modifier = this
     .background(LiquidGlass.Bg)
-    .drawBehind {
-        fun glow(center: Offset, radius: Float, color: Color) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(color, Color.Transparent),
-                    center = center,
-                    radius = radius,
-                ),
-                radius = radius,
+    // drawWithCache: full-screen radial brushes depend only on size —
+    // build once per size, reuse on every redraw.
+    .drawWithCache {
+        fun glowBrush(center: Offset, radius: Float, color: Color): Brush =
+            Brush.radialGradient(
+                colors = listOf(color, Color.Transparent),
                 center = center,
+                radius = radius,
             )
-        }
         // Purple, top-left (preview b1, violet at ~16%).
-        glow(
-            center = Offset(size.width * 0.16f, -size.height * 0.04f),
-            radius = size.width * 0.72f,
-            color = Color(0x297A6CFF),
-        )
+        val purpleCenter = Offset(size.width * 0.16f, -size.height * 0.04f)
+        val purpleRadius = size.width * 0.72f
+        val purpleBrush = glowBrush(purpleCenter, purpleRadius, Color(0x297A6CFF))
         // Teal, right edge (preview b2, ~10%).
-        glow(
-            center = Offset(size.width * 1.04f, size.height * 0.32f),
-            radius = size.width * 0.58f,
-            color = Color(0x1A37E0C8),
-        )
+        val tealCenter = Offset(size.width * 1.04f, size.height * 0.32f)
+        val tealRadius = size.width * 0.58f
+        val tealBrush = glowBrush(tealCenter, tealRadius, Color(0x1A37E0C8))
         // Orange, bottom (preview b3, ~8%).
-        glow(
-            center = Offset(size.width * 0.44f, size.height * 1.08f),
-            radius = size.width * 0.78f,
-            color = Color(0x14FF8C3C),
-        )
+        val orangeCenter = Offset(size.width * 0.44f, size.height * 1.08f)
+        val orangeRadius = size.width * 0.78f
+        val orangeBrush = glowBrush(orangeCenter, orangeRadius, Color(0x14FF8C3C))
         // Pink, left edge (preview b4, ~7%).
-        glow(
-            center = Offset(-size.width * 0.10f, size.height * 0.58f),
-            radius = size.width * 0.46f,
-            color = Color(0x12FF6BC0),
-        )
+        val pinkCenter = Offset(-size.width * 0.10f, size.height * 0.58f)
+        val pinkRadius = size.width * 0.46f
+        val pinkBrush = glowBrush(pinkCenter, pinkRadius, Color(0x12FF6BC0))
+        onDrawBehind {
+            drawCircle(brush = purpleBrush, radius = purpleRadius, center = purpleCenter)
+            drawCircle(brush = tealBrush, radius = tealRadius, center = tealCenter)
+            drawCircle(brush = orangeBrush, radius = orangeRadius, center = orangeCenter)
+            drawCircle(brush = pinkBrush, radius = pinkRadius, center = pinkCenter)
+        }
     }
 
 /**
