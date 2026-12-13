@@ -231,14 +231,44 @@ class CompanionLiveController(
         },
     )
 
-    // Fast lane: the four instant device controls Live dispatches itself. The router sends each
-    // function call to whichever handler owns it — these, or CompanionTools for everything else.
+    // Fast lane: open_app plus the four instant device controls Live dispatches itself. The
+    // router sends each function call to whichever handler owns it — these, or CompanionTools
+    // for everything else.
     private val mediaBridge = AppMediaBridge(context)
+    private val deviceBridge = AppDeviceBridge(context)
     private val directTools = CompanionDirectTools(
         media = mediaBridge,
         deviceContext = AppDeviceContextProvider(context, mediaBridge),
-        deviceControls = AppDeviceControls(context, AppDeviceBridge(context)),
+        deviceControls = AppDeviceControls(context, deviceBridge),
+        appLauncher = AppLauncher { appName -> openAppByName(appName) },
     )
+
+    /**
+     * The Android binding for the direct `open_app` tool: registry lookup (aliases and Hinglish
+     * spellings included, one rescan before declaring a miss), then the launch intent through
+     * [AppDeviceBridge.launchApp] — which falls back to the app context when the accessibility
+     * service is off, so opening an app never waits on setup. A tie stays ambiguous; the model
+     * asks instead of guessing.
+     */
+    private suspend fun openAppByName(appName: String): AppOpenOutcome {
+        val registry = com.aura.aura_ui.automation.registry.AppCapabilityRegistry.shared(context)
+        return when (val resolution = registry.resolve(appName)) {
+            is com.aura.aura_ui.automation.registry.AppResolution.Found -> {
+                val launched = withContext(Dispatchers.IO) {
+                    deviceBridge.launchApp(resolution.app.packageName)
+                }
+                if (launched) {
+                    AppOpenOutcome.Opened(resolution.app.label)
+                } else {
+                    AppOpenOutcome.Failed(resolution.app.label)
+                }
+            }
+            is com.aura.aura_ui.automation.registry.AppResolution.Ambiguous ->
+                AppOpenOutcome.Ambiguous(resolution.candidates.map { it.label })
+            com.aura.aura_ui.automation.registry.AppResolution.NotInstalled ->
+                AppOpenOutcome.NotInstalled(appName)
+        }
+    }
     private val toolRouter = CompanionToolRouter(primary = tools, direct = directTools)
 
     // P0 — automatic conversation memory: accumulate the session's turns, then at REAL session end
@@ -749,6 +779,11 @@ class CompanionLiveController(
                 personaStyle = runCatching {
                     com.aura.aura_ui.data.preferences.VoicePreferences.personaStyle(context)
                 }.getOrDefault(com.aura.aura_ui.agent.conversation.PersonaStyle.STANDARD),
+                // The real on/off state, so the prompt can say what still works when it is off
+                // instead of the model guessing "setup adhura" and refusing everything.
+                accessibilityOn = {
+                    com.aura.aura_ui.accessibility.AuraAccessibilityService.isServiceRunning()
+                },
             ).assemble(
                 System.currentTimeMillis(),
                 // Build 3: surface any interrupted run so the model can proactively offer to resume.
