@@ -131,6 +131,20 @@ class BrainLanePromptTest {
     }
 
     /**
+     * v16 audit: "You cannot see the screen yourself" primed refusals of plain app-opening.
+     * Opening needs no screen/accessibility, and having no installed-app list is normal — the
+     * lane must never invent "app not installed / setup incomplete" itself.
+     */
+    @Test fun `opening an app is always PHONE and never refused over screen or setup`() {
+        val p = build()
+        assertFalse(p.contains("You cannot see the screen yourself"))
+        assertTrue(p.contains("Opening an app needs no screen and no accessibility"))
+        assertTrue(p.contains("always PHONE"))
+        assertTrue(p.contains("that is normal"))
+        assertTrue(p.contains("never claim an app is not installed or the setup is incomplete"))
+    }
+
+    /**
      * Resuming keeps the interrupted run's plan, facts and dead ends; starting the same goal
      * again throws all of that away. The prompt has to make that difference visible or the model
      * will reach for the familiar verb.
