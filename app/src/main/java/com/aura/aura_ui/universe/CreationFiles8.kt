@@ -120,7 +120,7 @@ object CreationFiles8 {
         return Intent(Intent.ACTION_SEND).apply {
             type = "application/zip"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "$title — Aura prototype files")
+            putExtra(Intent.EXTRA_SUBJECT, "$title — Iris prototype files")
             putExtra(
                 Intent.EXTRA_TEXT,
                 "$title\n${CreationStudio8.PROTOTYPE_LABEL}.\n" +
@@ -180,7 +180,7 @@ object CreationFiles8 {
                             features = features.ifEmpty { idea.features },
                         )
                         label = "AI provider: ${result.providerLabel} (spec text); " +
-                            "prototype files from Aura templates"
+                            "prototype files from Iris templates"
                         note = "Spec drafted by ${result.providerLabel}; " +
                             "prototype files generated from templates. Review before use."
                     } else {
