@@ -1,6 +1,6 @@
 package com.aura.aura_ui.presentation.screens.agent
 
-import com.aura.aura_ui.presentation.components.ambientGlow
+import com.aura.aura_ui.ui.theme.Mono
 import com.aura.aura_ui.presentation.components.dockBottomClearance
 
 import androidx.compose.foundation.background
@@ -68,10 +68,9 @@ fun HooksScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .ambientGlow()
+            .fillMaxSize() // shell paints the ambient backdrop; no double glow
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = Mono.ScreenH)
             .padding(bottom = dockBottomClearance()),
     ) {
         // Back is owned by the global capsule nav bar — no redundant top-bar back.
