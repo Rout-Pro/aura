@@ -42,6 +42,14 @@ object SmsForwarder {
     @Volatile
     private var flushing = false
 
+    /**
+     * Guards every queue read-modify-write. enqueue() runs on the SMS
+     * receiver thread while flushBlocking() rewrites the whole queue from
+     * its snapshot on the worker — without this lock an SMS arriving
+     * mid-flush was silently overwritten (lost forward).
+     */
+    private val queueLock = Any()
+
     @Volatile
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -94,10 +102,12 @@ object SmsForwarder {
             scheduleRetry(context, RETRY_BASE_MS)
             return
         }
-        val queue = SmsConfig.queue()
+        val queue = synchronized(queueLock) { SmsConfig.queue() }
         if (queue.length() == 0) return
-        if (flushing) return
-        flushing = true
+        synchronized(queueLock) {
+            if (flushing) return
+            flushing = true
+        }
         try {
             val remaining = JSONArray()
             var needRetry = false
@@ -136,8 +146,20 @@ object SmsForwarder {
                 needRetry = true
             }
 
-            while (remaining.length() > MAX_QUEUE) remaining.remove(0)
-            SmsConfig.saveQueue(remaining)
+            // Merge back under the lock: items enqueued while this flush
+            // was delivering are not in [remaining] and must survive.
+            synchronized(queueLock) {
+                val current = SmsConfig.queue()
+                val snapshotKeys = (0 until queue.length())
+                    .mapNotNull { queue.optJSONObject(it)?.let(::itemKey) }
+                    .toMutableSet()
+                for (i in 0 until current.length()) {
+                    val item = current.optJSONObject(i) ?: continue
+                    if (!snapshotKeys.remove(itemKey(item))) remaining.put(item)
+                }
+                while (remaining.length() > MAX_QUEUE) remaining.remove(0)
+                SmsConfig.saveQueue(remaining)
+            }
 
             if (needRetry) {
                 val wait = if (earliestRetry == Long.MAX_VALUE) RETRY_BASE_MS
@@ -145,7 +167,7 @@ object SmsForwarder {
                 scheduleRetry(context, wait)
             }
         } finally {
-            flushing = false
+            synchronized(queueLock) { flushing = false }
         }
     }
 
@@ -207,7 +229,12 @@ object SmsForwarder {
         val from = item.optString("from")
         val ts = item.optLong("ts", System.currentTimeMillis())
         var text = "SMS from $from (${isoTime(ts)})\n\n${item.optString("body")}"
-        if (text.length > TELEGRAM_MAX_CHARS) text = text.take(TELEGRAM_MAX_CHARS) + "..."
+        if (text.length > TELEGRAM_MAX_CHARS) {
+            // Never split a surrogate pair (emoji) at the cut.
+            var cut = TELEGRAM_MAX_CHARS
+            if (cut > 0 && text[cut - 1].isHighSurrogate()) cut--
+            text = text.take(cut) + "..."
+        }
         return JSONObject()
             .put("chat_id", chatId)
             .put("text", text)
@@ -251,11 +278,18 @@ object SmsForwarder {
     // ----------------------------------------------------------------- helpers
 
     private fun enqueue(item: JSONObject) {
-        val queue = SmsConfig.queue()
-        queue.put(item)
-        while (queue.length() > MAX_QUEUE) queue.remove(0)
-        SmsConfig.saveQueue(queue)
+        synchronized(queueLock) {
+            val queue = SmsConfig.queue()
+            queue.put(item)
+            while (queue.length() > MAX_QUEUE) queue.remove(0)
+            SmsConfig.saveQueue(queue)
+        }
     }
+
+    /** Identity of a queue item for the flush merge-back (from+ts+body). */
+    private fun itemKey(item: JSONObject): String =
+        item.optString("from") + "|" + item.optLong("ts", 0L) + "|" +
+            item.optString("body").hashCode()
 
     private fun telegramConfigured(): Boolean =
         SmsConfig.telegramBotToken.isNotBlank() && SmsConfig.telegramChatId.isNotBlank()
