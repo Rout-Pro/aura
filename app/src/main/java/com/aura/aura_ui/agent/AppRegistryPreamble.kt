@@ -21,7 +21,11 @@ import com.aura.aura_ui.automation.registry.RegisteredApp
  */
 object AppRegistryPreamble {
 
-    private const val MAX_APPS = 48
+    // 90, not 48: the user's phone carries ~64 launchable apps, and at 48 the
+    // tail (vivo system apps, newer installs) was invisible to the model,
+    // which then guessed or called them missing. Still bounded so a
+    // 300-app phone cannot spend the context window on an inventory.
+    private const val MAX_APPS = 90
     private const val MAX_LABEL_CHARS = 40
 
     /** The note, or null when the registry is empty (scan failed / not run). */
