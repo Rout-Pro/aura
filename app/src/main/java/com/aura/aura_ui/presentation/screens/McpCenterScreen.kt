@@ -187,9 +187,15 @@ fun McpCenterScreen(
             ServerCard(
                 health = health,
                 cs = cs,
+                // Stopped health carries no addresses, so ask the registry directly —
+                // the Wi-Fi warning must show before Start, not only after. Recomputed
+                // whenever health changes; while Listening the transport's own
+                // reachableAddresses are authoritative and this is unused.
+                hasLanAddress = remember(health) { McpHealthRegistry.hasLanAddress(context) },
                 onStartWebRtc = { McpHealthRegistry.requestStartWebRtc(context) },
                 onStop = { McpHealthRegistry.requestStop(context) },
                 onRestart = { McpHealthRegistry.requestRestart(context) },
+                onNewPin = { McpHealthRegistry.requestNewPin(context) },
             )
 
             KeepAliveCard(
@@ -371,9 +377,11 @@ private data class StatusSpec(
 private fun ServerCard(
     health: McpServerHealth,
     cs: CapsuleScheme,
+    hasLanAddress: Boolean,
     onStartWebRtc: () -> Unit,
     onStop: () -> Unit,
     onRestart: () -> Unit,
+    onNewPin: () -> Unit,
 ) {
     val isListening = health is McpServerHealth.Listening
     val isStarting = health is McpServerHealth.Starting
@@ -389,6 +397,21 @@ private fun ServerCard(
         ) {
 
             if (health is McpServerHealth.Listening) {
+                val address = health.reachableAddresses.firstOrNull()
+                val pin = health.webRtcPin?.takeIf { it.isNotBlank() }
+
+                // No LAN address = pairing cannot work at all, so the warning goes
+                // above the steps, not buried under them.
+                if (address == null) {
+                    ErrorNote(
+                        "No Wi-Fi / local network: this phone has no local address, so your " +
+                            "computer can't reach it and pairing won't work yet. Connect this " +
+                            "phone to Wi-Fi (or turn on its hotspot and join it from your " +
+                            "computer), then come back — the steps below will work once " +
+                            "both are on the same network.",
+                    )
+                }
+
                 StepText(
                     "Connect an AI app on your computer — Claude Desktop, Claude Code, " +
                         "Cursor or VS Code — so it can see and control this phone. " +
@@ -401,7 +424,6 @@ private fun ServerCard(
                     cs,
                 )
 
-                val address = health.reachableAddresses.firstOrNull()
                 if (address != null) {
                     DetailRow(Icons.Filled.Lan, "This phone", health.reachableAddresses.joinToString("  ·  "), mono = true)
                     Text(
@@ -410,11 +432,6 @@ private fun ServerCard(
                             "install Tailscale on both devices.",
                         style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                         color = cs.sub,
-                    )
-                } else {
-                    ErrorNote(
-                        "This phone isn't on a local network. Connect it to Wi-Fi (or turn on its " +
-                            "hotspot and join it from your computer) to pair.",
                     )
                 }
 
@@ -443,19 +460,33 @@ private fun ServerCard(
                         "tap Approve only if your computer shows the same code.",
                     cs,
                 )
-                CopyableCode(
-                    text = "aura-mcp pair ${health.webRtcPin.orEmpty()}",
-                    clipLabel = "Iris Pair Command",
-                    cs = cs,
-                    caption = "The PIN works once and changes after each pairing",
-                )
-                if (address != null) {
+                PairingCodeBlock(pin = pin, onNewPin = onNewPin)
+                if (pin == null) {
+                    // Never offer a copyable `aura-mcp pair ` with nothing after it.
+                    ErrorNote(
+                        "No pairing code right now, so there's no pair command to copy. " +
+                            "Tap New Code above to make one — if that doesn't help, tap Restart.",
+                    )
+                } else {
                     CopyableCode(
-                        text = "aura-mcp pair ${health.webRtcPin.orEmpty()} --host=$address",
+                        text = "aura-mcp pair $pin",
                         clipLabel = "Iris Pair Command",
                         cs = cs,
-                        caption = "If your computer can't find the phone, name its address",
+                        caption = if (address != null) {
+                            "The code works once and changes after each pairing"
+                        } else {
+                            "Won't work until this phone is on Wi-Fi / a local network — copying is off until then"
+                        },
+                        enabled = address != null,
                     )
+                    if (address != null) {
+                        CopyableCode(
+                            text = "aura-mcp pair $pin --host=$address",
+                            clipLabel = "Iris Pair Command",
+                            cs = cs,
+                            caption = "If your computer can't find the phone, name its address",
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(8.dp))
@@ -509,6 +540,15 @@ private fun ServerCard(
                     color = cs.sub,
                 )
             } else {
+                // Warn before Start, not after: with no local address the server can
+                // run but no computer can ever reach it to pair.
+                if (health is McpServerHealth.Stopped && !hasLanAddress) {
+                    ErrorNote(
+                        "No Wi-Fi / local network: this phone has no local address, so a " +
+                            "computer can't reach it to pair. Connect this phone to Wi-Fi " +
+                            "(or turn on its hotspot and join it from your computer) first.",
+                    )
+                }
                 Text(
                     when (health) {
                         McpServerHealth.Starting -> "The server is binding to its port. This usually takes under a second."
@@ -615,6 +655,75 @@ private fun ErrorNote(text: String) {
     }
 }
 
+/**
+ * The pairing code on its own stage: large mono digits in a strong-glass well (same
+ * treatment as the approval dialog's verification code), with explicit Copy and
+ * New Code buttons under it. New Code rotates the real PIN in the transport — the
+ * caption says plainly that a pair command copied earlier stops working, because
+ * that is exactly what rotation does. With no [pin] there is nothing to copy, so
+ * only New Code (the recovery) is offered.
+ */
+@Composable
+private fun PairingCodeBlock(pin: String?, onNewPin: () -> Unit) {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "PAIRING CODE",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                letterSpacing = 1.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+            ),
+            color = LiquidGlass.InkFaint,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlass(LiquidGlass.ShapeWell, strong = true)
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                pin?.chunked(3)?.joinToString(" ") ?: "— — —",
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 3.sp,
+                ),
+                color = if (pin != null) LiquidGlass.Ink else LiquidGlass.InkFaint,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (pin != null) {
+                GlassActionButton(
+                    text = "Copy code",
+                    icon = Icons.Filled.ContentCopy,
+                    onClick = {
+                        copyToClipboard(context, "Iris Pairing Code", pin)
+                        android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            GlassActionButton(
+                text = "New Code",
+                icon = Icons.Filled.Refresh,
+                onClick = onNewPin,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Text(
+            "New Code makes a fresh code — any pair command you copied earlier will " +
+                "stop working, so copy the new one after tapping it.",
+            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
+            color = LiquidGlass.InkFaint,
+        )
+    }
+}
+
 /** Tap-to-copy monospace block in a glass well with a hairline border. */
 @Composable
 private fun CopyableCode(
@@ -622,6 +731,7 @@ private fun CopyableCode(
     clipLabel: String,
     cs: CapsuleScheme,
     caption: String? = null,
+    enabled: Boolean = true,
 ) {
     val context = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
@@ -640,7 +750,7 @@ private fun CopyableCode(
                 .fillMaxWidth()
                 .auraPressScale(interaction, pressedScale = 0.985f)
                 .liquidGlass(LiquidGlass.ShapeWell, strong = true)
-                .clickable(interactionSource = interaction, indication = null) {
+                .clickable(interactionSource = interaction, indication = null, enabled = enabled) {
                     copyToClipboard(context, clipLabel, text)
                     android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
                 },
@@ -656,13 +766,13 @@ private fun CopyableCode(
                         fontSize = 12.5.sp,
                         lineHeight = 17.sp,
                     ),
-                    color = cs.ink,
+                    color = if (enabled) cs.ink else LiquidGlass.InkFaint,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(10.dp))
                 Icon(
                     Icons.Filled.ContentCopy,
-                    contentDescription = "Copy",
+                    contentDescription = if (enabled) "Copy" else "Copy unavailable",
                     modifier = Modifier.size(15.dp),
                     tint = LiquidGlass.InkFaint,
                 )
