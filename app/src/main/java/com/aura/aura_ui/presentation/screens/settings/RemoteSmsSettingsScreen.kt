@@ -52,6 +52,7 @@ import com.aura.aura_ui.presentation.components.MonoDivider
 import com.aura.aura_ui.presentation.components.MonoRow
 import com.aura.aura_ui.presentation.components.MonoSectionLabel
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
+import com.aura.aura_ui.sms.AutoReplyRule
 import com.aura.aura_ui.sms.RemoteSmsManager
 import com.aura.aura_ui.sms.SmsConfig
 import com.aura.aura_ui.sms.SmsPermissions
@@ -105,6 +106,12 @@ fun RemoteSmsSettingsScreen(
     }
     var tokenRevealed by remember { mutableStateOf(false) }
     var savedTick by remember { mutableIntStateOf(0) }
+    // Auto-reply rules: real SmsConfig rules the engine matches on.
+    var rules by remember {
+        mutableStateOf(runCatching { SmsConfig.rules().toList() }.getOrDefault(emptyList()))
+    }
+    var ruleKeyword by remember { mutableStateOf("") }
+    var ruleReply by remember { mutableStateOf("") }
 
     // Permission status re-reads on every resume (e.g. back from the system dialog).
     var refresh by remember { mutableIntStateOf(0) }
@@ -165,7 +172,7 @@ fun RemoteSmsSettingsScreen(
                 SmsField(
                     scheme = scheme,
                     value = owner,
-                    onValueChange = { owner = it },
+                    onValueChange = { owner = it; savedTick = 0 },
                     label = "Owner number",
                     placeholder = "Owner mobile number",
                     keyboardType = KeyboardType.Phone,
@@ -186,7 +193,9 @@ fun RemoteSmsSettingsScreen(
                         checked = forwarding,
                         onCheckedChange = { enabled ->
                             forwarding = enabled
-                            saveAll(showToast = false)
+                            // Only this toggle is saved — half-typed
+                            // owner/token fields above are NOT persisted.
+                            runCatching { SmsConfig.forwardingEnabled = enabled }
                         },
                     )
                 },
@@ -199,7 +208,7 @@ fun RemoteSmsSettingsScreen(
                 SmsField(
                     scheme = scheme,
                     value = webhook,
-                    onValueChange = { webhook = it },
+                    onValueChange = { webhook = it; savedTick = 0 },
                     label = "Webhook URL",
                     placeholder = "https://your.server/sms",
                     keyboardType = KeyboardType.Uri,
@@ -207,7 +216,7 @@ fun RemoteSmsSettingsScreen(
                 SmsField(
                     scheme = scheme,
                     value = telegramToken,
-                    onValueChange = { telegramToken = it },
+                    onValueChange = { telegramToken = it; savedTick = 0 },
                     label = "Telegram bot token",
                     placeholder = "Bot token (optional)",
                     keyboardType = KeyboardType.Password,
@@ -237,7 +246,7 @@ fun RemoteSmsSettingsScreen(
                 SmsField(
                     scheme = scheme,
                     value = telegramChatId,
-                    onValueChange = { telegramChatId = it },
+                    onValueChange = { telegramChatId = it; savedTick = 0 },
                     label = "Telegram chat ID",
                     placeholder = "Chat ID (optional)",
                     keyboardType = KeyboardType.Text,
@@ -264,9 +273,18 @@ fun RemoteSmsSettingsScreen(
                         checked = telegramCommands,
                         onCheckedChange = { enabled ->
                             telegramCommands = enabled
-                            saveAll(showToast = false)
+                            // Only this toggle is saved; the token/chat-id
+                            // fields persist only via the Save button.
+                            runCatching {
+                                SmsConfig.telegramCommandsEnabled = enabled
+                                com.aura.aura_ui.sms.TelegramCommandService
+                                    .syncState(context)
+                            }
                             if (enabled &&
-                                (telegramToken.isBlank() || telegramChatId.isBlank())
+                                (runCatching { SmsConfig.telegramBotToken }.getOrDefault("")
+                                    .isBlank() ||
+                                    runCatching { SmsConfig.telegramChatId }
+                                        .getOrDefault("").isBlank())
                             ) {
                                 Toast.makeText(
                                     context,
@@ -314,11 +332,126 @@ fun RemoteSmsSettingsScreen(
                         checked = autoReply,
                         onCheckedChange = { enabled ->
                             autoReply = enabled
-                            saveAll(showToast = false)
+                            runCatching { SmsConfig.autoReplyEnabled = enabled }
+                            if (enabled && rules.none { it.enabled }) {
+                                Toast.makeText(
+                                    context,
+                                    "Add a keyword rule below — with no rules, nothing replies",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
                         },
                     )
                 },
             )
+            MonoDivider()
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = if (rules.isEmpty()) {
+                        "No rules yet. A rule replies automatically when an " +
+                            "incoming SMS contains its keyword (per-sender cooldown applies)."
+                    } else {
+                        "Rules the auto-reply engine matches, in order:"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.textSecondary,
+                )
+                rules.forEachIndexed { index, rule ->
+                    MonoRow(
+                        icon = Icons.Outlined.Forum,
+                        title = "\"${rule.keyword}\"",
+                        subtitle = rule.reply,
+                        trailing = {
+                            AuraSwitch(
+                                showStateLabel = true,
+                                checked = rule.enabled,
+                                onCheckedChange = { enabled ->
+                                    val updated = rules.mapIndexed { i, r ->
+                                        if (i == index) r.copy(enabled = enabled) else r
+                                    }
+                                    rules = updated
+                                    runCatching { SmsConfig.saveRules(updated) }
+                                },
+                            )
+                        },
+                    )
+                    Surface(
+                        onClick = {
+                            val updated = rules.filterIndexed { i, _ -> i != index }
+                            rules = updated
+                            runCatching { SmsConfig.saveRules(updated) }
+                        },
+                        shape = Mono.ShapePill,
+                        color = scheme.card,
+                        border = BorderStroke(1.dp, scheme.divider),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Delete rule \"${rule.keyword}\"",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.textPrimary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+                SmsField(
+                    scheme = scheme,
+                    value = ruleKeyword,
+                    onValueChange = { ruleKeyword = it },
+                    label = "Keyword",
+                    placeholder = "e.g. price",
+                    keyboardType = KeyboardType.Text,
+                )
+                SmsField(
+                    scheme = scheme,
+                    value = ruleReply,
+                    onValueChange = { ruleReply = it },
+                    label = "Reply text",
+                    placeholder = "Automatic reply sent when the keyword matches",
+                    keyboardType = KeyboardType.Text,
+                )
+                Surface(
+                    onClick = {
+                        if (ruleKeyword.isBlank() || ruleReply.isBlank()) {
+                            Toast.makeText(
+                                context,
+                                "Keyword and reply dono chahiye",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        } else {
+                            val updated = rules + AutoReplyRule(
+                                keyword = ruleKeyword.trim(),
+                                reply = ruleReply.trim(),
+                                enabled = true,
+                            )
+                            rules = updated
+                            val ok = runCatching { SmsConfig.saveRules(updated) }.isSuccess
+                            if (ok) {
+                                ruleKeyword = ""
+                                ruleReply = ""
+                                Toast.makeText(context, "Rule saved", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Rule save failed", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    shape = Mono.ShapePill,
+                    color = scheme.textPrimary,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Add rule",
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = Color.Black,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(20.dp))
