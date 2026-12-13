@@ -102,12 +102,21 @@ class AuraApplication : Application() {
                 }
             }
         }
-        // First remote-gate fetch at process start; the foreground service keeps it
-        // fresh on a 15-min ticker. refresh() never throws.
+        // First remote-gate fetch + launch report, deferred ~4 s past process
+        // start: both are network/IO bursts (Remote Config fetch + blocklist,
+        // anonymous sign-in + registry write) that used to fire in the same
+        // instant as the hydrates above, competing with the first frame.
+        // Safe to defer: the gate verdict is already hydrated from disk
+        // above (a blocked install stays blocked from its first instant),
+        // and the foreground service keeps the gate fresh on a 15-min
+        // ticker. Staggered 0.5 s apart so the two bursts don't land
+        // together. refresh()/reportLaunch() never throw.
         appScope.launch {
+            kotlinx.coroutines.delay(4_000L)
             runCatching { remoteGateManager.refresh() }
         }
         appScope.launch {
+            kotlinx.coroutines.delay(4_500L)
             runCatching { deviceRegistry.reportLaunch() }
         }
         // Firebase's own anonymous per-install ID, attached as a custom key so it's
