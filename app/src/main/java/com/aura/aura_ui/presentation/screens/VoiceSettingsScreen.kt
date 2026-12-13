@@ -1,6 +1,7 @@
 package com.aura.aura_ui.presentation.screens
 
 import com.aura.aura_ui.presentation.components.ambientGlow
+import com.aura.aura_ui.presentation.components.dockBottomClearance
 
 import android.app.StatusBarManager
 import android.content.ComponentName
@@ -160,7 +161,12 @@ fun VoiceSettingsScreen(modifier: Modifier = Modifier) {
         )
         // One scroll for everything: language/persona/hands-free are shared by both
         // engines, so they sit above the engine tabs instead of being duplicated in each.
-        LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                bottom = dockBottomClearance(),
+            ),
+        ) {
             item { LanguagePersonaSection(scheme) }
             item { HandsFreeSection(scheme) }
             item { QuickPanelTileSection(scheme) }
