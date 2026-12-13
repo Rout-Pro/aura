@@ -48,6 +48,9 @@ object Mono {
     // --- Spacing scale (one rhythm app-wide) ---
     val ScreenH = 18.dp                     // preview screen padding                     // standard horizontal screen padding
 
+    /** The one row/button icon size (was a 17/19/20dp mix across components). */
+    val IconRow = 19.dp
+
     object Space {
         val xs = 4.dp
         val sm = 8.dp
