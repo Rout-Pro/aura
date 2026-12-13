@@ -3,6 +3,7 @@
 package com.aura.aura_ui.presentation.screens
 
 import com.aura.aura_ui.presentation.components.ambientGlow
+import com.aura.aura_ui.presentation.components.dockBottomClearance
 
 import android.content.Intent
 import android.widget.Toast
@@ -231,7 +232,7 @@ fun AgentTraceScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = dockBottomClearance()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Debug builds only — TraceVisibility.isToggleAvailable is false in release, so a
