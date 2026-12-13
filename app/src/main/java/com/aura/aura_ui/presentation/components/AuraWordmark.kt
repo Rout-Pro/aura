@@ -39,7 +39,7 @@ fun AuraWordmark(
     fontSize: TextUnit = 22.sp,
 ) {
     Text(
-        text = "Aura",
+        text = "Iris",
         style = auraWordmarkStyle(fontSize),
         color = color,
         maxLines = 1,
