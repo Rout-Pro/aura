@@ -215,6 +215,30 @@ class PersonaTest {
         assertTrue("must refuse a concurrent phone task", p.contains("two tasks would fight over the screen"))
     }
 
+    /**
+     * v16 audit: "You have no eyes or hands of your own" primed the model to refuse
+     * "WhatsApp kholo" with screen/setup excuses. Opening an app is a direct tool now and
+     * leads the how-you-act list; the inability framing must not come back.
+     */
+    @Test fun `persona opens apps directly and never pleads no eyes or hands`() {
+        val p = Persona.text(null)
+        assertFalse("inability priming must stay gone", p.contains("no eyes or hands"))
+        assertTrue(p.contains("open or launch an app"))
+        assertTrue(p.contains("call open_app"))
+        assertTrue(p.contains("never say you cannot see the screen"))
+        // Open-app comes before the screen-reading triggers, not after them.
+        assertTrue(
+            p.indexOf("open or launch an app") < p.indexOf("what is on the current screen"),
+        )
+    }
+
+    /** The name-check rule must not turn a clear app name into an interrogation. */
+    @Test fun `common app names never need a clarifying question`() {
+        val p = Persona.text(null)
+        assertTrue(p.contains("Common app names are the exception"))
+        assertTrue(p.contains("never need a clarifying question"))
+    }
+
     @Test fun `persona knows how to sign off and that a task survives it`() {
         val p = Persona.text(null).lowercase()
         assertTrue("must know the end_conversation tool", p.contains("end_conversation"))
