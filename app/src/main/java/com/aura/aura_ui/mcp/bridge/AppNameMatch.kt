@@ -18,7 +18,10 @@ internal object AppNameMatch {
 
     /**
      * 100 exact label · 80 label starts with it · 60 label contains it · 50 every word of it is a
-     * word of the label or package · 40 package contains it · 0 no match.
+     * word of the label or package · 45 near-miss spelling (STT/Hinglish) · 40 package contains
+     * it · 0 no match. Fuzzy sits BELOW every exact tier so a real match always wins, and it is
+     * strict (small edit distance on a long-enough name) so "not installed" is only said when
+     * nothing is genuinely close.
      */
     fun score(query: String, label: String, packageName: String): Int {
         val needle = query.trim().lowercase()
@@ -29,9 +32,58 @@ internal object AppNameMatch {
             l.startsWith(needle) -> 80
             needle in l -> 60
             coversAllWords(needle, label, packageName) -> 50
+            isNearMiss(needle, l) -> 45
             needle in packageName.lowercase() -> 40
             else -> 0
         }
+    }
+
+    /**
+     * Spoken-name near miss: spaces/punctuation ignored ("whats app" =
+     * "WhatsApp", "you tube" = "YouTube"), common Hinglish/STT sound swaps
+     * folded (ph→f, v→w, z→j), then a small Levenshtein budget scaled by
+     * length ("instgram", "watsapp", "spotfy"). Short names get no budget —
+     * "ola" must never fuzzy-match "ola"-adjacent strangers.
+     */
+    internal fun isNearMiss(query: String, label: String): Boolean {
+        val q = fold(query)
+        val l = fold(label)
+        if (q.isEmpty() || l.isEmpty()) return false
+        if (q == l) return true
+        if (q.length >= 4 && (l.startsWith(q) || q.startsWith(l))) return true
+        val budget = when {
+            q.length < 5 -> 0
+            q.length < 8 -> 1
+            else -> 2
+        }
+        if (budget == 0) return false
+        return editDistance(q, l, budget) <= budget ||
+            words(label).any { editDistance(q, fold(it), budget) <= budget }
+    }
+
+    private fun fold(s: String): String = s.lowercase()
+        .filter { it.isLetterOrDigit() }
+        .replace("ph", "f")
+        .replace('v', 'w')
+        .replace('z', 'j')
+
+    /** Levenshtein with early exit once [budget] is exceeded. */
+    internal fun editDistance(a: String, b: String, budget: Int): Int {
+        if (kotlin.math.abs(a.length - b.length) > budget) return budget + 1
+        var prev = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val cur = IntArray(b.length + 1)
+            cur[0] = i
+            var rowMin = cur[0]
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+                rowMin = minOf(rowMin, cur[j])
+            }
+            if (rowMin > budget) return budget + 1
+            prev = cur
+        }
+        return prev[b.length]
     }
 
     private fun coversAllWords(query: String, label: String, packageName: String): Boolean {
