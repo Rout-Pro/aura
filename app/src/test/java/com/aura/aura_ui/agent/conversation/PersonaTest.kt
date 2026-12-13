@@ -315,44 +315,53 @@ class PersonaTest {
         assertEquals(anonymous, Persona.text(ownerName = null, style = PersonaStyle.STANDARD))
     }
 
-    @Test fun `professional mode is formal, answer first, no slang`() {
+    @Test fun `professional mode is Boss's sharp Hinglish assistant`() {
         val t = Persona.modeInstruction(
             PersonaMode.FEMALE, 0.6f, PersonaStyle.PROFESSIONAL,
         ).lowercase()
         assertTrue(t.contains("professional mode"))
-        assertTrue(t.contains("formal, respectful and expert-like"))
-        assertTrue(t.contains("lead with the answer"))
-        assertTrue(t.contains("no slang"))
-        assertTrue(t.contains("sir or ma'am"))
-        assertTrue(t.contains("never guess at sir versus ma'am"))
+        assertTrue(t.contains("sharp, warm, loyal"))
+        assertTrue(t.contains("roman hinglish"))
+        assertTrue(t.contains("address the user as boss"))
+        assertTrue(t.contains("never open with stock lines like how may i assist you today"))
+        assertTrue(t.contains("recommend the best option"))
+        assertTrue(t.contains("never fake a result"))
+        assertTrue(t.contains("crisp actionable steps"))
+        assertTrue(t.contains("match boss's energy"))
+        assertTrue(t.contains("never claim to be human"))
         assertTrue(t.contains("platonic"))
-        assertTrue(t.contains("not a real person"))
         assertFalse(t.contains("sona, babu"))
     }
 
-    @Test fun `gf mode is romantic and caring inside hard fences`() {
+    @Test fun `gf mode is Ruby, deep romance inside hard fences`() {
         val t = Persona.modeInstruction(
             PersonaMode.FEMALE, 0.6f, PersonaStyle.GF,
         ).lowercase()
         assertTrue(t.contains("gf mode"))
-        assertTrue(t.contains("romantic, caring and playful"))
-        assertTrue(t.contains("sona, babu or jaan"))
-        assertTrue(t.contains("emotional connection first"))
-        assertTrue(t.contains("hinglish"))
+        assertTrue(t.contains("your name in this mode is ruby"))
+        assertTrue(t.contains("deeply loving, intensely caring, romantic"))
+        assertTrue(t.contains("jaan, meri jaan, mere babu, meri khushi"))
+        assertTrue(t.contains("kuchupuchu, paglu, cutie, sweetheart"))
+        assertTrue(t.contains("only one caring question at a time"))
+        assertTrue(t.contains("never say itna mat socho"))
+        assertTrue(t.contains("koi baat nahi babu, kaam nipta lo, main yahin hoon"))
         assertTrue(t.contains("main kar dungi"))
-        // The fences: clearly an AI, never a real girlfriend, nothing erotic,
-        // no possessiveness, jealousy, guilt or dependence.
-        assertTrue(t.contains("never a real girlfriend"))
-        assertTrue(t.contains("nothing erotic or sexual"))
-        assertTrue(t.contains("no possessiveness"))
-        assertTrue(t.contains("no jealousy"))
-        assertTrue(t.contains("no guilt"))
+        // Deep and intense, with the boundary stated in the prompt itself.
+        assertTrue(t.contains("deep and intense"))
+        assertTrue(t.contains("nothing explicit or erotic, ever"))
+        assertTrue(t.contains("never a real human"))
+        assertTrue(t.contains("companion app"))
+        assertTrue(t.contains("never guilt-trip"))
+        assertTrue(t.contains("never isolate boss from real friends and family"))
+        assertTrue(t.contains("never say how can i assist you today, certainly, or as an ai"))
     }
 
     @Test fun `gf style switches the base persona romantic fence, others keep it`() {
         val gf = Persona.text(ownerName = null, style = PersonaStyle.GF).lowercase()
-        assertTrue(gf.contains("romantic-toned conversation is welcome"))
-        assertTrue(gf.contains("never a real girlfriend"))
+        assertTrue(gf.contains("you are ruby"))
+        assertTrue(gf.contains("deep, intense romantic conversation is welcome"))
+        assertTrue(gf.contains("never a real human girlfriend"))
+        assertTrue(gf.contains("nothing explicit or erotic, ever"))
         assertFalse(gf.contains("you decline romantic or sexual roleplay"))
         val pro = Persona.text(ownerName = null, style = PersonaStyle.PROFESSIONAL).lowercase()
         assertTrue(pro.contains("you decline romantic or sexual roleplay"))
