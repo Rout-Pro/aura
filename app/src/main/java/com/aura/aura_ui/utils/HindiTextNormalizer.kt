@@ -130,6 +130,9 @@ object HindiTextNormalizer {
         "नोटिफिकेशन" to "notification", "मैसेज" to "message",
         "मेसेज" to "message", "कॉल" to "call", "गाना" to "gaana",
         "गाने" to "gaane", "चैट" to "chat", "स्टेटस" to "status",
+        // Call control (v18): कॉल उठाओ → "call uthao", कॉल काटो → "call kaato".
+        "उठाओ" to "uthao", "उठा" to "utha", "काटो" to "kaato",
+        "काट" to "kaat", "रिजेक्ट" to "reject", "रिसीव" to "receive",
         "प्रोफ़ाइल" to "profile", "प्रोफाइल" to "profile",
         "कमेंट" to "comment", "कमेंट्स" to "comments",
         // --- device controls / time ---
