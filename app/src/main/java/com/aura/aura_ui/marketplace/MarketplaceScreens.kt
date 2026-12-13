@@ -23,7 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +45,21 @@ import com.aura.aura_ui.presentation.components.LiquidGlass
 import com.aura.aura_ui.presentation.components.MonoSectionLabel
 import com.aura.aura_ui.presentation.components.liquidGlass
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.aura.aura_ui.agent.memory.EncryptedJsonStore
+import com.aura.aura_ui.mcp.bridge.CustomEndpointStore
+import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
+import com.aura.aura_ui.mcp.bridge.TavilyKeyStore
+import com.aura.aura_ui.sms.SmsConfig
+import com.aura.aura_ui.voice.ElevenLabsSettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -129,6 +143,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.agentsSection() {
             MarketBody(MarketplaceLimits.INTERNAL_ONLY)
             Spacer(Modifier.height(6.dp))
             MarketBody(MarketplaceLimits.CUSTOM_AGENT_PROFILE_ONLY, dim = true)
+            Spacer(Modifier.height(6.dp))
+            MarketBody(
+                "Enable switches only save the profile and its scopes on this " +
+                    "phone. No agent starts running by itself — work happens " +
+                    "when you ask AURA in chat.",
+                dim = true,
+            )
             if (!MarketplaceStore.isEncrypted) {
                 Spacer(Modifier.height(6.dp))
                 MarketBody(
@@ -151,7 +172,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.agentsSection() {
 @Composable
 private fun BuiltInAgentCard(agent: BuiltInAgent) {
     val context = LocalContext.current
-    val states by MarketplaceStore.agentStates.collectAsState()
+    val states by MarketplaceStore.agentStates.collectAsStateWithLifecycle()
     val state = AgentCatalog.effectiveState(
         agent, states.firstOrNull { it.agentId == agent.id },
     )
@@ -174,7 +195,7 @@ private fun BuiltInAgentCard(agent: BuiltInAgent) {
         Spacer(Modifier.height(8.dp))
         MarketBody(
             if (state.enabled) {
-                "Enabled · scopes: " +
+                "Saved as enabled (profile only, not running) · scopes: " +
                     state.grantedScopes.joinToString(", ") { it.label }.ifBlank { "none" }
             } else {
                 "Disabled · its scopes are inactive."
@@ -315,7 +336,7 @@ private fun CustomAgentForm() {
 @Composable
 private fun CustomAgentList() {
     val context = LocalContext.current
-    val customs by MarketplaceStore.customAgents.collectAsState()
+    val customs by MarketplaceStore.customAgents.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         MonoSectionLabel("Your custom agents", rememberMonoScheme())
         if (customs.isEmpty()) {
@@ -338,8 +359,13 @@ private fun CustomAgentList() {
                 }
                 Spacer(Modifier.height(6.dp))
                 MarketBody(
-                    "Scopes: " + profile.grantedScopes.joinToString(", ") { it.label }
-                        .ifBlank { "none" },
+                    (if (profile.enabled) {
+                        "Saved as enabled (profile only, not running) · "
+                    } else {
+                        "Disabled · "
+                    }) + "Scopes: " +
+                        profile.grantedScopes.joinToString(", ") { it.label }
+                            .ifBlank { "none" },
                     dim = true,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -362,9 +388,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.integrationsSection(
         MarketCard {
             MarketTitle("Integration Hub")
             MarketBody(
-                "Status is honest: Working appears only after a real connection " +
-                    "test passes. Saving a key alone shows Configured / Untested. " +
-                    "Keys stay in AURA's encrypted key stores and are never shown here.",
+                "Status is checked against the real key stores: no key saved " +
+                    "means NOT CONFIGURED, whatever was marked before. Working " +
+                    "appears only after a real connection test passes. Keys stay " +
+                    "in AURA's encrypted key stores and are never shown here.",
             )
             if (onTestIntegration == null) {
                 Spacer(Modifier.height(6.dp))
@@ -387,7 +414,7 @@ private fun IntegrationCard(
     onTestIntegration: ((IntegrationDef, (Boolean, String) -> Unit) -> Unit)?,
 ) {
     val context = LocalContext.current
-    val states by MarketplaceStore.integrations.collectAsState()
+    val states by MarketplaceStore.integrations.collectAsStateWithLifecycle()
     val state = states.firstOrNull { it.integrationId == def.id }
         ?.let { IntegrationHub.sanitise(it) }
         ?: IntegrationHub.initialState(def.id)
@@ -419,21 +446,37 @@ private fun IntegrationCard(
         if (state.lastError.isNotBlank()) {
             MarketBody("Last error: ${state.lastError}")
         }
+        if (message.isNotBlank()) {
+            MarketBody(message)
+        }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state.status == IntegrationStatus.NotConfigured ||
                 state.status == IntegrationStatus.Disconnected
             ) {
                 GlassActionButton(
-                    text = if (def.needsUserKey) "I saved my key" else "Mark configured",
+                    text = if (def.needsUserKey) "I saved my key — check" else "Check setup",
                     onClick = {
-                        val now = System.currentTimeMillis()
-                        val configured = IntegrationHub.markUntested(
-                            IntegrationHub.markConfigured(state, now),
-                        )
-                        MarketplaceStore.saveIntegrationState(
-                            context, configured, "Configuration saved.",
-                        )
+                        scope.launch {
+                            val configuredNow = withContext(Dispatchers.IO) {
+                                integrationStoreConfigured(context, def.id)
+                            }
+                            if (configuredNow == true) {
+                                val now = System.currentTimeMillis()
+                                val configured = IntegrationHub.markUntested(
+                                    IntegrationHub.markConfigured(savedState, now),
+                                )
+                                MarketplaceStore.saveIntegrationState(
+                                    context, configured, "Configuration verified in store.",
+                                )
+                                message = "Checked: setup found. Status is Untested " +
+                                    "until a connection test passes."
+                            } else {
+                                message = "Checked the real store: nothing is saved " +
+                                    "for ${def.name} yet, so it stays NOT CONFIGURED. " +
+                                    "Save it in its own settings screen first."
+                            }
+                        }
                     },
                 )
             }
@@ -470,14 +513,16 @@ private fun IntegrationCard(
                 state.status != IntegrationStatus.Disconnected
             ) {
                 GlassActionButton(
-                    text = "Disconnect",
+                    text = "Mark disconnected",
                     danger = true,
                     onClick = {
                         MarketplaceStore.saveIntegrationState(
                             context,
-                            IntegrationHub.disconnect(state, System.currentTimeMillis()),
-                            "Disconnected by you.",
+                            IntegrationHub.disconnect(savedState, System.currentTimeMillis()),
+                            "Marked disconnected by you (saved key was kept).",
                         )
+                        message = "Marked disconnected here. The saved key itself " +
+                            "was not deleted — remove it in its own settings screen."
                     },
                 )
             }
@@ -498,7 +543,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.templatesSection() {
 
 @Composable
 private fun SavedTemplates() {
-    val templates by MarketplaceStore.templates.collectAsState()
+    val templates by MarketplaceStore.templates.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         MonoSectionLabel("Your templates", rememberMonoScheme())
         if (templates.isEmpty()) {
@@ -613,14 +658,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.routinesSection(
                     "Verified means a run is not counted as done until its " +
                     "result is checked. " + MarketplaceLimits.NO_AUTO_SEND,
             )
-            if (onRunRoutine == null) {
-                Spacer(Modifier.height(6.dp))
-                MarketBody(
-                    "Run wiring is not connected on this screen yet — routines " +
-                        "can be configured, paused and resumed, but not started here.",
-                    dim = true,
-                )
-            }
+            Spacer(Modifier.height(6.dp))
+            MarketBody(
+                "Enabling a routine here only saves it — scheduled auto-run " +
+                    "is not wired for marketplace routines yet, so nothing " +
+                    "runs by itself. Use Run now (chat) or Intelligence " +
+                    "routines for a real schedule.",
+                dim = true,
+            )
         }
     }
     items(AutomationRoutines.catalog, key = { it.id }) { def ->
@@ -634,7 +679,7 @@ private fun RoutineCard(
     onRunRoutine: ((AutomationRoutineDef) -> Unit)?,
 ) {
     val context = LocalContext.current
-    val states by MarketplaceStore.routines.collectAsState()
+    val states by MarketplaceStore.routines.collectAsStateWithLifecycle()
     val state = states.firstOrNull { it.routineId == def.id }
         ?: AutomationRoutines.initialState(def.id)
     var trigger by remember(def.id) { mutableStateOf(state.trigger) }
@@ -659,7 +704,11 @@ private fun RoutineCard(
         )
         MarketBody(
             "Status: ${state.status.name}" +
-                if (state.enabled) " · enabled (${state.trigger.label})" else " · off",
+                if (state.enabled) {
+                    " · saved as enabled (${state.trigger.label}) — does not auto-run"
+                } else {
+                    " · off"
+                },
             dim = true,
         )
         if (state.lastRunEpochMs > 0) {
@@ -692,7 +741,7 @@ private fun RoutineCard(
         ) {
             if (!state.enabled) {
                 GlassActionButton(
-                    text = "Enable",
+                    text = "Save as enabled",
                     primary = true,
                     onClick = {
                         val now = System.currentTimeMillis()
@@ -704,7 +753,7 @@ private fun RoutineCard(
                         } else {
                             error = ""
                             MarketplaceStore.saveRoutineState(
-                                context, enabled, "Routine enabled.",
+                                context, enabled, "Routine saved as enabled (does not auto-run).",
                             )
                         }
                     },
@@ -798,7 +847,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.activitySection() {
 
 @Composable
 private fun ActivityList() {
-    val activity by MarketplaceStore.activity.collectAsState()
+    val activity by MarketplaceStore.activity.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (activity.isEmpty()) {
             MarketCard { MarketBody("Nothing yet.", dim = true) }
@@ -936,3 +985,39 @@ private fun MarketTextField(
 
 private fun formatTime(epochMs: Long): String =
     SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(epochMs))
+
+/**
+ * The real credential-store check behind every integration status. Null =
+ * no store exists to check (Firebase placeholder, Piper model files), so the
+ * saved state stands and nothing is claimed either way. Call on IO:
+ * encrypted prefs / keystore work lives here.
+ */
+private fun integrationStoreConfigured(context: android.content.Context, id: String): Boolean? {
+    val app = context.applicationContext
+    return runCatching {
+        when (id) {
+            "gemini", "groq", "openrouter", "openai", "anthropic" ->
+                ProviderKeyStore(app).isConfigured(id)
+            "custom-endpoint" -> CustomEndpointStore(
+                EncryptedJsonStore(app, CustomEndpointStore.STORE_NAME),
+            ).list().isNotEmpty()
+            "tavily" -> TavilyKeyStore(app).isConfigured()
+            "elevenlabs" -> ElevenLabsSettings.hasKey(app)
+            "telegram-bot" -> {
+                SmsConfig.init(app)
+                SmsConfig.telegramBotToken.isNotBlank() &&
+                    SmsConfig.telegramChatId.isNotBlank()
+            }
+            "remote-sms" -> {
+                SmsConfig.init(app)
+                SmsConfig.hasOwner()
+            }
+            "mcp-servers" -> com.aura.aura_ui.agent.mcpbridge.client
+                .McpServerStore(app).list().any { it.enabled }
+            // Firebase ships a placeholder google-services.json and Piper
+            // voices are model downloads — neither has a key store to check.
+            "firebase" -> false
+            else -> null
+        }
+    }.getOrNull()
+}
