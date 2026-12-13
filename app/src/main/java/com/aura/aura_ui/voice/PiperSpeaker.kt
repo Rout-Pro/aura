@@ -141,16 +141,27 @@ object PiperSpeaker {
     ): Boolean {
         var out: AudioTrack? = null
         var written = 0 // frames handed to the track so far
+        // Synth-stall deadline: poll() returning null forever (synth thread
+        // wedged in native code) used to loop here indefinitely and onDone/
+        // onError never fired, wedging the caller in THINKING.
+        var lastChunkAtMs = System.currentTimeMillis()
         val segments = ArrayList<PlaybackCaption.Segment>()
         fun follow(t: AudioTrack) = publish(PlaybackCaption.at(full, segments, t.playbackHeadPosition))
         try {
             while (gen == generation.get()) {
                 val chunk = queue.poll(50, TimeUnit.MILLISECONDS)
                 if (chunk == null) {
+                    if (System.currentTimeMillis() - lastChunkAtMs >
+                        com.aura.aura_ui.agent.conversation.VoiceStallPolicy.PIPER_SYNTH_STALL_MS
+                    ) {
+                        Log.e(TAG, "Piper synth stalled — ending utterance honestly")
+                        return false
+                    }
                     // The next chunk is still being synthesized; buffered audio keeps playing.
                     out?.let(::follow)
                     continue
                 }
+                lastChunkAtMs = System.currentTimeMillis()
                 if (chunk === END) {
                     val t = out ?: break
                     drain(t, written, gen) { follow(t) }
