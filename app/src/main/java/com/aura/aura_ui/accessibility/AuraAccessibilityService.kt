@@ -299,7 +299,7 @@ class AuraAccessibilityService : AccessibilityService() {
         systemControlsHelper = SystemControlsHelper(this)
         // Command polling removed - all commands now use WebSocket
 
-        AgentLogger.UI.i("AURA Accessibility Service connected")
+        AgentLogger.UI.i("Iris Accessibility Service connected")
 
         // Apply any pending MediaProjection permission that arrived while the service was not yet running
         val pendingCode = pendingMediaProjectionResultCode
@@ -413,7 +413,7 @@ class AuraAccessibilityService : AccessibilityService() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channelId = "aura_accessibility"
-                val channelName = "AURA Accessibility"
+                val channelName = "Iris Accessibility"
                 val importance = android.app.NotificationManager.IMPORTANCE_LOW
 
                 val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
@@ -422,7 +422,7 @@ class AuraAccessibilityService : AccessibilityService() {
 
                 val notification =
                     android.app.Notification.Builder(this, channelId)
-                        .setContentTitle("AURA Active")
+                        .setContentTitle("Iris Active")
                         .setContentText("Screen capture enabled")
                         .setSmallIcon(R.drawable.ic_notification)
                         .build()
@@ -499,7 +499,7 @@ class AuraAccessibilityService : AccessibilityService() {
                             ownPackage = packageName,
                         )
                         if (isAura) {
-                            AgentLogger.Auto.d("Event said systemui, but actual window: $actualPackageName - AURA detected")
+                            AgentLogger.Auto.d("Event said systemui, but actual window: $actualPackageName - Iris detected")
                         }
                         @Suppress("DEPRECATION")
                         rootNode.recycle()
@@ -574,7 +574,7 @@ class AuraAccessibilityService : AccessibilityService() {
             // Command polling removed - all commands now use WebSocket
 
             if (isAuraAppActive != wasActive) {
-                AgentLogger.Auto.d("AURA state: $wasActive -> $isAuraAppActive (eventPkg: $eventPackageName)")
+                AgentLogger.Auto.d("Iris state: $wasActive -> $isAuraAppActive (eventPkg: $eventPackageName)")
             }
 
             // Restricted-apps gate. Banking/UPI apps read AccessibilityManager in
@@ -643,7 +643,7 @@ class AuraAccessibilityService : AccessibilityService() {
                     val now = System.currentTimeMillis()
                     if (now - lastShortcutTriggerMs > SHORTCUT_COOLDOWN_MS) {
                         lastShortcutTriggerMs = now
-                        AgentLogger.UI.i("Volume Up+Down combo → launching AURA voice")
+                        AgentLogger.UI.i("Volume Up+Down combo → launching Iris voice")
                         try {
                             com.aura.aura_ui.overlay.AuraOverlayService.showAndListen(this, source = "volume_keys")
                         } catch (e: Exception) {
@@ -2036,7 +2036,7 @@ class AuraAccessibilityService : AccessibilityService() {
         // be hidden from a thread that is itself blocking the compositor, so the honest
         // behaviour is to capture with the overlays up rather than to deadlock.
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            AgentLogger.Screen.w("Capture on the main thread — AURA's overlays stay in the frame")
+            AgentLogger.Screen.w("Capture on the main thread — Iris's overlays stay in the frame")
             return block()
         }
 
