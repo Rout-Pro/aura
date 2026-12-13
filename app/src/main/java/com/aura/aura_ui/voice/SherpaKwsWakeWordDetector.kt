@@ -65,7 +65,12 @@ class SherpaKwsWakeWordDetector(
     override val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
 
     // Display names only: getResult() returns the matched phrase itself (e.g. "WAKE UP ORAH").
-    override val availableKeywords: List<String> = listOf("Wake up Iris")
+    // v18: a renamed assistant adds "Wake up <name>" as a best-effort extra;
+    // "Wake up Iris" is always first and always works.
+    override val availableKeywords: List<String> =
+        com.aura.aura_ui.personal.AssistantIdentity.wakePhrases(
+            com.aura.aura_ui.personal.AssistantIdentity.current(context),
+        )
 
     private var onWakeWordCallback: ((String) -> Unit)? = null
     private var initError: Exception? = null
@@ -104,7 +109,37 @@ class SherpaKwsWakeWordDetector(
             // NOT a catchable Java exception) if any keyword token is absent from
             // the model vocab. Validate in Kotlin first so a bad keywords.txt
             // degrades to the Stub detector instead of crashing the whole app.
-            validateKeywordAssets()
+            val vocab = validateKeywordAssets()
+            // v18 rename: generated "Wake up <name>" lines join the built-in
+            // set via the config's in-memory keywords buffer when the
+            // vendored sherpa build exposes it. Every generated token is
+            // vocab-checked in AssistantIdentity; if the buffer field is
+            // absent we keep the asset file — "Wake up Iris" only, never a
+            // crash and never a fake claim that the new phrase is live.
+            val assistantName =
+                com.aura.aura_ui.personal.AssistantIdentity.current(context)
+            if (assistantName != com.aura.aura_ui.personal.AssistantIdentity.DEFAULT_NAME) {
+                val lines = com.aura.aura_ui.personal.AssistantIdentity
+                    .wakeKeywordLines(assistantName, vocab)
+                val applied = runCatching {
+                    val bufField = config.javaClass.getDeclaredField("keywordsBuf")
+                    bufField.isAccessible = true
+                    bufField.set(config, lines.joinToString("\n"))
+                    val fileField = config.javaClass.getDeclaredField("keywordsFile")
+                    fileField.isAccessible = true
+                    fileField.set(config, "")
+                    true
+                }.getOrDefault(false)
+                Log.i(
+                    TAG,
+                    if (applied) {
+                        "Wake phrases: \"Wake up Iris\" + best-effort \"Wake up $assistantName\""
+                    } else {
+                        "keywordsBuf unavailable in this sherpa build — " +
+                            "\"Wake up Iris\" only (rename still applies in UI/persona)"
+                    },
+                )
+            }
 
             // assetManager != null → model paths are resolved from APK assets.
             spotter = KeywordSpotter(assetManager = context.assets, config = config)
@@ -123,7 +158,7 @@ class SherpaKwsWakeWordDetector(
      * token (as happened with a space-bearing `@Hey AURA` display phrase). Throwing
      * here is recoverable — [WakeWordDetector.create] falls back to the Stub.
      */
-    private fun validateKeywordAssets() {
+    private fun validateKeywordAssets(): Set<String> {
         val vocab: HashSet<String> = context.assets.open("$ASSET_DIR/tokens.txt")
             .bufferedReader().useLines { lines ->
                 lines.mapNotNull { it.trim().substringBefore(' ').takeIf(String::isNotEmpty) }
@@ -141,6 +176,7 @@ class SherpaKwsWakeWordDetector(
                 }
             }
         }
+        return vocab
     }
 
     override fun start() {
