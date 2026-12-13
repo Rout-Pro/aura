@@ -73,28 +73,28 @@ object AuraFeatureCatalog {
         AuraFeature(
             "wake_word", "Wake Word",
             listOf("wake word", "wakeword", "naam lekar jagana"),
-            "Naam bolkar AURA ko jagana, bina app khole.",
+            "Naam bolkar Iris ko jagana, bina app khole.",
             "Settings mein Wake Word toggle, ya bolo \"Wake Word on kar do\".",
             FeatureEnable.IN_APP,
         ),
         AuraFeature(
-            "aura_keyboard", "AURA Keyboard",
-            listOf("aura keyboard", "keyboard"),
+            "aura_keyboard", "Iris Keyboard",
+            listOf("iris keyboard", "aura keyboard", "keyboard"),
             "Chhupa hua keyboard jo un apps mein type karta hai jahan normal typing kaam nahi karti. Tumhari typing padhta nahi.",
-            "Android Settings → Languages & input → On-screen keyboards mein AURA Keyboard on karo. Bolo \"Keyboard on kar do\", main wahi page khol dungi.",
+            "Android Settings → Languages & input → On-screen keyboards mein Iris Keyboard on karo. Bolo \"Keyboard on kar do\", main wahi page khol dungi.",
             FeatureEnable.SYSTEM_SETTINGS, permissionId = "aura_keyboard",
         ),
         AuraFeature(
             "accessibility", "Screen Control (Accessibility)",
             listOf("accessibility", "screen control", "screen padhna"),
-            "Screen dekhkar tap, scroll aur type karna — yahi AURA ke haath hain. Banking/payment apps hamesha blocked.",
-            "Android Accessibility settings mein AURA on karo. Bolo \"Accessibility on kar do\", main wahi page khol dungi.",
+            "Screen dekhkar tap, scroll aur type karna — yahi Iris ke haath hain. Banking/payment apps hamesha blocked.",
+            "Android Accessibility settings mein Iris on karo. Bolo \"Accessibility on kar do\", main wahi page khol dungi.",
             FeatureEnable.SYSTEM_SETTINGS, permissionId = "accessibility",
         ),
         AuraFeature(
             "overlay", "Display Over Other Apps",
             listOf("overlay", "display over other apps", "bubble", "floating bubble"),
-            "Doosre apps ke upar AURA ka chat bubble dikhana.",
+            "Doosre apps ke upar Iris ka chat bubble dikhana.",
             "Android settings mein \"Display over other apps\" on karo. Bolo \"Overlay on kar do\", main wahi page khol dungi.",
             FeatureEnable.SYSTEM_SETTINGS, permissionId = "overlay",
         ),
@@ -108,7 +108,7 @@ object AuraFeatureCatalog {
         AuraFeature(
             "telegram", "Telegram Remote",
             listOf("telegram", "telegram bot"),
-            "Telegram bot se AURA ko command dena, Remote SMS ke saath.",
+            "Telegram bot se Iris ko command dena, Remote SMS ke saath.",
             "Settings → Remote SMS mein apna bot token aur chat id daalo — token kabhi chat/screenshot mein mat bhejo.",
             FeatureEnable.NOT_CONFIGURED,
         ),
@@ -213,8 +213,8 @@ object AuraFeatureCatalog {
         AuraFeature(
             "qs_tile", "Quick Settings Tile",
             listOf("quick settings tile", "qs tile", "tile"),
-            "Notification shade ke tile se AURA turant kholna.",
-            "Quick Settings panel edit karke AURA tile jodo.",
+            "Notification shade ke tile se Iris turant kholna.",
+            "Quick Settings panel edit karke Iris tile jodo.",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
@@ -269,14 +269,14 @@ object AuraFeatureCatalog {
         AuraFeature(
             "skills", "Skills",
             listOf("skills", "skill"),
-            "AURA ki skills dekhna aur manage karna.",
+            "Iris ki skills dekhna aur manage karna.",
             "Agent tab → Skills.",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
             "tools", "Tools",
             listOf("tools list", "tools"),
-            "AURA ke paas kaunse tools hain, unki list.",
+            "Iris ke paas kaunse tools hain, unki list.",
             "Agent tab → Tools.",
             FeatureEnable.INFO_ONLY,
         ),
@@ -297,7 +297,7 @@ object AuraFeatureCatalog {
         AuraFeature(
             "restricted_apps", "Restricted Apps",
             listOf("restricted apps", "blocked apps", "banking apps block"),
-            "Banking/payment/auth apps jinmein AURA kabhi action nahi leti — list dekh aur badal sakte ho.",
+            "Banking/payment/auth apps jinmein Iris kabhi action nahi leti — list dekh aur badal sakte ho.",
             "Settings → Restricted Apps.",
             FeatureEnable.INFO_ONLY,
         ),
@@ -376,7 +376,7 @@ object AuraFeatureCatalog {
      *  refused even app-opening, which never needed accessibility (v16 audit).
      */
     fun promptSection(accessibilityOn: Boolean? = null): String = buildString {
-        append("# What is inside AURA (answer feature questions ONLY from this list)\n")
+        append("# What is inside Iris (answer feature questions ONLY from this list)\n")
         append("If the user asks what features you have, what a feature is, or how to use one, ")
         append("answer from this list and nothing else. Never invent a feature. ")
         append("Items marked [NEEDS SETUP IF NOT CONFIGURED] need the user's own key/setup; ")
