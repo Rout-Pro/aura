@@ -25,9 +25,11 @@ import kotlinx.coroutines.delay
  *
  * ### Why bounded
  *
- * `ControlLockStore.AUTO_RESUME_AFTER_MS` (30 s) already releases a stale pause. A wait
- * longer than that means something is wrong, and the run should end with an honest message
- * rather than leave the user watching a phone that appears frozen.
+ * `ControlLockStore.AUTO_RESUME_AFTER_MS` (30 s) already releases a stale inferred pause
+ * (remote-only since v16 — touch no longer pauses a local run, so this gate now only ever
+ * waits on an explicit Pause-pill / voice-stop / cancel, which never auto-expires). A wait
+ * longer than the bound means the user has not handed the wheel back, and the run should
+ * end with an honest message rather than leave them watching a phone that appears frozen.
  *
  * Pure Kotlin with injected predicates, so it unit-tests on `runTest`'s virtual clock — the
  * same shape as [EmptyTurnPolicy] and [PerceptionEvictionPolicy].
