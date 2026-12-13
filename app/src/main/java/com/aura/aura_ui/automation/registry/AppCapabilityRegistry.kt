@@ -7,6 +7,7 @@ import com.aura.aura_ui.agent.AppLinksPreamble
 import com.aura.aura_ui.mcp.bridge.AppDeepLinkBridge
 import com.aura.aura_ui.mcp.bridge.AppNameMatch
 import com.aura.aura_ui.utils.AgentLogger
+import com.aura.aura_ui.utils.HindiTextNormalizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -104,6 +105,16 @@ class AppCapabilityRegistry private constructor(private val appContext: Context)
     /** The last scan, or null if none has run yet. Never blocks, never scans. */
     fun cachedOrNull(): List<RegisteredApp>? = cache
 
+    /**
+     * Drop the cached scan. Called by [AppPackageChangeReceiver] on
+     * PACKAGE_ADDED/REMOVED/REPLACED so an install or uninstall is visible
+     * to the very next command instead of up to [CACHE_TTL_MS] later.
+     */
+    fun invalidate() {
+        cache = null
+        cachedAtMs = 0L
+    }
+
     fun byPackage(packageName: String): RegisteredApp? =
         cache?.firstOrNull { it.packageName == packageName }
 
@@ -144,7 +155,7 @@ class AppCapabilityRegistry private constructor(private val appContext: Context)
      * labels. A tie at the top is [AppResolution.Ambiguous], not a coin flip.
      */
     suspend fun resolve(query: String): AppResolution {
-        val needle = query.trim().lowercase()
+        val needle = normalizeQuery(query)
         if (needle.isEmpty()) return AppResolution.NotInstalled
         var result = resolveIn(apps(), needle)
         if (result is AppResolution.NotInstalled) {
@@ -153,24 +164,6 @@ class AppCapabilityRegistry private constructor(private val appContext: Context)
             result = resolveIn(apps(forceRefresh = true), needle)
         }
         return result
-    }
-
-    private fun resolveIn(apps: List<RegisteredApp>, needle: String): AppResolution {
-        val scored = apps.mapNotNull { app ->
-            val aliasHit = app.aliases.any { it == needle }
-            val score = if (aliasHit) 100 else AppNameMatch.score(needle, app.label, app.packageName)
-            if (score == 0) null else score to app
-        }.sortedByDescending { it.first }
-        if (scored.isEmpty()) return AppResolution.NotInstalled
-        val best = scored.first().first
-        val top = scored.takeWhile { it.first == best }.map { it.second }
-        // An exact-label/alias hit is unambiguous even if a weaker match exists;
-        // only a tie at the winning score needs the user to choose.
-        return if (top.size == 1) {
-            AppResolution.Found(top.first())
-        } else {
-            AppResolution.Ambiguous(top.take(MAX_AMBIGUOUS_CANDIDATES))
-        }
     }
 
     private fun scan(): List<RegisteredApp> = runCatching {
@@ -187,11 +180,10 @@ class AppCapabilityRegistry private constructor(private val appContext: Context)
                 val pkg = ri.activityInfo.packageName
                 val info = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
                 val label = ri.loadLabel(pm).toString().trim().ifBlank { pkg }
-                val known = KnownApps.forPackage(pkg)
                 RegisteredApp(
                     label = label,
                     packageName = pkg,
-                    category = known?.category ?: categorize(
+                    category = KnownApps.categoryFor(label, pkg) ?: categorize(
                         packageName = pkg,
                         label = label,
                         androidCategory = info?.category,
@@ -199,8 +191,8 @@ class AppCapabilityRegistry private constructor(private val appContext: Context)
                     ),
                     isSystemApp = info?.let { it.flags and ApplicationInfo.FLAG_SYSTEM != 0 } ?: false,
                     versionName = runCatching { pm.getPackageInfo(pkg, 0).versionName }.getOrNull(),
-                    aliases = known?.aliases ?: emptyList(),
-                    knownActions = known?.actions ?: emptyList(),
+                    aliases = KnownApps.aliasesFor(label, pkg),
+                    knownActions = KnownApps.actionsFor(label, pkg),
                     deepLinks = catalog?.let { AppLinksPreamble.catalogEntries(it, pkg) } ?: emptyList(),
                 )
             }
@@ -214,6 +206,67 @@ class AppCapabilityRegistry private constructor(private val appContext: Context)
         /** Long enough to make per-command resolution free, short enough to see installs. */
         const val CACHE_TTL_MS = 5 * 60 * 1000L
         private const val MAX_AMBIGUOUS_CANDIDATES = 4
+
+        /**
+         * Exact spoken alias. Deliberately BELOW exact label (100): when the
+         * user says "file manager", the app actually labelled File Manager
+         * must beat Files (which merely lists it as an alias), and "browser"
+         * must open Browser, not Chrome. At 100 both tied and the winner was
+         * scan order.
+         */
+        const val ALIAS_SCORE = 95
+
+        /**
+         * Weakest score that still counts as a match. AppNameMatch's 30
+         * (mid-word substring) ranks but never resolves: "app kholo" is not
+         * a WhatsApp command.
+         */
+        const val MIN_MATCH_SCORE = 40
+
+        /** Spoken query → the form matching uses (lowercase, Devanagari folded). */
+        fun normalizeQuery(query: String): String =
+            HindiTextNormalizer.toRoman(query.trim().lowercase())
+
+        /**
+         * Every app scoring at least [MIN_MATCH_SCORE] for [query], best
+         * first. THE one matcher: the command layer ([resolveIn]) and the
+         * agent's `lookup_app` tool both rank through here, so they cannot
+         * disagree about which app a spoken name means. Pure — the 64-app
+         * fixture tests run against exactly this code.
+         */
+        fun ranked(apps: List<RegisteredApp>, query: String): List<Pair<Int, RegisteredApp>> {
+            val needle = normalizeQuery(query)
+            if (needle.isEmpty()) return emptyList()
+            return apps.mapNotNull { app ->
+                val score = maxOf(
+                    AppNameMatch.score(needle, app.label, app.packageName),
+                    when {
+                        app.aliases.any { it == needle } -> ALIAS_SCORE
+                        // Hinglish spelling of an alias ("yutub" is an alias
+                        // itself now, but "instagarm" vs alias "instagram"
+                        // should still land) — fuzzy tier, never above exact.
+                        app.aliases.any { AppNameMatch.isNearMiss(needle, it) } -> 45
+                        else -> 0
+                    },
+                )
+                if (score < MIN_MATCH_SCORE) null else score to app
+            }.sortedByDescending { it.first }
+        }
+
+        /** Resolve [query] against a fixed app list. Pure; see [ranked]. */
+        fun resolveIn(apps: List<RegisteredApp>, query: String): AppResolution {
+            val scored = ranked(apps, query)
+            if (scored.isEmpty()) return AppResolution.NotInstalled
+            val best = scored.first().first
+            val top = scored.takeWhile { it.first == best }.map { it.second }
+            // An exact-label/alias hit is unambiguous even if a weaker match
+            // exists; only a tie at the winning score needs the user to choose.
+            return if (top.size == 1) {
+                AppResolution.Found(top.first())
+            } else {
+                AppResolution.Ambiguous(top.take(MAX_AMBIGUOUS_CANDIDATES))
+            }
+        }
 
         @Volatile
         private var sharedInstance: AppCapabilityRegistry? = null
