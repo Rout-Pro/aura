@@ -2,12 +2,22 @@ package com.aura.aura_ui.agent.features
 
 import android.content.Context
 import com.aura.aura_ui.agent.conversation.PersonaStyle
+import com.aura.aura_ui.agent.memory.MemoryPrefs
+import com.aura.aura_ui.ambient.AmbientStore
 import com.aura.aura_ui.data.preferences.EdgeLightPrefs
 import com.aura.aura_ui.data.preferences.ThemeManager
 import com.aura.aura_ui.data.preferences.VoicePreferences
+import com.aura.aura_ui.intelligence.IntelligenceStore
+import com.aura.aura_ui.mcp.bridge.TavilyKeyStore
+import com.aura.aura_ui.presentation.permissions.PermissionGrantState
 import com.aura.aura_ui.presentation.permissions.PermissionRegistry
 import com.aura.aura_ui.presentation.permissions.openPermissionSystemPage
 import com.aura.aura_ui.services.AgentStatusRegistry
+import com.aura.aura_ui.services.AuraStatus
+import com.aura.aura_ui.services.VoiceStatusRegistry
+import com.aura.aura_ui.services.WakeWordListeningService
+import com.aura.aura_ui.sms.SmsConfig
+import com.aura.aura_ui.voice.ElevenLabsSettings
 
 // ============================================================================
 // FEATURE COMMANDS (v12) — deterministic answers/actions for feature
@@ -15,6 +25,11 @@ import com.aura.aura_ui.services.AgentStatusRegistry
 // typed chat both reach NaturalCommandExecutor.tryHandle). The list and
 // explanations come only from AuraFeatureCatalog; enabling flips a real
 // setting or opens the exact Android settings page — never a fake "on".
+//
+// v15 honesty pass: NOT CONFIGURED is a LIVE check (Telegram token/chat,
+// Tavily key, ElevenLabs key), INFO_ONLY answers carry the real current
+// state, wake word really starts its service, and a settings page is only
+// claimed open when the launcher says it opened.
 // ============================================================================
 
 object FeatureCommands {
@@ -31,12 +46,18 @@ object FeatureCommands {
             FeatureQuery.None -> null
             FeatureQuery.ListAll -> {
                 status("Listing AURA features")
-                AuraFeatureCatalog.spokenList()
+                AuraFeatureCatalog.spokenList(liveConfiguredIds(app))
             }
             is FeatureQuery.Explain -> {
                 rememberLast(app, query.feature.id)
                 status("Explaining ${query.feature.name}")
-                AuraFeatureCatalog.explain(query.feature)
+                explainWithLiveState(app, query.feature)
+            }
+            is FeatureQuery.DeclinedEnable -> {
+                query.feature?.let { rememberLast(app, it.id) }
+                status("Not turning it on, as asked")
+                val name = query.feature?.name ?: "Use"
+                "Theek hai Boss, $name on nahi karungi."
             }
             is FeatureQuery.Enable -> {
                 val feature = query.feature
@@ -48,42 +69,270 @@ object FeatureCommands {
         }
     }
 
+    // ── Live configuration checks ────────────────────────────────────────
+
+    /** Telegram token + chat id saved (toggle may still be off). */
+    private fun telegramSaved(context: Context): Boolean = runCatching {
+        SmsConfig.init(context)
+        SmsConfig.telegramBotToken.isNotBlank() && SmsConfig.telegramChatId.isNotBlank()
+    }.getOrDefault(false)
+
+    /** Live configured check for catalog NOT_CONFIGURED features; null = not one. */
+    private fun liveConfigured(context: Context, feature: AuraFeature): Boolean? =
+        when (feature.id) {
+            "telegram" -> telegramSaved(context)
+            "web_research" -> runCatching {
+                TavilyKeyStore(context).isConfigured()
+            }.getOrDefault(false)
+            "elevenlabs" -> runCatching {
+                ElevenLabsSettings.hasKey(context)
+            }.getOrDefault(false)
+            else -> null
+        }
+
+    /** Ids that may honestly be listed as ready right now. */
+    private fun liveConfiguredIds(context: Context): Set<String> =
+        AuraFeatureCatalog.all
+            .filter { it.enable == FeatureEnable.NOT_CONFIGURED }
+            .filter { feature ->
+                when (feature.id) {
+                    // Saved but toggle off is not "ready" yet.
+                    "telegram" -> runCatching {
+                        SmsConfig.init(context)
+                        SmsConfig.telegramCommandsConfigured()
+                    }.getOrDefault(false)
+                    "elevenlabs" -> runCatching {
+                        ElevenLabsSettings.isActive(context)
+                    }.getOrDefault(false)
+                    else -> liveConfigured(context, feature) == true
+                }
+            }
+            .map { it.id }
+            .toSet()
+
+    private fun explainWithLiveState(context: Context, feature: AuraFeature): String {
+        val base = AuraFeatureCatalog.explain(feature, liveConfigured(context, feature))
+        val state = liveStateLine(context, feature) ?: return base
+        return "$base $state"
+    }
+
+    /** The real current state, for features where a store can answer. */
+    private fun liveStateLine(context: Context, feature: AuraFeature): String? =
+        runCatching {
+            when (feature.id) {
+                "professional_mode", "ruby_mode", "identity" -> {
+                    val mode = when (VoicePreferences.personaStyle(context)) {
+                        PersonaStyle.PROFESSIONAL -> "Professional Mode"
+                        PersonaStyle.GF -> "Ruby Mode"
+                        PersonaStyle.STANDARD -> "Standard mode"
+                    }
+                    "Abhi $mode chal raha hai, voice ${VoicePreferences.profile(context).displayLabel}, " +
+                        "language ${VoicePreferences.language(context).label}."
+                }
+                "edge_light" -> {
+                    EdgeLightPrefs.hydrate(context)
+                    if (EdgeLightPrefs.settings.value.enabled) {
+                        "Abhi Edge Light ON hai."
+                    } else {
+                        "Abhi Edge Light OFF hai."
+                    }
+                }
+                "hands_free" ->
+                    if (VoicePreferences.continuousMode(context)) {
+                        "Abhi Hands-free ON hai."
+                    } else {
+                        "Abhi Hands-free OFF hai."
+                    }
+                "wake_word" -> {
+                    ThemeManager.initialize(context)
+                    val mic = PermissionRegistry.byId("microphone")
+                        ?.let { PermissionRegistry.isGrantedSafe(it, context) } == true
+                    when {
+                        !mic -> "Abhi microphone permission OFF hai, isliye wake word sun nahi sakta."
+                        ThemeManager.enableWakeWord.value -> "Abhi Wake Word ON hai."
+                        else -> "Abhi Wake Word OFF hai."
+                    }
+                }
+                "remote_sms" -> {
+                    SmsConfig.init(context)
+                    val owner = if (SmsConfig.hasOwner()) {
+                        "owner number saved hai"
+                    } else {
+                        "owner number saved nahi hai"
+                    }
+                    val sms = PermissionRegistry.byId("sms")
+                        ?.let { PermissionRegistry.grantState(it, context) }
+                    val perm = when (sms) {
+                        PermissionGrantState.GRANTED -> "SMS permission ON hai"
+                        PermissionGrantState.PARTIAL -> "SMS permission partially allowed hai"
+                        else -> "SMS permission OFF hai"
+                    }
+                    "Abhi $owner aur $perm. Forwarding " +
+                        (if (SmsConfig.forwardingEnabled) "ON" else "OFF") +
+                        ", auto-reply " +
+                        (if (SmsConfig.autoReplyEnabled) "ON" else "OFF") + " hai."
+                }
+                "telegram" -> {
+                    SmsConfig.init(context)
+                    when {
+                        SmsConfig.telegramCommandsConfigured() ->
+                            "Abhi Telegram commands ON hain — bot se command bhej sakte ho."
+                        telegramSaved(context) ->
+                            "Bot token aur chat id saved hain, lekin Telegram commands toggle OFF hai. " +
+                                "Bolo \"Telegram on kar do\" to main toggle ON kar dungi."
+                        else -> "Abhi bot token/chat id saved nahi hai."
+                    }
+                }
+                "web_research" ->
+                    if (liveConfigured(context, feature) == true) {
+                        "Abhi Tavily key lagi hai, research chal sakta hai."
+                    } else {
+                        "Abhi Tavily key nahi lagi hai."
+                    }
+                "elevenlabs" -> when {
+                    ElevenLabsSettings.isActive(context) ->
+                        "Abhi ElevenLabs key lagi hai aur voice ON hai."
+                    ElevenLabsSettings.hasKey(context) ->
+                        "Key saved hai lekin ElevenLabs toggle OFF hai. " +
+                            "Bolo \"ElevenLabs on kar do\" to main ON kar dungi."
+                    else -> "Abhi ElevenLabs key saved nahi hai."
+                }
+                "memory" -> {
+                    val prefs = MemoryPrefs(context)
+                    "Abhi memory saving " +
+                        (if (prefs.memoryEnabled) "ON" else "OFF (paused)") +
+                        " hai, learnings " +
+                        (if (prefs.learningsEnabled) "ON" else "OFF") + " hain."
+                }
+                "intelligence", "privacy_center" -> {
+                    IntelligenceStore.hydrate(context)
+                    if (IntelligenceStore.settings.value.masterEnabled) {
+                        "Abhi proactive suggestions ON hain."
+                    } else {
+                        "Abhi proactive suggestions OFF hain (default)."
+                    }
+                }
+                "ambient" -> {
+                    AmbientStore.hydrate(context)
+                    val presence = AmbientStore.presence.value
+                    "Abhi presence ${presence.manualState.label} hai, quiet hours " +
+                        (if (presence.quietHoursEnabled) "ON" else "OFF") + " hain."
+                }
+                "accessibility", "overlay", "aura_keyboard" -> {
+                    val permission = feature.permissionId
+                        ?.let { PermissionRegistry.byId(it) }
+                    if (permission != null &&
+                        PermissionRegistry.isGrantedSafe(permission, context)
+                    ) {
+                        "Abhi ye ON hai — check karke bata rahi hoon."
+                    } else {
+                        "Abhi ye OFF hai."
+                    }
+                }
+                else -> null
+            }
+        }.getOrNull()
+
+    // ── Enable ───────────────────────────────────────────────────────────
+
     private fun enable(context: Context, feature: AuraFeature): String =
         when (feature.enable) {
             FeatureEnable.IN_APP -> enableInApp(context, feature)
             FeatureEnable.SYSTEM_SETTINGS -> {
                 val permission = feature.permissionId?.let { PermissionRegistry.byId(it) }
                 if (permission == null) {
-                    AuraFeatureCatalog.explain(feature)
+                    explainWithLiveState(context, feature)
                 } else if (PermissionRegistry.isGrantedSafe(permission, context)) {
                     status("${feature.name} is already on")
                     "${feature.name} pehle se ON hai — check karke bata rahi hoon."
                 } else {
                     // Open the exact system page; confirm honestly on return
-                    // (Home ON_RESUME reads the pending check below).
-                    prefs(context).edit()
-                        .putString(KEY_PENDING_FEATURE, feature.id)
-                        .putLong(KEY_PENDING_AT, System.currentTimeMillis())
-                        .apply()
-                    status("Opening Android settings for ${feature.name}")
-                    openPermissionSystemPage(context, permission, onScreenCapture = {})
-                    "${feature.name} Android settings se on hota hai — wahi page khol diya hai. " +
-                        "Wahan ON karke wapas aao, main check karke confirm karungi ki on hua ya nahi."
+                    // (MainActivity ON_RESUME reads the pending check below).
+                    // Only claim the page opened when the launcher says so.
+                    val opened = openPermissionSystemPage(
+                        context, permission, onScreenCapture = {},
+                    )
+                    if (opened) {
+                        prefs(context).edit()
+                            .putString(KEY_PENDING_FEATURE, feature.id)
+                            .putLong(KEY_PENDING_AT, System.currentTimeMillis())
+                            .apply()
+                        status("Opening Android settings for ${feature.name}")
+                        "${feature.name} Android settings se on hota hai — wahi page khol diya hai. " +
+                            "Wahan ON karke wapas aao, main check karke confirm karungi ki on hua ya nahi."
+                    } else {
+                        status("Could not open Android settings for ${feature.name}")
+                        "${feature.name} ka settings page khul nahi paya — main jhootha \"khol diya\" " +
+                            "nahi bolungi. ${feature.howTo}"
+                    }
                 }
             }
-            FeatureEnable.NOT_CONFIGURED -> {
-                status("${feature.name} needs setup first")
-                "${feature.name} abhi NOT CONFIGURED hai, isliye main use on nahi kar sakti. " +
-                    feature.howTo
-            }
+            FeatureEnable.NOT_CONFIGURED -> enableConfigured(context, feature)
             FeatureEnable.INFO_ONLY -> {
-                status("${feature.name} is ready")
-                "${feature.name} pehle se available hai, alag se on karne ki zaroorat nahi. " +
-                    feature.howTo
+                status("${feature.name} status")
+                val state = liveStateLine(context, feature)
+                buildString {
+                    append("${feature.name} pehle se available hai, alag se on karne ki zaroorat nahi. ")
+                    append(feature.howTo)
+                    if (state != null) append(' ').append(state)
+                }
             }
         }
 
+    /**
+     * A catalog-NOT_CONFIGURED feature whose live check passes can really be
+     * switched on here (Telegram toggle, ElevenLabs toggle); one whose check
+     * fails stays honestly NOT CONFIGURED.
+     */
+    private fun enableConfigured(context: Context, feature: AuraFeature): String {
+        if (liveConfigured(context, feature) != true) {
+            status("${feature.name} needs setup first")
+            return "${feature.name} abhi NOT CONFIGURED hai, isliye main use on nahi kar sakti. " +
+                feature.howTo
+        }
+        return when (feature.id) {
+            "telegram" -> {
+                SmsConfig.init(context)
+                SmsConfig.telegramCommandsEnabled = true
+                com.aura.aura_ui.sms.TelegramCommandService.syncState(context)
+                if (SmsConfig.telegramCommandsConfigured()) {
+                    status("Telegram Remote is on")
+                    "Telegram Remote ON kar diya — bot ko STATUS bhejkar check kar sakte ho."
+                } else {
+                    status("Could not turn on Telegram Remote")
+                    "Telegram ON nahi ho paya. ${feature.howTo}"
+                }
+            }
+            "elevenlabs" -> {
+                ElevenLabsSettings.setEnabled(context, true)
+                if (ElevenLabsSettings.isActive(context)) {
+                    status("ElevenLabs Voice is on")
+                    "ElevenLabs Voice ON kar diya."
+                } else {
+                    status("Could not turn on ElevenLabs Voice")
+                    "ElevenLabs ON nahi ho paya. ${feature.howTo}"
+                }
+            }
+            else -> {
+                status("${feature.name} is ready")
+                "${feature.name} configured hai aur ready hai. ${feature.howTo}"
+            }
+        }
+    }
+
     private fun enableInApp(context: Context, feature: AuraFeature): String {
+        // Wake word needs the microphone first; flipping the toggle without
+        // it would claim a listener that cannot hear.
+        if (feature.id == "wake_word") {
+            val mic = PermissionRegistry.byId("microphone")
+                ?.let { PermissionRegistry.isGrantedSafe(it, context) } == true
+            if (!mic) {
+                status("Wake Word needs microphone permission")
+                return "Wake Word ON nahi ho sakta — microphone permission OFF hai. " +
+                    "Settings → Check Permissions mein Microphone ON karo, phir bolo " +
+                    "\"Wake Word on kar do\"."
+            }
+        }
         val done = when (feature.id) {
             "edge_light" -> {
                 EdgeLightPrefs.hydrate(context)
@@ -103,7 +352,10 @@ object FeatureCommands {
                 VoicePreferences.continuousMode(context)
             }
             "wake_word" -> {
+                ThemeManager.initialize(context)
                 ThemeManager.updateWakeWord(true)
+                // The toggle alone listens to nothing — start the service.
+                WakeWordListeningService.start(context)
                 ThemeManager.enableWakeWord.value
             }
             else -> false
@@ -111,8 +363,12 @@ object FeatureCommands {
         return if (done) {
             status("${feature.name} is on")
             when (feature.id) {
-                "ruby_mode" -> "Ruby Mode ON kar diya, Boss — ab main Ruby hoon."
-                "professional_mode" -> "Professional Mode ON kar diya, Boss."
+                // A running Live session keeps the persona it started with;
+                // say so instead of implying the switch already applied.
+                "ruby_mode" -> "Ruby Mode ON kar diya, Boss — ab main Ruby hoon." +
+                    liveSessionNote()
+                "professional_mode" -> "Professional Mode ON kar diya, Boss." +
+                    liveSessionNote()
                 else -> "${feature.name} ON kar diya."
             }
         } else {
@@ -121,10 +377,19 @@ object FeatureCommands {
         }
     }
 
+    private fun liveSessionNote(): String =
+        if (VoiceStatusRegistry.status.value != AuraStatus.Idle) {
+            " Chalti hui Live baat-cheet mein purana mode hi rahega — " +
+                "naya mode agli baat-cheet se lagu hoga."
+        } else {
+            ""
+        }
+
     /**
-     * Called when AURA comes back to the foreground (Home ON_RESUME): if the
-     * user was sent to a system settings page to enable a feature, report
-     * the REAL fresh status once. Returns the message to show, or null.
+     * Called when AURA comes back to the foreground (MainActivity ON_RESUME,
+     * so it works from any screen, not only Home): if the user was sent to a
+     * system settings page to enable a feature, report the REAL fresh status
+     * once. Returns the message to show, or null.
      */
     fun consumePendingConfirmation(context: Context): String? {
         val app = context.applicationContext
