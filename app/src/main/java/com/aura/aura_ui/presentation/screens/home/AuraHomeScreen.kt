@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import com.aura.aura_ui.agent.conversation.PersonaOwner
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
@@ -218,6 +222,18 @@ fun AuraHomeScreen(
     remember(context) { RecentCommandsStore.hydrate(context) }
     val recentCommands by RecentCommandsStore.commands.collectAsStateWithLifecycle()
 
+    // Status-bar inset: the app is edge-to-edge (MainActivity), and Home is
+    // the one tab that does not sit in AuraScreenScaffold — its frosted
+    // header used to start at y=0, so the wordmark sat UNDER the clock /
+    // recording pill / battery and only "Aur" showed (v15 video). The
+    // header's frosted layer still extends behind the status bar, but its
+    // content starts below the inset, and the scroll column's top spacer
+    // grows by the same inset so the hero clears the taller header.
+    val statusBarTop = with(LocalDensity.current) {
+        WindowInsets.statusBars.getTop(this).toDp()
+    }
+    val headerClearance = statusBarTop + 84.dp
+
     // No ambientGlow here: the shell Box (AuraAppShell) already paints it
     // full-screen behind the NavHost, so Home stays transparent and the
     // shell glow shows through — painting it again doubled the
@@ -240,7 +256,9 @@ fun AuraHomeScreen(
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column {
-                            Spacer(Modifier.height(84.dp))
+                            // Clears the frosted header INCLUDING the
+                            // status-bar inset (see headerClearance above).
+                            Spacer(Modifier.height(headerClearance))
                             // ── THE HERO — one grainy-peach card carrying the voice moment.
                             Box(
                                 modifier = Modifier.auraHomeEnter(1)
@@ -396,20 +414,19 @@ fun AuraHomeScreen(
                 }
             }
         }
-        // ── Frosted glass header (preview .topbar): translucent dark glass
-        // with a hairline bottom edge; scrolled content dims behind it.
-        // True backdrop blur is not available in Compose without a heavy
-        // dependency, so this is layered translucency (see LiquidGlass) —
-        // no per-frame cost, no text ghosting.
+        // ── Frosted glass header (preview .topbar): near-opaque frosted
+        // layer (LiquidGlass.headerBrush, 94%→90%) with a hairline bottom
+        // edge; scrolled content survives behind it only as a faint colour
+        // hint, never readable text. The background is painted BEFORE
+        // statusBarsPadding(), so the frosted layer extends behind the
+        // status bar as one calm surface while the wordmark row itself
+        // starts strictly below the clock/battery inset — no overlap, no
+        // ghost text (v15 video). No per-frame cost, no blur pass.
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xA8101016), Color(0x7A0A0A0E)),
-                    ),
-                )
+                .background(LiquidGlass.headerBrush)
                 .drawBehind {
                     drawLine(
                         color = Color(0x17FFFFFF),
@@ -417,13 +434,8 @@ fun AuraHomeScreen(
                         end = Offset(size.width, size.height - 0.5f),
                         strokeWidth = 1f,
                     )
-                    drawLine(
-                        color = Color(0x1AFFFFFF),
-                        start = Offset(0f, 0.5f),
-                        end = Offset(size.width, 0.5f),
-                        strokeWidth = 1f,
-                    )
                 }
+                .statusBarsPadding()
                 .padding(horizontal = 18.dp, vertical = 12.dp),
         ) {
             Row(
