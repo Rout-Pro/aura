@@ -35,7 +35,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,7 +108,7 @@ fun EdgeLightSettingsScreen(
     val context = LocalContext.current
 
     remember(context) { EdgeLightPrefs.hydrate(context) }
-    val settings by EdgeLightPrefs.settings.collectAsState()
+    val settings by EdgeLightPrefs.settings.collectAsStateWithLifecycle()
 
     // Auto-mode preview cycles the states so each colour can be seen.
     var previewState by remember { mutableStateOf(EdgeLightAgentState.LISTENING) }
