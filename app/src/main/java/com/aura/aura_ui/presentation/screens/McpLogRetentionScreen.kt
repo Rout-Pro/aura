@@ -1,6 +1,7 @@
 package com.aura.aura_ui.presentation.screens
 
 import com.aura.aura_ui.presentation.components.ambientGlow
+import com.aura.aura_ui.presentation.components.dockBottomClearance
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,7 +55,8 @@ fun McpLogRetentionScreen(
             .fillMaxSize()
             .ambientGlow()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp)
+            .padding(bottom = dockBottomClearance()),
     ) {
         MonoTopBar(
             title = "Log retention",
