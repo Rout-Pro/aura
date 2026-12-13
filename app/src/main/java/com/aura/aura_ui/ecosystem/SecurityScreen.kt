@@ -9,7 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,10 +32,10 @@ fun SecurityScreen(
     onOpenMcpCenter: () -> Unit,
 ) {
     val context = LocalContext.current
-    val audit by EcosystemStore.audit.collectAsState()
-    val documents by EcosystemStore.documents.collectAsState()
-    val links by EcosystemStore.links.collectAsState()
-    val mcpHealth by McpHealthRegistry.health.collectAsState()
+    val audit by EcosystemStore.audit.collectAsStateWithLifecycle()
+    val documents by EcosystemStore.documents.collectAsStateWithLifecycle()
+    val links by EcosystemStore.links.collectAsStateWithLifecycle()
+    val mcpHealth by McpHealthRegistry.health.collectAsStateWithLifecycle()
     val device = remember { DeviceIntelligence.snapshot(context) }
     val duplicates = remember(documents, links) {
         EcosystemLogic.findDuplicates(EcosystemStore.allItemRefs())
