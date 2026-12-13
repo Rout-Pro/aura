@@ -5,6 +5,10 @@
      SMS log likewise never leave the device via backup. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="aura_mcp_trust.xml" />
+    <!-- Encrypted API-key store: its Keystore master key is device-bound and
+         never backed up, so restoring this ciphertext elsewhere only poisons
+         the new install. Keys move via Settings > Backup & Restore instead. -->
+    <exclude domain="sharedpref" path="aura_secure_keys.xml" />
     <exclude domain="sharedpref" path="remote_sms_config.xml" />
     <exclude domain="sharedpref" path="remote_sms_store.xml" />
 </full-backup-content>
