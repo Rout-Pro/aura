@@ -181,7 +181,7 @@ object AgentNetwork {
         if (!bridge.isConfigured()) {
             return RoleResult.NotConfigured(
                 "NOT CONFIGURED — web research needs your Tavily key (Settings → Search key). " +
-                    "Without it AURA will not invent current information.",
+                    "Without it Iris will not invent current information.",
             )
         }
         return when (val result = bridge.search(query, maxResults = 5)) {
@@ -225,7 +225,7 @@ object AgentNetwork {
         // honestly instead of being improvised.
         val reply = NaturalCommandExecutor.tryHandle(context, request)
             ?: return RoleResult.Failed(
-                "That is not a deterministic phone command AURA can run safely from here. " +
+                "That is not a deterministic phone command Iris can run safely from here. " +
                     "Try the voice agent, or phrase it like \"open WhatsApp\" / \"torch on karo\".",
             )
         return RoleResult.Ok(reply)
