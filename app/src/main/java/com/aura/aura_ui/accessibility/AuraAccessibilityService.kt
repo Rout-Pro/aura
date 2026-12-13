@@ -265,7 +265,9 @@ class AuraAccessibilityService : AccessibilityService() {
         // same event — which cost 13 false pauses in one measured session. This window
         // reports actual finger-down via ACTION_OUTSIDE without consuming the touch.
         // Degrades silently: if the window is refused, the CLICKED/LONG_CLICKED event path
-        // still works.
+        // still works. Since v16 onHumanTouch does not pause a local run — it stamps a
+        // touch disturbance so the loop verifies and carries on (remote-only MCP still
+        // pauses). See ControlLockStore.onInferredHumanSignal.
         // Attached ~1.2 s after connect, not synchronously: onServiceConnected
         // fires on the main thread the moment the user grants Accessibility
         // and backs out of Settings, and a window addView there competed with
@@ -534,11 +536,13 @@ class AuraAccessibilityService : AccessibilityService() {
                 while (recentMutations.size > RECENT_MUTATION_LIMIT) recentMutations.poll()
             }
 
-            // Spec 2026-07-31 — control lock. The human always wins: an interaction AURA
-            // did not cause hands them the wheel, and every tool call (local agent AND
-            // remote MCP client) is refused until they hand it back.
+            // Spec 2026-07-31 — control lock, revised v16. An interaction AURA did not
+            // cause no longer pauses a LOCAL run: it stamps a touch disturbance and the
+            // loop verifies the current screen and carries on. It still hands the wheel
+            // to the human when only a remote MCP client is driving, and an explicit
+            // pause (pill / voice / cancel) refuses every tool call either way.
             //
-            // Two filters stand between this and a pause storm, and both matter:
+            // Two filters stand between this and a disturbance/pause storm, and both matter:
             // PauseTrigger rejects ambient events nobody caused (notifications, content
             // refreshes), and SelfActionWindow — inside the store — rejects the echo of
             // AURA's own gestures. Neither alone is sufficient.
