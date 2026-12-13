@@ -378,6 +378,14 @@ object SyncStore {
         persist(context, KEY_ACCESS_LOG, _accessLog.value, serializer<SyncAccessEntry>())
     }
 
+    /** Clear the access log (Privacy Center). Records themselves are untouched. */
+    @Synchronized
+    fun clearAccessLog(context: Context) {
+        hydrate(context)
+        _accessLog.value = emptyList()
+        persist(context, KEY_ACCESS_LOG, emptyList(), serializer<SyncAccessEntry>())
+    }
+
     private fun <T> persist(
         context: Context,
         key: String,
