@@ -13,7 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,8 +48,8 @@ private enum class CreatorMode(val label: String, val kind: EcoCreativeKind) {
 fun CreatorStudioScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val creative by EcosystemStore.creative.collectAsState()
-    val projects by EcosystemStore.projects.collectAsState()
+    val creative by EcosystemStore.creative.collectAsStateWithLifecycle()
+    val projects by EcosystemStore.projects.collectAsStateWithLifecycle()
 
     var mode by remember { mutableStateOf(CreatorMode.IMAGE) }
     var prompt by remember { mutableStateOf("") }
