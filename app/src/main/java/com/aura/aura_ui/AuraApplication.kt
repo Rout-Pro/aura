@@ -29,9 +29,13 @@ class AuraApplication : Application() {
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, error ->
                 runCatching {
+                    // Capped + redacted: exception messages can carry
+                    // tokens/URLs, and an unbounded trace bloats storage.
+                    val trace = com.aura.aura_ui.utils.LogRedactor.redact(
+                        android.util.Log.getStackTraceString(error),
+                    ).take(32_000)
                     java.io.File(filesDir, "last_crash.log").writeText(
-                        "thread=" + thread.name + "\n" +
-                            android.util.Log.getStackTraceString(error),
+                        "thread=" + thread.name.take(80) + "\n" + trace,
                     )
                 }
                 previous?.uncaughtException(thread, error)
@@ -98,8 +102,10 @@ class AuraApplication : Application() {
         appScope.launch {
             kotlinx.coroutines.delay(2_500L)
             runCatching {
-                if (getSharedPreferences("aura_settings", MODE_PRIVATE)
-                        .getBoolean("wake_word_enabled", false)
+                if (runCatching {
+                        getSharedPreferences("aura_settings", MODE_PRIVATE)
+                            .getBoolean("wake_word_enabled", false)
+                    }.getOrDefault(false)
                 ) {
                     com.aura.aura_ui.services.WakeWordListeningService.start(this@AuraApplication)
                 }
@@ -131,6 +137,14 @@ class AuraApplication : Application() {
         appScope.launch {
             // Diagnostics only; can wait until startup is well over.
             kotlinx.coroutines.delay(6_000L)
+            // Only when the user left diagnostics on.
+            if (!runCatching {
+                    com.aura.aura_ui.data.preferences.DiagnosticsStore
+                        .isEnabled(this@AuraApplication)
+                }.getOrDefault(false)
+            ) {
+                return@launch
+            }
             runCatching {
                 FirebaseInstallations.getInstance().id.addOnSuccessListener { id ->
                     runCatching {
