@@ -184,7 +184,11 @@ object ScreenVisionSystem {
             passwordFieldPresent = look.description.passwordFieldPresent,
             elementCount = look.description.elementCount,
             labelledCount = look.description.labelledCount,
-            userAskedVision = false,
+            // The user explicitly asked where a thing is: that IS the
+            // on-demand vision request policy allows. Deciding with
+            // userAskedVision=false and then capturing anyway made the
+            // route a lie.
+            userAskedVision = true,
         )
         if (decision.route == ScreenVisionPolicy.Route.BLOCKED) {
             return LocateResult.Blocked(decision.userMessage ?: "Ye screen main nahi padhti.")
@@ -198,7 +202,8 @@ object ScreenVisionSystem {
             val lower = label.lowercase()
             val score = when {
                 lower == needle -> 3
-                lower.contains(needle) || needle.contains(lower) -> 2
+                lower.contains(needle) ||
+                    (lower.length >= 3 && needle.contains(lower)) -> 2
                 else -> return@mapNotNull null
             } + if (e.isClickable || e.isEditable || e.isCheckable) 1 else 0
             Triple(e, label, score)
@@ -231,7 +236,8 @@ object ScreenVisionSystem {
             is AccessibilityShot.Ok -> {
                 val hit = ocrLines(shot.base64Jpeg).firstOrNull { line ->
                     val lower = line.text.lowercase()
-                    lower == needle || lower.contains(needle) || needle.contains(lower)
+                    lower == needle || lower.contains(needle) ||
+                        (lower.length >= 3 && needle.contains(lower))
                 }
                 if (hit != null) {
                     LocateResult.Found(
@@ -291,12 +297,51 @@ object ScreenVisionSystem {
     private suspend fun freshLook(service: AuraAccessibilityService): FreshLook? =
         withContext(Dispatchers.Default) {
             ScreenVisionStore.hydrate(service)
+            // Judge the foreground package BEFORE walking its tree: a
+            // restricted/banking screen must not be read at all, not read
+            // and then politely discarded. The post-extract re-check below
+            // covers a screen that changed into one mid-walk.
+            val (pkgBefore, _) = service.uiTreeExtractor.getCurrentApp()
+            val blockedBefore = pkgBefore.isNotBlank() &&
+                (AppRestrictedApps.get(service).entryFor(pkgBefore) != null ||
+                    SensitivePolicy.screenPackage(pkgBefore) is
+                    SensitivePolicy.Decision.Block)
+            if (blockedBefore) {
+                return@withContext FreshLook(
+                    elements = emptyList(),
+                    description = ScreenSummary.describe(
+                        elements = emptyList(),
+                        packageName = pkgBefore,
+                        appLabel = null,
+                        capturedAtMs = System.currentTimeMillis(),
+                    ),
+                    restricted = AppRestrictedApps.get(service)
+                        .entryFor(pkgBefore) != null,
+                    sensitive = SensitivePolicy.screenPackage(pkgBefore) is
+                        SensitivePolicy.Decision.Block,
+                )
+            }
             val extraction = runCatching { service.uiTreeExtractor.extract() }.getOrNull()
                 ?: return@withContext null
             val (pkg, _) = service.uiTreeExtractor.getCurrentApp()
             if (pkg.isBlank() && extraction.elements.isEmpty()) return@withContext null
             val restricted = AppRestrictedApps.get(service).entryFor(pkg) != null
             val sensitive = SensitivePolicy.screenPackage(pkg) is SensitivePolicy.Decision.Block
+            if (restricted || sensitive) {
+                // Screen changed into a restricted app during the walk:
+                // drop everything that was read.
+                return@withContext FreshLook(
+                    elements = emptyList(),
+                    description = ScreenSummary.describe(
+                        elements = emptyList(),
+                        packageName = pkg,
+                        appLabel = null,
+                        capturedAtMs = System.currentTimeMillis(),
+                    ),
+                    restricted = restricted,
+                    sensitive = sensitive,
+                )
+            }
             val label = LiveScreenTracker.current().appLabel
                 ?.takeIf { LiveScreenTracker.current().packageName == pkg }
             FreshLook(
@@ -324,14 +369,18 @@ object ScreenVisionSystem {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }.getOrNull()
         } ?: return emptyList()
+        var completed = false
         return try {
             withTimeoutOrNull(OCR_TIMEOUT_MS) {
                 suspendCancellableCoroutine { cont ->
                     val recognizer = TextRecognition.getClient(
                         TextRecognizerOptions.DEFAULT_OPTIONS,
                     )
+                    cont.invokeOnCancellation { runCatching { recognizer.close() } }
                     recognizer.process(InputImage.fromBitmap(bitmap, 0))
                         .addOnSuccessListener { result ->
+                            completed = true
+                            runCatching { recognizer.close() }
                             val lines = result.textBlocks.flatMap { block ->
                                 block.lines.mapNotNull { line ->
                                     val box = line.boundingBox ?: return@mapNotNull null
@@ -346,13 +395,17 @@ object ScreenVisionSystem {
                             if (cont.isActive) cont.resume(lines)
                         }
                         .addOnFailureListener { e ->
+                            completed = true
+                            runCatching { recognizer.close() }
                             AgentLogger.Screen.w("Screen OCR failed: ${e.message}")
                             if (cont.isActive) cont.resume(emptyList())
                         }
                 }
             } ?: emptyList()
         } finally {
-            bitmap.recycle()
+            // On timeout ML Kit may still be reading the bitmap; recycling
+            // under it risks a native crash. Only recycle after completion.
+            if (completed) bitmap.recycle()
         }
     }
 }
