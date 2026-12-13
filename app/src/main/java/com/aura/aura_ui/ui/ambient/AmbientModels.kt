@@ -28,8 +28,9 @@ enum class PresenceMode(val label: String, val detail: String) {
  */
 data class QuietHours(
     val enabled: Boolean = false,
-    val startLabel: String = "10:00 PM",
-    val endLabel: String = "7:00 AM",
+    /** Blank = no window supplied; the UI must not invent a time. */
+    val startLabel: String = "",
+    val endLabel: String = "",
 )
 
 // ── Devices ─────────────────────────────────────────────────────────────────
@@ -111,6 +112,8 @@ data class AmbientCommandCenterState(
     val quietHours: QuietHours = QuietHours(),
     /** e.g. "Female — Warm · Hindi + English"; null when voice is not set up. */
     val voiceSummaryLabel: String? = null,
+    /** Result of the last action, shown so a tap never looks dead. */
+    val actionNotice: String? = null,
 )
 
 // ── Privacy Center ──────────────────────────────────────────────────────────
@@ -129,6 +132,8 @@ data class PermissionStatusItem(
     val name: String,
     val detail: String,
     val granted: Boolean = false,
+    /** Some of a runtime group granted — shown as PARTIALLY ALLOWED, never GRANTED. */
+    val partial: Boolean = false,
 )
 
 /** One context-sharing switch (location, activity, calendar, …). */
@@ -168,7 +173,10 @@ data class PrivacyCenterState(
     /** Honest one-liner about background work; null = nothing running. */
     val backgroundActivityLabel: String? = null,
     val accessLogs: List<AccessLogEntry> = emptyList(),
-    val proactiveEnabled: Boolean = true,
+    /** Proactive master switch; default OFF, matching IntelligenceStore. */
+    val proactiveEnabled: Boolean = false,
+    /** Result of the last control action, shown so a tap never looks dead. */
+    val actionNotice: String? = null,
 )
 
 // ── Command Center 6.0 ──────────────────────────────────────────────────────
@@ -267,12 +275,24 @@ data class CommandCenterSixState(
 
 // ── Personal AI Identity ────────────────────────────────────────────────────
 
+/**
+ * The real conversation modes (VoicePreferences PersonaStyle) — not invented
+ * styles. Selecting one writes the same store Settings → Voice uses.
+ */
 enum class PersonalityStyle(val label: String, val detail: String) {
-    WARM("Warm", "Caring and encouraging, like a close companion."),
-    CALM("Calm", "Steady and unhurried, even under pressure."),
-    PLAYFUL("Playful", "Light humour where it fits, never forced."),
-    PROFESSIONAL("Professional", "Polished and to the point."),
-    DIRECT("Direct", "Short answers first, detail on request."),
+    PROFESSIONAL(
+        "Professional",
+        "Sharp, warm and loyal — calls you Boss, gives the best option first.",
+    ),
+    RUBY(
+        "Ruby (GF Mode)",
+        "Loving, caring and playful Hinglish companion. Technical questions " +
+            "switch her back to sharp instantly.",
+    ),
+    STANDARD(
+        "Standard",
+        "The friendly companion voice, without Professional or Ruby styling.",
+    ),
 }
 
 enum class ResponseStyle(val label: String) {
@@ -301,21 +321,19 @@ data class IdentityOption(
 )
 
 data class PersonalAiIdentityState(
-    val personality: PersonalityStyle = PersonalityStyle.WARM,
+    val personality: PersonalityStyle = PersonalityStyle.PROFESSIONAL,
     /** Languages AURA actually supports; coordinator may extend the list. */
-    val languageOptions: List<IdentityOption> = listOf(
-        IdentityOption("en", "English"),
-        IdentityOption("hi", "Hindi"),
-        IdentityOption("hinglish", "Hinglish", "Hindi + English mix"),
-    ),
-    val selectedLanguageId: String? = "hinglish",
+    /** Real VoiceLanguage entries, filled by the wired route. */
+    val languageOptions: List<IdentityOption> = emptyList(),
+    val selectedLanguageId: String? = null,
     /** Real configured voices only — empty until a voice provider is set up. */
     val voiceOptions: List<IdentityOption> = emptyList(),
     val selectedVoiceId: String? = null,
     val responseStyle: ResponseStyle = ResponseStyle.CONVERSATIONAL,
     val formality: FormalityLevel = FormalityLevel.NEUTRAL,
     val verbosity: VerbosityLevel = VerbosityLevel.BALANCED,
-    val proactiveSuggestions: Boolean = true,
-    val proactiveReminders: Boolean = true,
+    // Proactive master defaults OFF; these mirror it until wired state loads.
+    val proactiveSuggestions: Boolean = false,
+    val proactiveReminders: Boolean = false,
     val proactiveBriefings: Boolean = false,
 )
