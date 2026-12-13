@@ -9,7 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,8 +31,8 @@ import com.aura.aura_ui.presentation.components.AuraSwitch
 @Composable
 fun WorkflowBuilderScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val workflows by EcosystemStore.workflows.collectAsState()
-    val runs by EcosystemStore.runs.collectAsState()
+    val workflows by EcosystemStore.workflows.collectAsStateWithLifecycle()
+    val runs by EcosystemStore.runs.collectAsStateWithLifecycle()
 
     var editing by remember { mutableStateOf<EcoWorkflow?>(null) }
     var proposal by remember { mutableStateOf<EcoWorkflow?>(null) }
