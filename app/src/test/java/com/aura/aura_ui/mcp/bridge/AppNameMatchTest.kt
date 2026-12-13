@@ -47,7 +47,7 @@ class AppNameMatchTest {
             score("whatsapp", "WhatsApp" to "com.whatsapp") >
                 score("watsapp", "WhatsApp" to "com.whatsapp"),
         )
-        assertEquals(0, score("ola", "Olaa" to "com.example.olaa"))
+        assertEquals(0, score("gpay", "PhonePe" to "com.phonepe.app"))
         assertEquals(0, score("telegram", "WhatsApp" to "com.whatsapp"))
     }
 }
