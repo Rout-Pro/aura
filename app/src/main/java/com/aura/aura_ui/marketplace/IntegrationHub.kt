@@ -281,6 +281,27 @@ object IntegrationHub {
     fun isHonestlyWorking(state: IntegrationState): Boolean =
         state.status == IntegrationStatus.Working && state.lastTest?.success == true
 
+    /**
+     * Status after checking the real credential store. [storeConfigured] is
+     * that live check (null = no store to check, trust the saved state):
+     *  - store empty → NOT CONFIGURED, whatever was saved before (key removed);
+     *  - store has a key but saved state says NotConfigured → Untested
+     *    (configured in its own settings screen, never tested here);
+     *  - Disconnected stays Disconnected until the user reconnects.
+     */
+    fun effectiveStatus(
+        state: IntegrationState,
+        storeConfigured: Boolean?,
+    ): IntegrationStatus {
+        val saved = sanitise(state).status
+        if (storeConfigured == null) return saved
+        if (!storeConfigured) return IntegrationStatus.NotConfigured
+        return when (saved) {
+            IntegrationStatus.NotConfigured -> IntegrationStatus.Untested
+            else -> saved
+        }
+    }
+
     /** One-line honest status for UI lists. */
     fun statusLine(state: IntegrationState): String = when (sanitise(state).status) {
         IntegrationStatus.NotConfigured -> "NOT CONFIGURED — add your key/account to use this."
