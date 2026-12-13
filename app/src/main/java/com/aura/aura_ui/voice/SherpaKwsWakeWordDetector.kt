@@ -65,7 +65,7 @@ class SherpaKwsWakeWordDetector(
     override val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
 
     // Display names only: getResult() returns the matched phrase itself (e.g. "WAKE UP ORAH").
-    override val availableKeywords: List<String> = listOf("Wake up AURA")
+    override val availableKeywords: List<String> = listOf("Wake up Iris")
 
     private var onWakeWordCallback: ((String) -> Unit)? = null
     private var initError: Exception? = null
@@ -109,7 +109,7 @@ class SherpaKwsWakeWordDetector(
             // assetManager != null → model paths are resolved from APK assets.
             spotter = KeywordSpotter(assetManager = context.assets, config = config)
             initError = null
-            Log.i(TAG, "✅ sherpa-onnx keyword spotter initialized (listening for \"Wake up AURA\")")
+            Log.i(TAG, "✅ sherpa-onnx keyword spotter initialized (listening for \"Wake up Iris\")")
         } catch (e: Exception) {
             initError = e
             Log.e(TAG, "❌ Failed to initialize sherpa-onnx keyword spotter: ${e.message}", e)
@@ -220,7 +220,7 @@ class SherpaKwsWakeWordDetector(
 
         try {
             audioRecord.startRecording()
-            Log.i(TAG, "✅ Wake word detection active — listening for \"Wake up AURA\"…")
+            Log.i(TAG, "✅ Wake word detection active — listening for \"Wake up Iris\"…")
 
             while (coroutineContext.isActive && _isListening.value) {
                 val n = audioRecord.read(shortBuf, 0, CHUNK_SAMPLES)
