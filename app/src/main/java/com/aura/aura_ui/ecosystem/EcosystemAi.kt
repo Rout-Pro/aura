@@ -250,7 +250,7 @@ object EcosystemAi {
                 if (!bridge.isConfigured()) {
                     "NOT CONFIGURED — no Tavily key saved."
                 } else {
-                    when (val result = bridge.search("AURA connection test", maxResults = 1)) {
+                    when (val result = bridge.search("Iris connection test", maxResults = 1)) {
                         is com.aura.mcp.bridge.WebSearchResult.Success ->
                             "Connected — Tavily returned ${result.results.size} source(s). (This test used one search.)"
                         is com.aura.mcp.bridge.WebSearchResult.MissingApiKey ->
