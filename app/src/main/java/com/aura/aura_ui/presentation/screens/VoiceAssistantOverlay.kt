@@ -623,7 +623,7 @@ private fun EmptyOverlayState(
         Spacer(modifier = Modifier.height(16.dp))
         
         Text(
-            text = "Hi, I'm AURA",
+            text = "Hi, I'm Iris",
             style = MaterialTheme.typography.titleLarge.copy(
                 fontWeight = FontWeight.Medium
             ),
@@ -634,7 +634,7 @@ private fun EmptyOverlayState(
         Spacer(modifier = Modifier.height(8.dp))
         
         Text(
-            text = "Tap the AURA button and ask me anything",
+            text = "Tap the Iris button and ask me anything",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textSecondary,
             textAlign = TextAlign.Center
