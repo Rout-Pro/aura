@@ -127,10 +127,10 @@ import com.aura.aura_ui.ecosystem.CommandCenterScreen
 import com.aura.aura_ui.ecosystem.CreatorStudioScreen
 import com.aura.aura_ui.ecosystem.DeviceIntelligenceScreen
 import com.aura.aura_ui.marketplace.MarketplaceScreen
-import com.aura.aura_ui.ui.ambient.AmbientCommandCenterScreen
+import com.aura.aura_ui.ui.ambient.AmbientCommandCenterRoute
 import com.aura.aura_ui.ui.ambient.CreationStudioScreen
-import com.aura.aura_ui.ui.ambient.PersonalAiIdentityScreen
-import com.aura.aura_ui.ui.ambient.PrivacyCenterScreen
+import com.aura.aura_ui.ui.ambient.PersonalAiIdentityRoute
+import com.aura.aura_ui.ui.ambient.PrivacyCenterRoute
 import com.aura.aura_ui.ui.ambient.ReasoningStudioScreen
 import com.aura.aura_ui.ui.ambient.SimulationStudioScreen
 import com.aura.aura_ui.ecosystem.KnowledgeHubScreen
@@ -548,25 +548,69 @@ fun AuraAppShell(
 
             // ── AURA 5.0-11.0 ambient / universal ─────────────────────
             composable(AuraRoutes.AGENT_AMBIENT) {
-                AmbientCommandCenterScreen(onBack = { navController.navigateUp() })
+                AmbientCommandCenterRoute(
+                    onBack = { navController.navigateUp() },
+                    onOpenVoiceSettings = { navController.navigate(AuraRoutes.AGENT_VOICE) },
+                    onOpenPrivacyCenter = {
+                        navController.navigate(AuraRoutes.AGENT_PRIVACY_CENTER)
+                    },
+                    onStartChat = onStartChat,
+                )
             }
             composable(AuraRoutes.AGENT_PRIVACY_CENTER) {
-                PrivacyCenterScreen(onBack = { navController.navigateUp() })
+                PrivacyCenterRoute(onBack = { navController.navigateUp() })
             }
             composable(AuraRoutes.AGENT_MARKETPLACE) {
-                MarketplaceScreen(onBack = { navController.navigateUp() })
+                MarketplaceScreen(
+                    onBack = { navController.navigateUp() },
+                    // Run now opens chat seeded with the routine — the real
+                    // execution lane, with its usual confirmations.
+                    onRunRoutine = { def ->
+                        onStartChat(
+                            "Marketplace routine chalao: ${def.name}. ${def.summary} " +
+                                "Consequential step se pehle mujhse confirm karo.",
+                        )
+                    },
+                )
             }
             composable(AuraRoutes.AGENT_STUDIO_REASONING) {
-                ReasoningStudioScreen(onBack = { navController.navigateUp() })
+                ReasoningStudioScreen(
+                    onBack = { navController.navigateUp() },
+                    onNewSession = {
+                        onStartChat(
+                            "Ek mushkil problem ko step-by-step reason karke samjhao. " +
+                                "Pehle mujhse problem poochho.",
+                        )
+                    },
+                )
             }
             composable(AuraRoutes.AGENT_STUDIO_SIMULATION) {
-                SimulationStudioScreen(onBack = { navController.navigateUp() })
+                SimulationStudioScreen(
+                    onBack = { navController.navigateUp() },
+                    onNewSimulation = {
+                        onStartChat(
+                            "Ek simulation chalao: scenarios compare karke labelled " +
+                                "estimates do. Pehle mujhse topic poochho.",
+                        )
+                    },
+                )
             }
             composable(AuraRoutes.AGENT_STUDIO_CREATION) {
-                CreationStudioScreen(onBack = { navController.navigateUp() })
+                CreationStudioScreen(
+                    onBack = { navController.navigateUp() },
+                    onNewProject = {
+                        onStartChat(
+                            "Mere liye ek naya project banao. Pehle poochho kya banana hai; " +
+                                "prototype ko prototype hi bolna, built app ka daava mat karna.",
+                        )
+                    },
+                )
             }
             composable(AuraRoutes.AGENT_IDENTITY) {
-                PersonalAiIdentityScreen(onBack = { navController.navigateUp() })
+                PersonalAiIdentityRoute(
+                    onBack = { navController.navigateUp() },
+                    onOpenVoiceSettings = { navController.navigate(AuraRoutes.AGENT_VOICE) },
+                )
             }
 
             // ── Settings sub-screens ──────────────────────────────────
@@ -779,6 +823,7 @@ private fun CapsuleContext(
             color = capsule.onCapsule,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.size(44.dp))
@@ -915,6 +960,7 @@ private fun CapsuleTabItem(
             ),
             color = tint,
             maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
 }
