@@ -419,6 +419,9 @@ private fun IntegrationCard(
         ?.let { IntegrationHub.sanitise(it) }
         ?: IntegrationHub.initialState(def.id)
     var testing by remember(def.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var message by remember(def.id) { mutableStateOf("") }
+    val savedState = state
 
     MarketCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
