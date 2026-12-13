@@ -37,7 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -139,7 +139,11 @@ private fun checkHealth(context: Context): HomeHealth {
     // system-settings frame. Same verdict, far cheaper.
     val accessibilityOn =
         com.aura.aura_ui.presentation.permissions.PermissionRegistry
-            .byId("accessibility")?.isGranted(context) ?: false
+            .byId("accessibility")
+            ?.let {
+                com.aura.aura_ui.presentation.permissions.PermissionRegistry
+                    .isGrantedSafe(it, context)
+            } ?: false
     return HomeHealth(
         accessibilityEnabled = accessibilityOn,
         overlayGranted = Settings.canDrawOverlays(context),
@@ -175,15 +179,8 @@ fun AuraHomeScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 name = PersonaOwner.get(context)
                 greeting = greetingForHour()
-                // Returning from a system settings page AURA opened to
-                // enable a feature: confirm the REAL fresh status once.
-                com.aura.aura_ui.agent.features.FeatureCommands
-                    .consumePendingConfirmation(context)
-                    ?.let { message ->
-                        android.widget.Toast.makeText(
-                            context, message, android.widget.Toast.LENGTH_LONG,
-                        ).show()
-                    }
+                // Feature-enable confirmation lives in MainActivity.onResume
+                // (any screen), not only here on Home.
             }
         }
         homeLifecycleOwner.lifecycle.addObserver(observer)
@@ -196,9 +193,9 @@ fun AuraHomeScreen(
     // Orb state comes from the live voice session: the overlay publishes
     // phase + audio level to VoiceStatusRegistry, and mute/hold live in
     // VoiceSessionControls. No local/fake state.
-    val voiceStatus by VoiceStatusRegistry.status.collectAsState()
-    val audioLevelState = VoiceStatusRegistry.audioLevel.collectAsState()
-    val sessionControls by VoiceSessionControls.state.collectAsState()
+    val voiceStatus by VoiceStatusRegistry.status.collectAsStateWithLifecycle()
+    val audioLevelState = VoiceStatusRegistry.audioLevel.collectAsStateWithLifecycle()
+    val sessionControls by VoiceSessionControls.state.collectAsStateWithLifecycle()
     val sessionActive = voiceStatus != AuraStatus.Idle || sessionControls.anyEngaged
     val orbState = when (voiceStatus) {
         AuraStatus.Listening -> AuraOrbState.LISTENING
@@ -219,7 +216,7 @@ fun AuraHomeScreen(
     }
     val haptic = rememberHapticFeedback()
     remember(context) { RecentCommandsStore.hydrate(context) }
-    val recentCommands by RecentCommandsStore.commands.collectAsState()
+    val recentCommands by RecentCommandsStore.commands.collectAsStateWithLifecycle()
 
     // No ambientGlow here: the shell Box (AuraAppShell) already paints it
     // full-screen behind the NavHost, so Home stays transparent and the
