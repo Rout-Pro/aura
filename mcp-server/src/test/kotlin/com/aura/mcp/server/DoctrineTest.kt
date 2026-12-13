@@ -57,6 +57,22 @@ class DoctrineTest {
     }
 
     /**
+     * v16 audit: the agent refused plain app-opening as "setup incomplete / screen unreadable".
+     * Launch-class tools need neither accessibility nor a readable screen, and launch_app
+     * success is the open-app goal done — stated once, here, with the finishing exception.
+     */
+    @Test
+    fun `opening apps needs no accessibility or readable screen`() {
+        assertTrue("opening_apps" in Doctrine.ids)
+        val rendered = Doctrine.render()
+        assertTrue(rendered.contains("launch_app, open_deeplink, system_intent and media_control"))
+        assertTrue(rendered.contains("need no accessibility and no readable screen"))
+        assertTrue(rendered.contains("launch_app success means the app is open"))
+        assertTrue(rendered.contains("Mention accessibility only for work inside an app"))
+        assertTrue(rendered.contains("confirms itself"))
+    }
+
+    /**
      * Facts that moved to their one home in this rewrite. A copy creeping back here is the drift
      * the one-home rule exists to stop.
      */
