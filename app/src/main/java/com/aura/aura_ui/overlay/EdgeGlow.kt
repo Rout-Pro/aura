@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Shader
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -153,14 +154,34 @@ internal class EdgeGlow(private val fallbackContext: Context) {
             }
         }
 
+        // Breathing alpha, throttled to ~20fps: the 2.2s sine is
+        // indistinguishable at 50ms steps, but unthrottled it invalidated
+        // this full-screen overlay at panel refresh rate for the whole
+        // automation run. onDraw reads the animator's current value, so
+        // skipped frames lose nothing. (The 350ms colour cross-fade above
+        // stays unthrottled — short-lived, and stepping would show.)
+        private var lastBreathInvalidateMs = 0L
+
         private val animator = ValueAnimator.ofFloat(0.28f, 0.72f).apply {
             duration = 2200
             repeatMode = ValueAnimator.REVERSE
             repeatCount = ValueAnimator.INFINITE
-            addUpdateListener { invalidate() }
+            addUpdateListener {
+                val now = SystemClock.uptimeMillis()
+                if (now - lastBreathInvalidateMs >= 50L) {
+                    lastBreathInvalidateMs = now
+                    invalidate()
+                }
+            }
         }
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        // Gradient stop positions never change — allocate once, not per
+        // draw. (The gradients themselves can't be cached: their colours
+        // carry the breathing alpha, so they rebuild each draw.)
+        private val stopsFromEdge = floatArrayOf(0f, 0.55f, 1f)
+        private val stopsToEdge = floatArrayOf(0f, 0.45f, 1f)
 
         init {
             // Absolutely no background — not null, not a color, nothing.
@@ -195,7 +216,7 @@ internal class EdgeGlow(private val fallbackContext: Context) {
             paint.shader = LinearGradient(
                 0f, 0f, 0f, gp,
                 intArrayOf(white(0.95f), white(0.25f), clear),
-                floatArrayOf(0f, 0.55f, 1f),
+                stopsFromEdge,
                 Shader.TileMode.CLAMP,
             )
             canvas.drawRect(0f, 0f, w, gp, paint)
@@ -204,7 +225,7 @@ internal class EdgeGlow(private val fallbackContext: Context) {
             paint.shader = LinearGradient(
                 0f, h - gp, 0f, h,
                 intArrayOf(clear, white(0.25f), white(0.95f)),
-                floatArrayOf(0f, 0.45f, 1f),
+                stopsToEdge,
                 Shader.TileMode.CLAMP,
             )
             canvas.drawRect(0f, h - gp, w, h, paint)
@@ -213,7 +234,7 @@ internal class EdgeGlow(private val fallbackContext: Context) {
             paint.shader = LinearGradient(
                 0f, 0f, gp, 0f,
                 intArrayOf(white(0.95f), white(0.25f), clear),
-                floatArrayOf(0f, 0.55f, 1f),
+                stopsFromEdge,
                 Shader.TileMode.CLAMP,
             )
             canvas.drawRect(0f, 0f, gp, h, paint)
@@ -222,7 +243,7 @@ internal class EdgeGlow(private val fallbackContext: Context) {
             paint.shader = LinearGradient(
                 w - gp, 0f, w, 0f,
                 intArrayOf(clear, white(0.25f), white(0.95f)),
-                floatArrayOf(0f, 0.45f, 1f),
+                stopsToEdge,
                 Shader.TileMode.CLAMP,
             )
             canvas.drawRect(w - gp, 0f, w, h, paint)
