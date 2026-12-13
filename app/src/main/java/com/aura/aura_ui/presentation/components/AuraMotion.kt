@@ -69,7 +69,8 @@ fun Modifier.auraPressScale(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && !reducedMotion) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 550f),
+        // Slight under-damping: shrink on press, soft overshoot settle on release.
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
         label = "auraPress",
     )
     return this.graphicsLayer {
@@ -106,7 +107,8 @@ fun Modifier.auraHomeEnter(index: Int): Modifier {
         delay(index * 55L)
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+            // Gentle overshoot settle (iOS/One UI-inspired, original tuning).
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 340f),
         )
     }
     val risePx = with(LocalDensity.current) { 14.dp.toPx() }
@@ -114,5 +116,8 @@ fun Modifier.auraHomeEnter(index: Int): Modifier {
         val p = progress.value
         alpha = 0.35f + 0.65f * p
         translationY = (1f - p) * risePx
+        val scale = 0.985f + 0.015f * p
+        scaleX = scale
+        scaleY = scale
     }
 }
