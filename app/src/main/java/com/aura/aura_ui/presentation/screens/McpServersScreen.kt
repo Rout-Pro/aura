@@ -33,7 +33,7 @@ import androidx.compose.material3.Surface
 import com.aura.aura_ui.presentation.components.AuraSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +61,7 @@ fun McpServersScreen(
 ) {
     val context = LocalContext.current
     val vm = remember { McpServersViewModel(McpServerStore(context), McpSecretStore(context)) }
-    val state by vm.state.collectAsState()
+    val state by vm.state.collectAsStateWithLifecycle()
 
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
@@ -193,6 +193,7 @@ private fun hostOf(url: String): String =
 
 private fun stateLabel(state: McpConnectionState): String = when (state) {
     McpConnectionState.Disabled -> "disabled"
+    McpConnectionState.EnabledIdle -> "enabled — connects during a task"
     McpConnectionState.Connecting -> "connecting…"
     is McpConnectionState.Connected -> "connected (${state.toolCount} tools)"
     is McpConnectionState.NeedsAuth -> "needs sign-in"
