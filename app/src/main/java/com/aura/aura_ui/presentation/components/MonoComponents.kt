@@ -74,7 +74,7 @@ fun MonoPillButton(
                     imageVector = icon,
                     contentDescription = null,
                     tint = fg,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(com.aura.aura_ui.ui.theme.Mono.IconRow),
                 )
             }
             Text(
