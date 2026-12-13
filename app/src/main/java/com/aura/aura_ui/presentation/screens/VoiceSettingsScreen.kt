@@ -675,11 +675,11 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
                 ),
                 Triple(
                     PersonaStyle.PROFESSIONAL, "Professional Mode",
-                    "Formal and expert-like; answer first, then reasoning",
+                    "Sharp, warm assistant in Hinglish; calls you Boss",
                 ),
                 Triple(
                     PersonaStyle.GF, "GF Mode",
-                    "Romantic, caring and playful Hinglish",
+                    "Ruby — romantic, caring and playful Hinglish",
                 ),
             )
             modes.forEachIndexed { i, (mode, title, subtitle) ->
