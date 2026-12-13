@@ -40,7 +40,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 // ============================================================================
-// AURA ORB — the home screen's voice control. One luminous sphere drawn
+// AURA ORB (v12, Siri-like feel, original render) — the home screen's voice
+// control. One luminous sphere drawn
 // entirely on Canvas: layered radial gradients for the body, slowly
 // orbiting internal light blobs for the "flowing light", a specular glass
 // reflection, and a soft ambient glow behind it. No blur pass and no
@@ -69,21 +70,24 @@ private data class OrbPalette(
 )
 
 private fun paletteFor(state: AuraOrbState): OrbPalette = when (state) {
+    // Siri-like flowing colour in EVERY state (blue → violet → pink);
+    // states change brightness/speed, not identity. Idle is the same orb
+    // at rest — calmer and dimmer, never grey.
     AuraOrbState.IDLE -> OrbPalette(
-        core = Color(0xFFD9D2FF), mid = Color(0xFF7A6CFF),
-        edge = Color(0xFF2A2358), glow = Color(0xFF7A6CFF),
+        core = Color(0xFFB9C8FF), mid = Color(0xFF5B6FE0),
+        edge = Color(0xFF241B4D), glow = Color(0xFF7A5CFF),
     )
     AuraOrbState.LISTENING -> OrbPalette(
-        core = Color(0xFFD8FFE9), mid = Color(0xFF2EE6A8),
-        edge = Color(0xFF0B4A3A), glow = Color(0xFF2EE6A8),
+        core = Color(0xFFE3F2FF), mid = Color(0xFF2E7CF6),
+        edge = Color(0xFF2A1B63), glow = Color(0xFF4D7CFE),
     )
     AuraOrbState.PROCESSING -> OrbPalette(
-        core = Color(0xFFF3D9FF), mid = Color(0xFFC084FC),
-        edge = Color(0xFF3B1D63), glow = Color(0xFFC084FC),
+        core = Color(0xFFF0E4FF), mid = Color(0xFF8B5CF6),
+        edge = Color(0xFF33155E), glow = Color(0xFFA855F7),
     )
     AuraOrbState.SPEAKING -> OrbPalette(
-        core = Color(0xFFFFE7D1), mid = Color(0xFFF97316),
-        edge = Color(0xFF5C2410), glow = Color(0xFFF97316),
+        core = Color(0xFFFFE9F4), mid = Color(0xFFEC4899),
+        edge = Color(0xFF3B1450), glow = Color(0xFFF472B6),
     )
     AuraOrbState.ERROR -> OrbPalette(
         core = Color(0xFFFFE3C2), mid = Color(0xFFF59E0B),
@@ -190,6 +194,38 @@ fun AuraOrb(
                 AuraOrbState.SPEAKING -> 0.42f + energy * 0.33f
                 AuraOrbState.ERROR -> 0.34f + breath * 0.06f
             }.coerceIn(0f, 0.85f)
+            // Colour bloom: a wide violet halo plus a pink shoulder,
+            // breathing with the state — the orb lights the space around
+            // it like the edge light lights the screen rim.
+            val bloomRadius = radius * 2.05f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF7A5CFF).copy(alpha = glowAlpha * 0.34f),
+                        Color.Transparent,
+                    ),
+                    center = orbCentre,
+                    radius = bloomRadius,
+                ),
+                radius = bloomRadius,
+                center = orbCentre,
+            )
+            val bloomCentre = Offset(
+                orbCentre.x + radius * 0.55f,
+                orbCentre.y + radius * 0.45f,
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFF5CA8).copy(alpha = glowAlpha * 0.26f),
+                        Color.Transparent,
+                    ),
+                    center = bloomCentre,
+                    radius = radius * 1.5f,
+                ),
+                radius = radius * 1.5f,
+                center = bloomCentre,
+            )
             val glowRadius = radius * 1.55f
             drawCircle(
                 brush = Brush.radialGradient(
@@ -203,16 +239,26 @@ fun AuraOrb(
 
             // ── Pulse ring + orbiting particles (ambient, draw-only) ────
             if (!reducedMotion) {
-                // Preview ring-pulse: a hairline ring breathing outward,
-                // 4 cycles per clock loop so it never jumps on restart.
-                val ringPhase = (t * 4f) % 1f
-                val ringRadius = radius * (1.04f + ringPhase * 0.30f)
-                drawCircle(
-                    color = glow.copy(alpha = (1f - ringPhase) * 0.35f),
-                    radius = ringRadius,
-                    center = orbCentre,
-                    style = Stroke(width = 1.5f),
-                )
+                // Expanding waves: speaking ripples with the voice level,
+                // listening pulses gently, idle barely breathes. 4 cycles
+                // per clock loop so it never jumps on restart.
+                val waveAmp = when (state) {
+                    AuraOrbState.SPEAKING -> 0.22f + energy * 0.38f
+                    AuraOrbState.LISTENING -> 0.16f + energy * 0.26f
+                    AuraOrbState.PROCESSING -> 0.18f
+                    else -> 0.10f
+                }
+                val ringCount = if (state == AuraOrbState.SPEAKING) 3 else 1
+                for (ring in 0 until ringCount) {
+                    val ringPhase = (t * 4f + ring / 3f) % 1f
+                    val ringRadius = radius * (1.04f + ringPhase * (0.18f + waveAmp))
+                    drawCircle(
+                        color = glow.copy(alpha = (1f - ringPhase) * (0.16f + waveAmp * 0.5f)),
+                        radius = ringRadius,
+                        center = orbCentre,
+                        style = Stroke(width = 1.5f),
+                    )
+                }
                 // Twelve dust motes on two slow orbits, twinkling out of
                 // phase. Fixed angles/phases — nothing allocated per frame.
                 for (i in 0 until 12) {
@@ -259,19 +305,31 @@ fun AuraOrb(
             }
             clipPath(spherePath) {
                 // Processing spins the inner light faster; idle drifts.
+                // Thinking swirls fast; listening/speaking flow with the
+                // voice; idle drifts like slow breathing.
                 val spinCycles = when (state) {
-                    AuraOrbState.PROCESSING -> 6f
+                    AuraOrbState.PROCESSING -> 8f
                     AuraOrbState.LISTENING, AuraOrbState.SPEAKING -> 3f
                     else -> 1f
                 }
+                val blobAlpha = when (state) {
+                    AuraOrbState.IDLE -> 0.30f
+                    AuraOrbState.LISTENING -> 0.52f + energy * 0.30f
+                    AuraOrbState.SPEAKING -> 0.50f + energy * 0.30f
+                    AuraOrbState.PROCESSING -> 0.55f
+                    AuraOrbState.ERROR -> 0.36f
+                }
+                // The Siri-like colour family: blue, violet, pink, cyan
+                // light flowing inside one glass sphere.
                 val blobs = listOf(
-                    Triple(Color(0xFF37E0C8), 0.52f, 0f),
-                    Triple(Color(0xFFFF6BC0), 0.44f, 2.1f),
-                    Triple(Color.White, 0.36f, 4.2f),
+                    Triple(Color(0xFF2E7CF6), 0.54f, 0f),
+                    Triple(Color(0xFF8B5CF6), 0.46f, 1.6f),
+                    Triple(Color(0xFFFF5CA8), 0.42f, 3.1f),
+                    Triple(Color(0xFF37E0C8), 0.36f, 4.7f),
                 )
                 blobs.forEachIndexed { index, (colour, orbit, phase) ->
                     val angle = t * 2f * PI.toFloat() * spinCycles *
-                        (if (index == 1) -1f else 1f) + phase
+                        (if (index % 2 == 1) -1f else 1f) + phase
                     val blobCentre = Offset(
                         orbCentre.x + cos(angle) * radius * orbit,
                         orbCentre.y + sin(angle) * radius * orbit * 0.82f,
@@ -280,7 +338,7 @@ fun AuraOrb(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                colour.copy(alpha = 0.34f + energy * 0.22f),
+                                colour.copy(alpha = blobAlpha.coerceIn(0f, 0.9f)),
                                 Color.Transparent,
                             ),
                             center = blobCentre,
