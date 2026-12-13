@@ -185,12 +185,155 @@ class NaturalCommandParserTest {
     fun `ordinary tasks are not claimed`() {
         assertEquals(
             CommandParse.NotACommand,
-            NaturalCommandParser.parse("kal subah 7 baje ka alarm lagao"),
+            NaturalCommandParser.parse("kal ka weather kaisa hoga"),
         )
         assertEquals(
             CommandParse.NotACommand,
             NaturalCommandParser.parse("pause the video"),
         )
         assertEquals(CommandParse.NotACommand, NaturalCommandParser.parse(""))
+    }
+
+    @Test
+    fun `devanagari voice commands parse like roman`() {
+        assertEquals(listOf(CommandStep.OpenApp("instagram")), plan("इंस्टाग्राम खोलो"))
+        assertEquals(listOf(CommandStep.OpenApp("youtube")), plan("यूट्यूब खोलो"))
+        assertEquals(listOf(CommandStep.OpenApp("whatsapp")), plan("व्हाट्सएप खोलो"))
+        assertEquals(listOf(CommandStep.OpenApp("gallery")), plan("गैलरी खोलो"))
+        assertEquals(listOf(CommandStep.OpenApp("settings")), plan("सेटिंग्स खोलो"))
+        assertEquals(listOf(CommandStep.OpenApp("camera")), plan("कैमरा खोलो"))
+        assertEquals(listOf(CommandStep.CloseApp("instagram")), plan("इंस्टाग्राम बंद करो"))
+        assertTrue(NaturalCommandParser.parse("स्क्रीनशॉट लो") is CommandParse.Refused)
+        assertTrue(NaturalCommandParser.parse("नोटिफिकेशन पढ़ो") is CommandParse.Refused)
+    }
+
+    @Test
+    fun `apps named like task words open as apps`() {
+        // NON_APP_WORDS used to make these unopenable by voice.
+        assertEquals(listOf(CommandStep.OpenApp("video")), plan("Video kholo"))
+        assertEquals(listOf(CommandStep.OpenApp("phone")), plan("Phone kholo"))
+        assertEquals(listOf(CommandStep.OpenApp("messages")), plan("Messages kholo"))
+        assertEquals(listOf(CommandStep.OpenApp("message")), plan("Message kholo"))
+        assertEquals(listOf(CommandStep.OpenApp("photo")), plan("Photo kholo"))
+        assertEquals(listOf(CommandStep.OpenApp("call")), plan("Call kholo"))
+        // Exact app match wins over wake; executor falls back when absent.
+        assertEquals(listOf(CommandStep.OpenApp("lock")), plan("Lock kholo"))
+        assertEquals(listOf(CommandStep.LockScreen), plan("mobile lock karo"))
+        assertEquals(listOf(CommandStep.WakeToLockScreen), plan("unlock karo"))
+    }
+
+    @Test
+    fun `aura assistant kholo is a self reference`() {
+        assertEquals(listOf(CommandStep.OpenApp("aura assistant")), plan("AURA Assistant kholo"))
+        assertEquals(listOf(CommandStep.OpenApp("aura assistant")), plan("ऑरा असिस्टेंट खोलो"))
+    }
+
+    @Test
+    fun `close app commands`() {
+        assertEquals(listOf(CommandStep.CloseApp("instagram")), plan("Instagram band karo"))
+        assertEquals(listOf(CommandStep.CloseApp("youtube")), plan("close YouTube"))
+        assertEquals(listOf(CommandStep.CloseApp(null)), plan("ye app band karo"))
+        assertEquals(listOf(CommandStep.Stop), plan("band karo"))
+        // Cancelling an alarm is not closing the Clock app.
+        assertEquals(CommandParse.NotACommand, NaturalCommandParser.parse("alarm band karo"))
+        assertEquals(listOf(CommandStep.Torch(false)), plan("torch band karo"))
+    }
+
+    @Test
+    fun `volume brightness torch commands`() {
+        assertEquals(listOf(CommandStep.VolumeChange(LevelMode.UP)), plan("volume badhao"))
+        assertEquals(listOf(CommandStep.VolumeChange(LevelMode.DOWN)), plan("awaaz kam karo"))
+        assertEquals(listOf(CommandStep.VolumeChange(LevelMode.MUTE)), plan("volume mute karo"))
+        assertEquals(listOf(CommandStep.VolumeChange(LevelMode.MAX)), plan("volume full karo"))
+        assertEquals(listOf(CommandStep.VolumeChange(LevelMode.UP)), plan("आवाज़ बढ़ाओ"))
+        assertEquals(
+            listOf(CommandStep.BrightnessChange(LevelMode.UP)), plan("brightness badhao"),
+        )
+        assertEquals(
+            listOf(CommandStep.BrightnessChange(LevelMode.DOWN)), plan("रोशनी कम करो"),
+        )
+        assertEquals(listOf(CommandStep.Torch(true)), plan("torch on karo"))
+        assertEquals(listOf(CommandStep.Torch(true)), plan("टॉर्च जलाओ"))
+        assertEquals(listOf(CommandStep.Torch(false)), plan("flashlight band karo"))
+    }
+
+    @Test
+    fun `alarm and timer commands`() {
+        assertEquals(listOf(CommandStep.SetAlarm(7, 0)), plan("subah 7 baje ka alarm lagao"))
+        assertEquals(listOf(CommandStep.SetAlarm(7, 0)), plan("kal subah 7 baje ka alarm lagao"))
+        assertEquals(listOf(CommandStep.SetAlarm(19, 0)), plan("shaam saat baje alarm lagao"))
+        assertEquals(listOf(CommandStep.SetAlarm(22, 0)), plan("raat 10 baje alarm lagao"))
+        assertEquals(listOf(CommandStep.SetAlarm(7, 30)), plan("saade saat baje ka alarm lagao"))
+        assertEquals(listOf(CommandStep.SetAlarm(7, 30)), plan("alarm lagao 7:30"))
+        assertEquals(listOf(CommandStep.SetAlarm(7, 30)), plan("set alarm for 7:30 am"))
+        assertEquals(listOf(CommandStep.SetAlarm(7, 0)), plan("सुबह सात बजे अलार्म लगाओ"))
+        assertEquals(listOf(CommandStep.SetTimer(300)), plan("5 minute ka timer lagao"))
+        assertEquals(listOf(CommandStep.SetTimer(600)), plan("timer lagao 10 minute"))
+        assertEquals(listOf(CommandStep.SetTimer(1800)), plan("aadha ghanta ka timer lagao"))
+        assertEquals(listOf(CommandStep.SetTimer(7200)), plan("2 ghante ka timer lagao"))
+    }
+
+    @Test
+    fun `call contact commands`() {
+        assertEquals(listOf(CommandStep.CallContact("rahul")), plan("Rahul ko call karo"))
+        assertEquals(listOf(CommandStep.CallContact("rahul")), plan("call karo Rahul"))
+        assertEquals(
+            listOf(CommandStep.CallContact("9876543210")),
+            plan("9876543210 ko call karo"),
+        )
+        assertEquals(CommandParse.NotACommand, NaturalCommandParser.parse("mujhe call karo"))
+    }
+
+    @Test
+    fun `claude search and open variants`() {
+        assertEquals(
+            listOf(CommandStep.AskAiApp("claude", "ek poem likho")),
+            plan("Claude se poochho ek poem likho"),
+        )
+        assertEquals(
+            listOf(CommandStep.SearchInApp("youtube", "lofi")),
+            plan("YouTube par lofi dhundho"),
+        )
+        assertEquals(
+            listOf(CommandStep.SearchInApp("chrome", "weather")),
+            plan("Chrome mein weather khoj karo"),
+        )
+        assertEquals(
+            listOf(CommandStep.SearchInApp(null, "lofi")),
+            plan("lofi search kar"),
+        )
+        // 3-word app names in search.
+        assertEquals(
+            listOf(CommandStep.SearchInApp("free fire max", "diamonds")),
+            plan("Free Fire MAX par diamonds search karo"),
+        )
+        assertEquals(listOf(CommandStep.OpenApp("instagram")), plan("Instagram kholna hai"))
+        assertEquals(listOf(CommandStep.OpenApp("instagram")), plan("Instagram shuru karo"))
+        assertEquals(listOf(CommandStep.OpenApp("instagram")), plan("Instagram khol dijiye"))
+    }
+
+    @Test
+    fun `payload with aur is not shredded by segmenting`() {
+        assertEquals(
+            listOf(
+                CommandStep.WhatsAppMessage(
+                    "rahul", "main aa raha hoon aur khana kha liya",
+                ),
+            ),
+            plan("WhatsApp par Rahul ko bolo ki main aa raha hoon aur khana kha liya"),
+        )
+        assertEquals(
+            listOf(CommandStep.AskAiApp("gemini", "chai aur coffee mein kya better hai")),
+            plan("Gemini se poochho chai aur coffee mein kya better hai"),
+        )
+        assertEquals(
+            listOf(CommandStep.SearchInApp("youtube", "lofi aur jazz")),
+            plan("YouTube par lofi aur jazz search karo"),
+        )
+        // A real multi-step command still segments.
+        val steps = plan("Instagram kholo aur lofi search karo")
+        assertEquals(2, steps.size)
+        assertEquals(CommandStep.OpenApp("instagram"), steps[0])
+        assertEquals(CommandStep.SearchInApp(null, "lofi"), steps[1])
     }
 }
