@@ -1,6 +1,5 @@
 package com.aura.aura_ui.presentation.screens
 
-import com.aura.aura_ui.presentation.components.ambientGlow
 import com.aura.aura_ui.presentation.components.dockBottomClearance
 
 import android.graphics.BitmapFactory
@@ -63,8 +62,7 @@ fun McpSessionLogScreen(
 
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .ambientGlow(),
+            .fillMaxSize(), // shell paints the ambient backdrop; no double glow
     ) {
         // Header: title + subtitle on the left, retention-settings gear on the right.
         Row(
@@ -131,7 +129,7 @@ fun McpSessionLogScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = dockBottomClearance()),
+            contentPadding = PaddingValues(start = Mono.ScreenH, end = Mono.ScreenH, top = 8.dp, bottom = dockBottomClearance()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(sessions, key = { it.sessionId }) { session ->
