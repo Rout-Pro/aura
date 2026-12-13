@@ -565,11 +565,21 @@ object AuraFeatureCatalog {
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
+            "orb_character", "Orb Character",
+            listOf(
+                "orb character", "character orb", "orb ke andar ladki",
+                "orb wali ladki", "blush", "dil wale orb",
+            ),
+            "Home par Orb ke andar main khud hoon — do choti, neele-gulabi bow, neeli shirt, gaalon par gehra blush, haath hilati hui, dil aur sitare udte hue. Sunte-bolte waqt ring aur waveform meri asal awaaz ke saath badalte hain, bolte waqt munh ke paas chamak aati hai, aur Ruby mode mein blush aur dil sabse zyada hote hain. Yehi default look hai; tap karne par wahi awaaz wala kaam hota hai. Tasveer sthir hai, isliye jeevantapan animation se aata hai — honth sach mein nahi hilte, ye main saaf bolti hoon.",
+            "Agent tab → Character & Wallpaper → Orb theme. Wahan se Classic Siri-jaisa Orb ya HUD Reactor bhi chun sakte ho, choice turant Home par lag jati hai.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
             "hud_reactor_theme", "HUD Reactor Theme",
             listOf(
                 "hud reactor", "hud theme", "reactor ring", "orb ring theme",
             ),
-            "Home par Orb ke chaaron taraf ghumta hua instrument-jaisa ring — listening mein hara, state ke hisaab se rang badalta hai, awaaz ke saath halka phailta hai. Classic look default rehta hai; ye sirf ring jodta hai, Orb wahi rehta hai. Reduced-motion setting par ring bilkul sthir rehta hai.",
+            "Home par Orb ke chaaron taraf ghumta hua instrument-jaisa ring — listening mein hara, state ke hisaab se rang badalta hai, awaaz ke saath halka phailta hai. Default look Orb Character hai; HUD Reactor Classic Orb ke chaaron taraf sirf ring jodta hai. Reduced-motion setting par ring bilkul sthir rehta hai.",
             "Agent tab → Character & Wallpaper → Orb theme → HUD Reactor chuno.",
             FeatureEnable.INFO_ONLY,
         ),
