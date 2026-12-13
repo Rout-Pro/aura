@@ -26,6 +26,8 @@ class CompanionPromptAssembler(
      * without a mode here, so the section is injected exactly once.
      */
     private val voiceInstruction: String = "",
+    /** Conversation mode; only switches the style-dependent fences inside [Persona.text]. */
+    private val personaStyle: PersonaStyle = PersonaStyle.STANDARD,
 ) {
     /**
      * @param pendingResume Build 3: the [ResumeOffer.voicePrompt] for an interrupted run, if one
@@ -57,7 +59,7 @@ class CompanionPromptAssembler(
         // user talks is an instruction about AURA's own voice, not a fact for it to recite back.
         val style = runCatching { memory.styleNotes() }.getOrDefault(emptyList())
         return buildString {
-            append(Persona.text(ownerName, style, languages))
+            append(Persona.text(ownerName, style, languages, style = personaStyle))
             if (voiceInstruction.isNotBlank()) append("\n\n").append(voiceInstruction)
             if (tail.isNotBlank()) append("\n\n# Context I remember\n").append(tail)
             if (!briefing.isNullOrBlank()) append("\n\n").append(briefing)
