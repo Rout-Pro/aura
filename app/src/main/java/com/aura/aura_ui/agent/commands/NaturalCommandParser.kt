@@ -131,6 +131,18 @@ sealed interface CommandStep {
      * substitutes stale or invented news when the fetch fails.
      */
     data object LatestNews : CommandStep
+
+    /**
+     * "Screen par kya hai" / "is photo mein kya hai" / "send button kahan
+     * hai" — look at the screen as it is NOW and answer from it (Screen
+     * Vision System). [focus] names the thing to locate ("send"), null =
+     * describe the whole screen. [picture] = the user asked about the
+     * image/video itself, so vision may be used when policy allows.
+     * Read-only: this step never taps. Screenshot CAPTURE commands ("photo
+     * lo", "screenshot bhejo") stay refused above — looking to answer is
+     * not capturing to keep or send.
+     */
+    data class DescribeScreen(val focus: String?, val picture: Boolean) : CommandStep
 }
 
 /** Direction for volume/brightness commands. */
@@ -293,6 +305,12 @@ object NaturalCommandParser {
         if (segment in NEWS_PHRASES) {
             return SegmentResult.Step(CommandStep.LatestNews)
         }
+
+        // --- describe the screen (Screen Vision System) ---
+        // Before lock/open-app/search: "screen par kya hai" is a look, not
+        // an app or a task. Exact phrases + a guarded locate pattern only;
+        // anything richer stays with the agent.
+        describeScreenFor(segment)?.let { return SegmentResult.Step(it) }
 
         // --- lock / unlock (before generic open-app: "screen lock karo" is not an app) ---
         if (segment in LOCK_PHRASES || LOCK_REGEX.matches(segment)) {
@@ -527,6 +545,69 @@ object NaturalCommandParser {
         "समाचार batao", "समाचार सुनाओ",
         "न्यूज़ batao", "न्यूज batao", "न्यूज़ सुनाओ", "न्यूज सुनाओ",
     )
+
+    /** "Screen par kya hai" family. See [CommandStep.DescribeScreen]. */
+    private fun describeScreenFor(segment: String): CommandStep.DescribeScreen? {
+        if (segment in DESCRIBE_PICTURE_PHRASES) {
+            return CommandStep.DescribeScreen(focus = null, picture = true)
+        }
+        if (segment in DESCRIBE_SCREEN_PHRASES) {
+            return CommandStep.DescribeScreen(focus = null, picture = false)
+        }
+        val focus = LOCATE_REGEX.matchEntire(segment)?.groupValues?.get(1)?.trim()
+            ?: return null
+        // "ye button kahan hai" has no name to locate — describe the screen
+        // and its buttons instead of hunting for an element called "ye".
+        val cleaned = focus.removeSuffix(" wala").removeSuffix(" wali").trim()
+        if (cleaned.isEmpty() || cleaned in LOCATE_GUARD_FOCUS) {
+            return CommandStep.DescribeScreen(focus = null, picture = false)
+        }
+        if (cleaned.split(' ').size > 3) return null
+        return CommandStep.DescribeScreen(focus = cleaned, picture = false)
+    }
+
+    private val DESCRIBE_SCREEN_PHRASES = setOf(
+        "screen par kya hai", "screen pe kya hai", "screen par kya kya hai",
+        "is screen par kya hai", "is screen pe kya hai",
+        "screen par kya dikh raha hai", "screen pe kya dikh raha hai",
+        "screen par kya dikh raha", "screen pe kya dikh raha",
+        "ye kya dikh raha hai", "yeh kya dikh raha hai", "ye kya dikh raha",
+        "ye kya hai screen par", "screen par ye kya hai",
+        "screen par kya likha hai", "screen pe kya likha hai",
+        "ye kya likha hai", "is par kya likha hai",
+        "screen padho", "screen padh kar batao", "screen padh ke batao",
+        "screen describe karo", "screen ka varnan karo",
+        "batao screen par kya hai", "dekho screen par kya hai",
+        "screen dekho", "screen dekh kar batao", "screen dekh ke batao",
+        "what is on screen", "what is on the screen", "whats on the screen",
+        "what is on my screen", "describe the screen", "describe screen",
+        "read the screen", "read screen", "what am i looking at",
+        "स्क्रीन पर क्या है", "ये क्या दिख रहा है",
+    )
+
+    private val DESCRIBE_PICTURE_PHRASES = setOf(
+        "is photo mein kya hai", "photo mein kya hai", "is photo me kya hai",
+        "ye photo kya hai", "is tasveer mein kya hai", "tasveer mein kya hai",
+        "is image mein kya hai", "image mein kya hai",
+        "is video mein kya hai", "video mein kya hai",
+        "video mein kya dikh raha hai", "is video mein kya dikh raha hai",
+        "photo mein kya dikh raha hai", "is photo mein kya dikh raha hai",
+        "ye tasveer kya hai", "ye image kya hai",
+        "what is in this photo", "what is in this picture",
+        "what is in this image", "what is in this video",
+        "describe this photo", "describe this image", "describe this picture",
+    )
+
+    /**
+     * "<naam> button/icon/tab kahan hai" — the control word is required, so
+     * "Rahul kahan hai" (a person, a location question) is never claimed as
+     * a screen locate.
+     */
+    private val LOCATE_REGEX = Regex(
+        "^(.+?)(?: wala| wali)? (?:button|icon|tab|option|menu) kahan (?:hai|dikh raha hai|dikh rahi hai)$",
+    )
+
+    private val LOCATE_GUARD_FOCUS = setOf("ye", "yeh", "woh", "wo", "mera", "meri", "is", "us")
 
     /**
      * Section destinations. Checked before open-app so "reels kholo" taps the
