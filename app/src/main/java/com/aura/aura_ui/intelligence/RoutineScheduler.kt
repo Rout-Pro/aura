@@ -174,7 +174,7 @@ object RoutineRunner {
                         notes += reply
                     } else {
                         skipped++
-                        notes += "\"${step.text}\" needs an AURA session to run."
+                        notes += "\"${step.text}\" needs an Iris session to run."
                     }
                 }
             }
