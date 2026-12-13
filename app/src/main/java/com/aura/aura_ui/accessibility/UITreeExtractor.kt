@@ -247,8 +247,20 @@ class UITreeExtractor(private val service: AccessibilityService) {
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
 
+            // Password fields are masked AT READ TIME (Screen Vision System):
+            // the value never enters an element, the offscreen-text channel,
+            // a log line or the wire payload. Only the field's existence and
+            // its label (contentDescription, e.g. "Password") survive. A
+            // contentDescription that merely echoes the typed value is
+            // dropped too. node.isPassword is the platform's own flag — the
+            // same one the IME uses to suppress suggestions.
+            val isPassword = runCatching { node.isPassword }.getOrDefault(false)
+            val rawText = if (isPassword) null else node.text?.toString()
+            val rawDesc = node.contentDescription?.toString()
+                ?.takeUnless { isPassword && it == node.text?.toString() }
+
             // Smart bounds handling: Use parent bounds if current node has text but 0x0 size
-            val hasText = !node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank()
+            val hasText = !rawText.isNullOrBlank() || !rawDesc.isNullOrBlank()
             val hasZeroSize = bounds.width() == 0 || bounds.height() == 0
             
             val finalBounds = if (hasZeroSize && hasText && parentNode != null) {
@@ -256,7 +268,7 @@ class UITreeExtractor(private val service: AccessibilityService) {
                 val parentBounds = Rect()
                 parentNode.getBoundsInScreen(parentBounds)
                 if (parentBounds.width() > 5 && parentBounds.height() > 5) {
-                    AgentLogger.UI.d("📍 Using parent bounds for text element: '${node.text ?: node.contentDescription}'")
+                    AgentLogger.UI.d("📍 Using parent bounds for text element: '${rawText ?: rawDesc}'")
                     parentBounds
                 } else {
                     bounds
@@ -297,8 +309,8 @@ class UITreeExtractor(private val service: AccessibilityService) {
             // off-screen text where the user can see it, which is worse than omitting
             // it. This is text, not a target.
             if (!shouldInclude && hasText) {
-                val said = (node.text?.toString()?.takeIf { it.isNotBlank() }
-                    ?: node.contentDescription?.toString())?.trim()
+                // rawText/rawDesc are already password-masked above.
+                val said = (rawText?.takeIf { it.isNotBlank() } ?: rawDesc)?.trim()
                 if (!said.isNullOrBlank() && said.length <= MAX_OFFSCREEN_TEXT_LEN &&
                     offscreenText.size < MAX_OFFSCREEN_TEXT
                 ) {
@@ -340,8 +352,8 @@ class UITreeExtractor(private val service: AccessibilityService) {
                 
                 val element =
                     UIElementData(
-                        text = node.text?.toString(),
-                        contentDescription = node.contentDescription?.toString(),
+                        text = rawText,
+                        contentDescription = rawDesc,
                         bounds = boundsData,
                         className = node.className?.toString(),
                         isClickable = isClickable,
@@ -359,6 +371,7 @@ class UITreeExtractor(private val service: AccessibilityService) {
                         isChecked = node.isChecked,
                         isLongClickable = node.isLongClickable,
                         paint = paint,
+                        isPassword = isPassword,
                     )
 
                 elements.add(element)
@@ -419,8 +432,12 @@ class UITreeExtractor(private val service: AccessibilityService) {
         results: MutableList<AccessibilityNodeInfo>,
     ) {
         try {
-            val nodeText = node.text?.toString()?.lowercase(Locale.ROOT)
-            val nodeDesc = node.contentDescription?.toString()?.lowercase(Locale.ROOT)
+            // A password field is findable by its label, never by its value.
+            val isPassword = runCatching { node.isPassword }.getOrDefault(false)
+            val nodeText = if (isPassword) null else node.text?.toString()?.lowercase(Locale.ROOT)
+            val nodeDesc = node.contentDescription?.toString()
+                ?.takeUnless { isPassword && it == node.text?.toString() }
+                ?.lowercase(Locale.ROOT)
 
             if ((nodeText?.contains(searchText) == true) || (nodeDesc?.contains(searchText) == true)) {
                 results.add(node)
@@ -503,6 +520,10 @@ class UITreeExtractor(private val service: AccessibilityService) {
                 treeMap["offscreen_text"] = offscreenText.toList()
             }
             treeMap["package_name"] = packageName ?: ""
+            // A password field is on screen: its value was masked at read
+            // time, and screenshots of this screen are refused by the
+            // capture gate. The agent must not ask for the password.
+            treeMap["password_field_present"] = uiElements.any { it.isPassword }
             treeMap["app_category"] = UITreeValidator.getAppCategory(packageName)
             treeMap["valid_bounds_ratio"] = validation.validBoundsRatio
             // Honesty flag: a capped walk means elements are MISSING, not absent
@@ -544,11 +565,56 @@ class UITreeExtractor(private val service: AccessibilityService) {
             val rootNode = service.rootInActiveWindow
             val packageName = rootNode?.packageName?.toString() ?: ""
             val activityName = "unknown_activity"
+            @Suppress("DEPRECATION")
+            rootNode?.recycle()
 
             Pair(packageName, activityName)
         } catch (e: Exception) {
             AgentLogger.Auto.e("Error getting current app info", e)
             Pair("", "")
         }
+    }
+
+    /**
+     * Is a password field visible right now? Bounded DFS over the active
+     * window — the capture gate asks this before every screenshot, so it
+     * must stay far cheaper than the capture itself. The cap fails SAFE:
+     * a tree too large to scan within the budget is reported as "password
+     * present" only when a field was actually seen; unseen is not invented.
+     * (A password field deeper than the cap in a pathological tree could
+     * be missed here — the full extraction still masks it, and the
+     * describe path checks the extracted elements, not this scan.)
+     */
+    fun hasPasswordField(maxNodes: Int = 600): Boolean {
+        val root = runCatching { service.rootInActiveWindow }.getOrNull() ?: return false
+        var visited = 0
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.addLast(root)
+        var found = false
+        while (stack.isNotEmpty() && visited < maxNodes) {
+            val node = stack.removeLast()
+            visited++
+            if (runCatching { node.isPassword }.getOrDefault(false)) {
+                found = true
+                break
+            }
+            for (i in 0 until node.childCount) {
+                runCatching { node.getChild(i) }.getOrNull()?.let { stack.addLast(it) }
+            }
+            if (node !== root) {
+                @Suppress("DEPRECATION")
+                node.recycle()
+            }
+        }
+        while (stack.isNotEmpty()) {
+            val leftover = stack.removeLast()
+            if (leftover !== root) {
+                @Suppress("DEPRECATION")
+                leftover.recycle()
+            }
+        }
+        @Suppress("DEPRECATION")
+        root.recycle()
+        return found
     }
 }
