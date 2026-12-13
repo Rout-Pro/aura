@@ -263,6 +263,9 @@ class AuraAccessibilityService : AccessibilityService() {
         // during automation, and restoreKeyboard() switches back to AUTO when the
         // task finishes.
 
+        // Reconnect without an unbind (OEM rebind) must not stack a second
+        // set of preference collectors on top of the first.
+        serviceScope.cancel()
         serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
         // Real touch signal (2026-08-05). Accessibility events cannot distinguish a list
@@ -745,6 +748,8 @@ class AuraAccessibilityService : AccessibilityService() {
     // showAndListen() entry point the wake word path uses.
     private var volUpDown = false
     private var volDownDown = false
+    private var volUpDownAtMs = 0L
+    private var volDownDownAtMs = 0L
     private var lastShortcutTriggerMs = 0L
 
     override fun onKeyEvent(event: KeyEvent?): Boolean {
@@ -756,8 +761,19 @@ class AuraAccessibilityService : AccessibilityService() {
 
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
-                if (code == KeyEvent.KEYCODE_VOLUME_UP) volUpDown = true
-                if (code == KeyEvent.KEYCODE_VOLUME_DOWN) volDownDown = true
+                // A missed ACTION_UP (interrupt, focus change) must not leave
+                // a flag stuck so the next single volume press fires voice.
+                val downNow = System.currentTimeMillis()
+                if (volUpDown && downNow - volUpDownAtMs > 2_000L) volUpDown = false
+                if (volDownDown && downNow - volDownDownAtMs > 2_000L) volDownDown = false
+                if (code == KeyEvent.KEYCODE_VOLUME_UP && event.repeatCount == 0) {
+                    volUpDown = true
+                    volUpDownAtMs = downNow
+                }
+                if (code == KeyEvent.KEYCODE_VOLUME_DOWN && event.repeatCount == 0) {
+                    volDownDown = true
+                    volDownDownAtMs = downNow
+                }
 
                 if (volUpDown && volDownDown) {
                     val now = System.currentTimeMillis()
@@ -788,11 +804,20 @@ class AuraAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         AgentLogger.UI.w("Service interrupted")
+        volUpDown = false
+        volDownDown = false
         restoreKeyboard()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         AgentLogger.UI.i("Service unbound")
+        // A stale instance makes isServiceRunning() lie after the user
+        // turns Accessibility OFF: commands then fail with "can't see the
+        // screen" instead of the honest permission guidance, and app-open
+        // verification waits on a dead service.
+        if (instance === this) instance = null
+        volUpDown = false
+        volDownDown = false
         // Restore normal keyboard behaviour before the service disconnects
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             softKeyboardController.setShowMode(SHOW_MODE_AUTO)
@@ -842,35 +867,39 @@ class AuraAccessibilityService : AccessibilityService() {
             }
             "scroll_up" -> performScroll("up", gestureRequest.command_id)
             "scroll_down" -> performScroll("down", gestureRequest.command_id)
-            "back" -> {
-                performBack()
-                gestureRequest.command_id?.let { sendGestureAck(it, true, null) }
-            }
-            "home" -> {
-                performHome()
-                gestureRequest.command_id?.let { sendGestureAck(it, true, null) }
-            }
-            "recents", "recent_apps" -> {
-                performRecents()
-                gestureRequest.command_id?.let { sendGestureAck(it, true, null) }
-            }
+            // Acks carry the REAL outcome: performGlobalAction returning
+            // false (or a restricted keyevent) must not ack success.
+            "back" -> ackResult(gestureRequest.command_id, performBackResult())
+            "home" -> ackResult(gestureRequest.command_id, performHomeResult())
+            "recents", "recent_apps" ->
+                ackResult(gestureRequest.command_id, performRecentsResult())
             "dismiss_keyboard" -> {
                 dismissKeyboard()
-                gestureRequest.command_id?.let { sendGestureAck(it, true, null) }
+                ackResult(
+                    gestureRequest.command_id,
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.N,
+                )
             }
             "restore_keyboard" -> {
                 restoreKeyboard()
-                gestureRequest.command_id?.let { sendGestureAck(it, true, null) }
+                ackResult(
+                    gestureRequest.command_id,
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.N,
+                )
             }
-            "press_enter" -> {
-                performEnterAction()
-                gestureRequest.command_id?.let { sendGestureAck(it, true, null) }
-            }
-            "press_search" -> {
-                pressKeyEvent(android.view.KeyEvent.KEYCODE_SEARCH)
-                gestureRequest.command_id?.let { sendGestureAck(it, true, null) }
-            }
+            "press_enter" ->
+                ackResult(gestureRequest.command_id, performEnterAction())
+            "press_search" -> ackResult(
+                gestureRequest.command_id,
+                pressKeyEvent(android.view.KeyEvent.KEYCODE_SEARCH),
+            )
             else -> executeSystemAction(gestureRequest.action, gestureRequest.command_id)
+        }
+    }
+
+    private fun ackResult(commandId: String?, ok: Boolean) {
+        commandId?.let {
+            sendGestureAck(it, ok, if (ok) null else "action_not_applied")
         }
     }
 
@@ -1091,7 +1120,11 @@ class AuraAccessibilityService : AccessibilityService() {
         val node = runCatching { SemanticClicker.clickableNodeAt(this, x, y) }.getOrNull()
         // Only THIS app's repaints count as the tap having landed.
         val targetPackage = runCatching {
-            rootInActiveWindow?.packageName?.toString()
+            val root = rootInActiveWindow
+            val pkg = root?.packageName?.toString()
+            @Suppress("DEPRECATION")
+            root?.recycle()
+            pkg
         }.getOrNull()
         recentMutations.clear()
         val dispatchedAt = System.currentTimeMillis()
@@ -1469,7 +1502,7 @@ class AuraAccessibilityService : AccessibilityService() {
             val process = Runtime.getRuntime().exec(arrayOf("input", "text", ch.toString()))
             process.waitFor() == 0
         } catch (e: Exception) {
-            AgentLogger.Auto.w("injectTextChar failed", mapOf("char" to ch.toString(), "error" to e.message.orEmpty()))
+            AgentLogger.Auto.w("injectTextChar failed", mapOf("error" to e.message.orEmpty()))
             false
         }
     }
@@ -1537,6 +1570,8 @@ class AuraAccessibilityService : AccessibilityService() {
                 mapOf("connected" to connected.toString(), "ok" to ok.toString()),
             )
             if (ok) ImeTypeOutcome.SUCCESS else ImeTypeOutcome.FAILED
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             AgentLogger.Auto.w("typeViaIme failed", mapOf("error" to e.message.orEmpty()))
             ImeTypeOutcome.FAILED
@@ -1772,7 +1807,8 @@ class AuraAccessibilityService : AccessibilityService() {
                 return false
             }
             
-            AgentLogger.Auto.d("Using node for text input: class=${focusedNode.className}, text='${focusedNode.text}'")
+            // Never log the field's current text: this path types passwords.
+            AgentLogger.Auto.d("Using node for text input: class=${focusedNode.className}")
 
             val arguments =
                 Bundle().apply {
@@ -1810,7 +1846,10 @@ class AuraAccessibilityService : AccessibilityService() {
             }
 
             if (success) {
-                AgentLogger.Auto.i("Text input successful", mapOf("text" to text))
+                AgentLogger.Auto.i(
+                    "Text input successful",
+                    mapOf("len" to text.length.toString()),
+                )
                 // Some apps show the keyboard as a side-effect of receiving focus/text.
                 // Dismiss it immediately so it never obscures the UI for the next action.
                 dismissKeyboard()
@@ -1856,192 +1895,78 @@ class AuraAccessibilityService : AccessibilityService() {
 
     fun findNodesByText(text: String) = uiTreeExtractor.findNodesByText(text)
 
-    fun executeSystemAction(action: String, commandId: String? = null) {
-        when (action.lowercase()) {
-            "control_torch", "control_flashlight", "toggle_flashlight", "flashlight_on", "flashlight_off" -> {
+    /**
+     * Run a system action and report whether it actually applied.
+     * Settings-panel routes (WiFi/Bluetooth/DND without access, airplane,
+     * dark mode…) only OPEN a page for the user — those return false so no
+     * caller can claim the state changed. Every ack carries this result;
+     * the old code acked `true` unconditionally for all ~40 actions.
+     */
+    fun executeSystemAction(action: String, commandId: String? = null): Boolean {
+        val ok = when (action.lowercase()) {
+            "control_torch", "control_flashlight", "toggle_flashlight" ->
                 toggleFlashlight()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "wifi_on" -> {
-                toggleWifi(true)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "wifi_off" -> {
-                toggleWifi(false)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "toggle_wifi" -> {
-                toggleWifi(null)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "bluetooth_on" -> {
-                toggleBluetooth(true)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "bluetooth_off" -> {
-                toggleBluetooth(false)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "toggle_bluetooth" -> {
-                toggleBluetooth(null)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "volume_up" -> {
-                adjustVolume(AudioManager.ADJUST_RAISE)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "volume_down" -> {
-                adjustVolume(AudioManager.ADJUST_LOWER)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "mute" -> {
-                adjustVolume(AudioManager.ADJUST_MUTE)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "unmute" -> {
-                adjustVolume(AudioManager.ADJUST_UNMUTE)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "brightness_up" -> {
-                adjustBrightness(true)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "brightness_down" -> {
-                adjustBrightness(false)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
+            "flashlight_on", "torch_on" -> systemControlsHelper.setFlashlight(true)
+            "flashlight_off", "torch_off" -> systemControlsHelper.setFlashlight(false)
+            "wifi_on" -> toggleWifi(true)
+            "wifi_off" -> toggleWifi(false)
+            "toggle_wifi" -> toggleWifi(null)
+            "bluetooth_on" -> toggleBluetooth(true)
+            "bluetooth_off" -> toggleBluetooth(false)
+            "toggle_bluetooth" -> toggleBluetooth(null)
+            "volume_up" -> adjustVolume(AudioManager.ADJUST_RAISE)
+            "volume_down" -> adjustVolume(AudioManager.ADJUST_LOWER)
+            "mute" -> adjustVolume(AudioManager.ADJUST_MUTE)
+            "unmute" -> adjustVolume(AudioManager.ADJUST_UNMUTE)
+            "brightness_up" -> adjustBrightness(true)
+            "brightness_down" -> adjustBrightness(false)
             // ===== NEW SYSTEM CONTROLS (Google Assistant/Siri parity) =====
-            "dnd_on", "do_not_disturb_on" -> {
-                setDoNotDisturb(true)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "dnd_off", "do_not_disturb_off" -> {
-                setDoNotDisturb(false)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "toggle_dnd", "toggle_do_not_disturb" -> {
-                toggleDoNotDisturb()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "airplane_mode_on" -> {
-                openAirplaneModeSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "airplane_mode_off" -> {
-                openAirplaneModeSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "rotation_on", "auto_rotate_on" -> {
-                setAutoRotate(true)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "rotation_off", "auto_rotate_off" -> {
-                setAutoRotate(false)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "toggle_rotation", "toggle_auto_rotate" -> {
-                toggleAutoRotate()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "battery_saver_on", "power_saver_on" -> {
-                openBatterySaverSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "battery_saver_off", "power_saver_off" -> {
-                openBatterySaverSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "dark_mode_on" -> {
-                openDisplaySettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "dark_mode_off" -> {
-                openDisplaySettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "toggle_dark_mode" -> {
-                openDisplaySettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "location_on" -> {
-                openLocationSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "location_off" -> {
-                openLocationSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "toggle_location" -> {
-                openLocationSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "mobile_data_on", "data_on" -> {
-                openMobileDataSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "mobile_data_off", "data_off" -> {
-                openMobileDataSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "toggle_mobile_data", "toggle_data" -> {
-                openMobileDataSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "hotspot_on" -> {
-                openHotspotSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "hotspot_off" -> {
-                openHotspotSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "toggle_hotspot" -> {
-                openHotspotSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "nfc_on" -> {
-                openNfcSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "nfc_off" -> {
-                openNfcSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "toggle_nfc" -> {
-                openNfcSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "open_settings" -> {
-                openSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "open_wifi_settings" -> {
-                openWifiSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "open_bluetooth_settings" -> {
-                openBluetoothSettings()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
+            "dnd_on", "do_not_disturb_on" -> setDoNotDisturb(true)
+            "dnd_off", "do_not_disturb_off" -> setDoNotDisturb(false)
+            "toggle_dnd", "toggle_do_not_disturb" -> toggleDoNotDisturb()
+            "airplane_mode_on" -> settingsOnly(openAirplaneModeSettings())
+            "airplane_mode_off" -> settingsOnly(openAirplaneModeSettings())
+            "rotation_on", "auto_rotate_on" -> setAutoRotate(true)
+            "rotation_off", "auto_rotate_off" -> setAutoRotate(false)
+            "toggle_rotation", "toggle_auto_rotate" -> toggleAutoRotate()
+            "battery_saver_on", "power_saver_on" -> settingsOnly(openBatterySaverSettings())
+            "battery_saver_off", "power_saver_off" -> settingsOnly(openBatterySaverSettings())
+            "dark_mode_on" -> settingsOnly(openDisplaySettings())
+            "dark_mode_off" -> settingsOnly(openDisplaySettings())
+            "toggle_dark_mode" -> settingsOnly(openDisplaySettings())
+            "location_on" -> settingsOnly(openLocationSettings())
+            "location_off" -> settingsOnly(openLocationSettings())
+            "toggle_location" -> settingsOnly(openLocationSettings())
+            "mobile_data_on", "data_on" -> settingsOnly(openMobileDataSettings())
+            "mobile_data_off", "data_off" -> settingsOnly(openMobileDataSettings())
+            "toggle_mobile_data", "toggle_data" -> settingsOnly(openMobileDataSettings())
+            "hotspot_on" -> settingsOnly(openHotspotSettings())
+            "hotspot_off" -> settingsOnly(openHotspotSettings())
+            "toggle_hotspot" -> settingsOnly(openHotspotSettings())
+            "nfc_on" -> settingsOnly(openNfcSettings())
+            "nfc_off" -> settingsOnly(openNfcSettings())
+            "toggle_nfc" -> settingsOnly(openNfcSettings())
+            "open_settings" -> openSettings()
+            "open_wifi_settings" -> openWifiSettings()
+            "open_bluetooth_settings" -> openBluetoothSettings()
             // Keyboard control actions
             "dismiss_keyboard" -> {
                 dismissKeyboard()
-                commandId?.let { sendGestureAck(it, true, null) }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
             }
-            "press_enter" -> {
-                performEnterAction()
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
-            "press_search" -> {
-                pressKeyEvent(android.view.KeyEvent.KEYCODE_SEARCH)
-                commandId?.let { sendGestureAck(it, true, null) }
-            }
+            "press_enter" -> performEnterAction()
+            "press_search" -> pressKeyEvent(android.view.KeyEvent.KEYCODE_SEARCH)
             else -> {
                 AgentLogger.Auto.w("Unknown system action", mapOf("action" to action))
-                commandId?.let { sendGestureAck(it, false, "Unknown action: $action") }
+                false
             }
         }
+        ackResult(commandId, ok)
+        return ok
     }
+
+    /** A settings page was opened for the user; the state did NOT change. */
+    private fun settingsOnly(@Suppress("UNUSED_PARAMETER") opened: Boolean): Boolean = false
 
     private fun findEditableNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo? =
         AccessibilityNodeSearcher.findEditableNode(node)
@@ -2290,6 +2215,9 @@ class AuraAccessibilityService : AccessibilityService() {
 
     private fun cleanup() {
         screenSummaryJob?.cancel()
+        lastEventAtByPackage.clear()
+        recentMutations.clear()
+        appLabelCache.clear()
         LiveScreenTracker.reset()
         gestureInjector.cancelAll()
         // Always restore keyboard show-mode before tearing down — dismissKeyboard()
