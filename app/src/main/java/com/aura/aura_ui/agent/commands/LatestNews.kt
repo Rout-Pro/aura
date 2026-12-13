@@ -81,7 +81,17 @@ object LatestNews {
      */
     fun formatForVoice(headlines: List<NewsHeadline>, nowEpochMs: Long): String {
         if (headlines.isEmpty()) return UNAVAILABLE_REPLY
-        val parts = mutableListOf("Google News se abhi li gayi aaj ki taaza khabar suno.")
+        // Honest intro: only call it today's fresh news when the newest dated
+        // headline is actually within the last day; older feed items are
+        // labelled as the latest available, never dressed up as fresh.
+        val newestAgeMs = headlines.mapNotNull { it.publishedAtEpochMs }
+            .maxOrNull()?.let { nowEpochMs - it }
+        val intro = if (newestAgeMs != null && newestAgeMs in 0..24 * 60 * 60 * 1000L) {
+            "Google News se abhi li gayi aaj ki taaza khabar suno."
+        } else {
+            "Google News par abhi jo sabse nayi khabrein mili hain, woh suno — har khabar ke saath uska samay bhi bata rahi hoon."
+        }
+        val parts = mutableListOf(intro)
         headlines.forEachIndexed { index, headline ->
             val ordinal = ORDINALS.getOrElse(index) { "${index + 1}vi" }
             val attribution = listOfNotNull(
