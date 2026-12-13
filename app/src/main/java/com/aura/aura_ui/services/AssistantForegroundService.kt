@@ -204,6 +204,9 @@ class AssistantForegroundService : LifecycleService() {
     // or they'll overwrite each other.
     private val notificationId = 7001
 
+    /** True only after startForeground actually succeeded in onCreate. */
+    @Volatile private var foregroundReady: Boolean = false
+
     /**
      * Receives ACTION_USER_PRESENT (screen unlocked) to trigger reconnection.
      *
@@ -522,9 +525,11 @@ class AssistantForegroundService : LifecycleService() {
         ) {
             Log.w("AssistantService", "Could not enter foreground — stopping cleanly")
             isRunning = false
+            foregroundReady = false
             stopSelf()
             return
         }
+        foregroundReady = true
         isRunning = true
 
         // Register pref listeners once here, in onCreate — not per-action — to

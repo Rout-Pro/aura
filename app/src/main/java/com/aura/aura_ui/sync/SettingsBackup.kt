@@ -147,8 +147,8 @@ object SettingsBackupCodec {
     )
 
     /** Decrypt export-file text. Never throws for bad input. */
-    fun import(envelopeJson: String, passphrase: CharArray): SettingsBackupImportResult =
-        when (val result = SyncCrypto.decrypt(envelopeJson, passphrase)) {
+    fun import(envelopeJson: String, passphrase: CharArray): SettingsBackupImportResult {
+        return when (val result = SyncCrypto.decrypt(envelopeJson, passphrase)) {
             is SyncDecryptResult.Success -> {
                 // A sync export (tasks/memory) must never be applied as a
                 // settings backup, even with the right passphrase.
@@ -174,6 +174,7 @@ object SettingsBackupCodec {
             is SyncDecryptResult.UnsupportedFormat ->
                 SettingsBackupImportResult.Unsupported(result.reason)
         }
+    }
 }
 
 /**

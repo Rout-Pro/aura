@@ -112,7 +112,7 @@ object SttEngineStatus {
                     override fun onSupportResult(support: RecognitionSupport) {
                         val ready = languageTag == null ||
                             support.installedOnDeviceLanguages.any {
-                                it.toLanguageTag().equals(languageTag, ignoreCase = true)
+                                it.equals(languageTag, ignoreCase = true)
                             }
                         _state.value = SttEngineInfo(
                             engine = _state.value?.engine ?: SttEngine.ON_DEVICE,

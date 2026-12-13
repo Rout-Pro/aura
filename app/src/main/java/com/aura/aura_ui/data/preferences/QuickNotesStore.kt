@@ -102,7 +102,7 @@ object QuickNotesStore {
                 val text = obj.optString("t").trim()
                 val at = obj.optLong("at", 0L)
                 if (id.isNotEmpty() && text.isNotEmpty() && at > 0L &&
-                    none { it.id == id }
+                    this.none { note -> note.id == id }
                 ) {
                     add(QuickNote(id.take(64), text.take(MAX_NOTE_CHARS), at))
                 }
