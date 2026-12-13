@@ -38,38 +38,44 @@ class RemoteGateManager @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
 
-    // Nullable + runCatching: this singleton is constructed during Hilt injection in
-    // AuraApplication.onCreate, so an unguarded getInstance() here crashes the whole
-    // process at launch whenever FirebaseApp failed to initialise (e.g. a placeholder
-    // google-services.json). Null means "no Remote Config" — the gate then fails open
-    // on defaults, exactly like a fetch error.
-    private val remoteConfig: FirebaseRemoteConfig? =
-        runCatching { FirebaseRemoteConfig.getInstance() }.getOrNull()
+    // Lazy + nullable + runCatching. This singleton is constructed during Hilt
+    // injection in AuraApplication.onCreate, so touching FirebaseRemoteConfig
+    // eagerly here did SDK init work on the main thread ahead of the first
+    // frame — and an unguarded getInstance() crashes the whole process at
+    // launch whenever FirebaseApp failed to initialise (e.g. a placeholder
+    // google-services.json). The only reader is refreshLocked(), whose
+    // callers run on IO/background scopes, so the first touch now happens
+    // there. Null means "no Remote Config" — the gate then fails open on
+    // defaults, exactly like a fetch error. Settings/defaults are applied on
+    // that first touch, before the fetch; both are async setters and the
+    // defaults are fail-open values, so applying them moments before the
+    // first read cannot tighten the gate.
+    private val remoteConfig: FirebaseRemoteConfig? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        runCatching { FirebaseRemoteConfig.getInstance() }.getOrNull()?.also { config ->
+            runCatching {
+                config.setConfigSettingsAsync(
+                    FirebaseRemoteConfigSettings.Builder()
+                        .setMinimumFetchIntervalInSeconds(if (BuildConfig.DEBUG) 0L else FETCH_INTERVAL_SECONDS)
+                        .build(),
+                )
+                config.setDefaultsAsync(
+                    mapOf(
+                        KEY_KILL_SWITCH_ENABLED to false,
+                        KEY_KILL_SWITCH_MESSAGE to DEFAULT_KILL_SWITCH_MESSAGE,
+                        KEY_MIN_SUPPORTED_VERSION_CODE to 0L,
+                        KEY_VERSION_GATE_MESSAGE to DEFAULT_VERSION_GATE_MESSAGE,
+                        KEY_LATEST_VERSION_CODE to BuildConfig.VERSION_CODE.toLong(),
+                        // Empty on purpose: the real URL is set in Remote Config, so a wrong baked-in
+                        // value can never reach users.
+                        KEY_UPDATE_URL to "",
+                    ),
+                )
+            }
+        }
+    }
 
     /** Same flow as [state]; here so Hilt consumers don't reach into the companion. */
     val gateState: StateFlow<GateState> = state
-
-    init {
-        runCatching {
-        remoteConfig?.setConfigSettingsAsync(
-            FirebaseRemoteConfigSettings.Builder()
-                .setMinimumFetchIntervalInSeconds(if (BuildConfig.DEBUG) 0L else FETCH_INTERVAL_SECONDS)
-                .build(),
-        )
-        remoteConfig?.setDefaultsAsync(
-            mapOf(
-                KEY_KILL_SWITCH_ENABLED to false,
-                KEY_KILL_SWITCH_MESSAGE to DEFAULT_KILL_SWITCH_MESSAGE,
-                KEY_MIN_SUPPORTED_VERSION_CODE to 0L,
-                KEY_VERSION_GATE_MESSAGE to DEFAULT_VERSION_GATE_MESSAGE,
-                KEY_LATEST_VERSION_CODE to BuildConfig.VERSION_CODE.toLong(),
-                // Empty on purpose: the real URL is set in Remote Config, so a wrong baked-in
-                // value can never reach users.
-                KEY_UPDATE_URL to "",
-            ),
-        )
-        }
-    }
 
     /**
      * Fetches all sources, recomputes the state, publishes it to [state], and saves the inputs
