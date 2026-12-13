@@ -93,6 +93,16 @@
     <!-- Contacts permission for resolving contact names to phone numbers -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
+    <!-- Call Control (v18, com.aura.aura_ui.callcontrol): voice answer/end
+         via TelecomManager (ANSWER_PHONE_CALLS), caller announcement from
+         the PHONE_STATE broadcast (READ_PHONE_STATE; the incoming number
+         needs READ_CALL_LOG on Android 10+ — the call-history list itself
+         is never read). All runtime-granted from Settings → Call Control;
+         the feature is inert until the user enables it. No call recording. -->
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+
     <!-- Files plane (find_files / open_file): media-index search on Android 13+.
          Runtime-granted; the tools degrade to permission_denied until the user
          grants Photos & media access. Pre-13 falls back to READ_EXTERNAL_STORAGE. -->
@@ -213,6 +223,16 @@
             android:name=".accessibility.ScreenCapturePermissionActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true" />
+
+        <!-- v18 Camera Vision: voice entry ("camera se dekho") into the
+             Live Vision screen. Preview is user-visible with a LIVE dot;
+             capture only on the user's tap. Not exported. -->
+        <activity
+            android:name=".livevision.CameraVisionActivity"
+            android:exported="false"
+            android:label="@string/app_name"
             android:launchMode="singleTop"
             android:excludeFromRecents="true" />
 
@@ -454,6 +474,33 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="telegram_remote_commands" />
+        </service>
+
+        <!-- Call Control (v18): phone-state transitions for caller
+             announcement + post-call summary. Inert until the user enables
+             Call Control in Settings; never records call audio. -->
+        <receiver
+            android:name=".callcontrol.IrisCallStateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PHONE_STATE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Iris live wallpaper (v18): Orb companion on the home screen.
+             Frames only while visible; stops on screen off. -->
+        <service
+            android:name=".presence.wallpaper.IrisWallpaperService"
+            android:enabled="true"
+            android:exported="true"
+            android:label="Iris Companion"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/iris_wallpaper" />
         </service>
 
     </application>
