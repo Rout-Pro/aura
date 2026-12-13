@@ -1,6 +1,7 @@
 package com.aura.aura_ui.presentation.screens
 
 import androidx.compose.foundation.background
+import com.aura.aura_ui.presentation.components.dockBottomClearance
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -70,7 +71,8 @@ fun TavilyKeyScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
+                .padding(20.dp)
+                .padding(bottom = dockBottomClearance()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             StatusBanner(isConfigured = isConfigured)
