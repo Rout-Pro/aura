@@ -42,7 +42,7 @@ class VoicePreferencesStyleTest {
         assertEquals(PersonaStyle.GF, VoicePreferences.personaStyle(ctx))
         val prompt = VoicePreferences.promptInstruction(ctx).lowercase()
         assertTrue(prompt.contains("gf mode"))
-        assertTrue(prompt.contains("your name in this mode is ruby"))
+        assertTrue(prompt.contains("in this mode your name is ruby"))
         assertTrue(prompt.contains("nothing explicit or erotic, ever"))
     }
 
