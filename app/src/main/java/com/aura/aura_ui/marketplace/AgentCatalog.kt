@@ -168,7 +168,7 @@ object AgentCatalog {
             category = AgentCategory.Security,
             summary = "Reviews permissions and integration state; warns, never changes silently.",
             capabilities = listOf(
-                AgentCapability("Permission review", "Lists what AURA can access and why.", "On-device"),
+                AgentCapability("Permission review", "Lists what Iris can access and why.", "On-device"),
                 AgentCapability("Integration check", "Shows real connection-test results.", "On-device"),
             ),
             allowedScopes = listOf(PermissionScope.Notifications),
