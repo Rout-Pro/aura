@@ -83,6 +83,10 @@ object PiperSpeaker {
         speed: Float = 1.0f,
         /** Alarm-stream playback for the remote SAY command; normal replies play as media. */
         loud: Boolean = false,
+        /** Output gain 0..1 applied to the samples (clipping-guarded); 1.0 = as synthesized. */
+        volume: Float = 1.0f,
+        /** Real silence inserted between chunks, in milliseconds; 0 = chunks play back to back. */
+        pauseMs: Int = 0,
         onStart: () -> Unit = {},
         /** Fires instead of [onDone] when synthesis/playback failed before finishing. */
         onError: () -> Unit = {},
@@ -106,10 +110,14 @@ object PiperSpeaker {
                     // Cached audio is speed-specific: a phrase cached at one pace must not
                     // replay at that pace after the user changes the speed slider.
                     val file = if (cache) cacheFile(app, model, chunk, speed) else null
-                    val produced = file?.let { readCached(it, chunk) }
+                    val raw = file?.let { readCached(it, chunk) }
                         ?: synthesize(app, chunk, model, speed).also { c ->
                             file?.let { writeCached(it, c) }
                         }
+                    // Volume is applied after the cache read/write, so cached audio stays at
+                    // full level and a volume change never replays at the old gain.
+                    val produced = if (volume == 1.0f) raw
+                    else Chunk(raw.text, scaleSamples(raw.samples, volume), raw.sampleRate)
                     while (gen == generation.get() &&
                         !queue.offer(produced, 100, java.util.concurrent.TimeUnit.MILLISECONDS)
                     ) {
@@ -127,7 +135,7 @@ object PiperSpeaker {
             }
         }
         player.execute {
-            val finished = runCatching { play(app, queue, gen, full, offsets, loud, onStart) }
+            val finished = runCatching { play(app, queue, gen, full, offsets, loud, pauseMs, onStart) }
                 .onFailure { Log.e(TAG, "Piper playback failed: ${it.message}", it) }
                 .getOrDefault(false)
             if (gen == generation.get()) {
@@ -150,6 +158,7 @@ object PiperSpeaker {
         full: String,
         offsets: IntArray,
         loud: Boolean,
+        pauseMs: Int,
         onStart: () -> Unit,
     ): Boolean {
         var out: AudioTrack? = null
@@ -182,6 +191,21 @@ object PiperSpeaker {
                     break
                 }
                 val t = out ?: newTrack(context, chunk.sampleRate, loud).also { out = it; track = it; it.play(); onStart() }
+                if (pauseMs > 0 && segments.isNotEmpty()) {
+                    // Actual silence samples between chunks (not a sleep: buffered audio would
+                    // keep playing through a sleep and the gap would land in the wrong place).
+                    // Counted in `written`, so caption segments after the gap stay aligned.
+                    val silence = silenceSamples(chunk.sampleRate, pauseMs)
+                    var sOffset = 0
+                    val sSlice = chunk.sampleRate * SLICE_MS / 1000
+                    while (sOffset < silence.size && gen == generation.get()) {
+                        val n = minOf(sSlice, silence.size - sOffset)
+                        t.write(silence, sOffset, n, AudioTrack.WRITE_BLOCKING)
+                        sOffset += n
+                        written += n
+                        follow(t)
+                    }
+                }
                 segments += PlaybackCaption.Segment(written, chunk.samples.size, offsets[segments.size], chunk.text.length)
                 val slice = chunk.sampleRate * SLICE_MS / 1000
                 var offset = 0
@@ -217,6 +241,17 @@ object PiperSpeaker {
             Thread.sleep(30)
         }
     }
+
+    /** [samples] scaled by [volume] (clamped 0..1), each result clamped to [-1, 1] so a hot
+     *  synthesis can never clip the float track. Returns a copy; the input is left untouched. */
+    internal fun scaleSamples(samples: FloatArray, volume: Float): FloatArray {
+        val gain = volume.coerceIn(0f, 1f)
+        return FloatArray(samples.size) { (samples[it] * gain).coerceIn(-1f, 1f) }
+    }
+
+    /** [pauseMs] of digital silence at [sampleRate]; pause clamped to 0..10 s. */
+    internal fun silenceSamples(sampleRate: Int, pauseMs: Int): FloatArray =
+        FloatArray(sampleRate * pauseMs.coerceIn(0, 10_000) / 1000)
 
     private fun publish(words: String) {
         if (words.isNotBlank()) AgentStatusRegistry.setSpoken(words)
