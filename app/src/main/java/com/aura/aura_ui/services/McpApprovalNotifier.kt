@@ -44,6 +44,8 @@ object McpApprovalNotifier {
      * best-effort addition, not the only path.
      */
     fun show(context: Context, request: WebRtcApprovalRequest) {
+        // Settings → Notifications OFF: the in-app dialog still appears.
+        if (!com.aura.aura_ui.data.preferences.ThemeManager.notificationsEnabled(context)) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return
 
