@@ -270,7 +270,7 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Block,
                 title = "Restricted Apps",
-                subtitle = "Apps AURA declines to act in — banking, payments, auth.",
+                subtitle = "Apps Iris declines to act in — banking, payments, auth.",
                 onClick = onOpenRestrictedApps,
             )
         }
@@ -312,7 +312,7 @@ fun MonoSettingsScreen(
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Hearing,
-                title = "\"Wake up AURA\" wake word",
+                title = "\"Wake up Iris\" wake word",
                 subtitle = "Start listening when you say the wake phrase.",
                 trailing = {
                     AuraSwitch(
@@ -393,7 +393,7 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.AutoAwesome,
                 title = "Automation edge glow",
-                subtitle = "White glow around the screen while AURA is open or working.",
+                subtitle = "White glow around the screen while Iris is open or working.",
                 trailing = {
                     AuraSwitch(
                         showStateLabel = true,
@@ -446,7 +446,7 @@ fun MonoSettingsScreen(
         MonoCardGroup(scheme) {
             MonoRow(
                 icon = Icons.Outlined.Forum,
-                title = "Join the AURA Discord",
+                title = "Join the Iris Discord",
                 subtitle = "Chat with us, leave a review, report bugs.",
                 onClick = {
                     runCatching {
