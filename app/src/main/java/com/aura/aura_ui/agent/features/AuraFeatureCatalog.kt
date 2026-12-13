@@ -434,6 +434,20 @@ object AuraFeatureCatalog {
             "Settings → Guided setup. Pehli baar app khulne par onboarding ke aakhir mein bhi aata hai.",
             FeatureEnable.INFO_ONLY,
         ),
+        AuraFeature(
+            "digital_twin", "Digital Twin",
+            listOf("digital twin", "twin workspace", "project ka naksha"),
+            "Tumhare chune hue projects, workflows aur integrations ka saaf naksha — kya kispar nirbhar hai, kahan gadbad hai, aur maujooda haal banam yojna. Koi chhupi jasoosi nahi, sab tumhare saamne aur tumhare control mein.",
+            "Agent tab → Studios / Command Center → Digital Twin.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "research_lab", "AI Research Lab",
+            listOf("research lab", "research karo", "gehri khoj"),
+            "Bade sawaal par kadam-dar-kadam khoj: plan, sources, saboot ki jaanch, phir report. Pakki baat, andaza aur jankari ki kami alag-alag label hoti hai; nakli citation kabhi nahi banti.",
+            "Agent tab → Studios → Research Lab.",
+            FeatureEnable.INFO_ONLY,
+        ),
     )
 
     fun byId(id: String): AuraFeature? = all.firstOrNull { it.id == id }
