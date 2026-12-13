@@ -50,7 +50,9 @@ class PermissionToggleModelTest {
     @Test
     fun `runtime turning off is no-op here`() {
         assertEquals(
-            ToggleAction.NONE,
+            // OFF for a granted runtime permission routes to App Info —
+            // Android does not allow revoking in-app (v12, Check Permissions).
+            ToggleAction.OPEN_SYSTEM,
             toggleAction(perm(PermissionKind.RUNTIME), granted = true, desired = false),
         )
     }
