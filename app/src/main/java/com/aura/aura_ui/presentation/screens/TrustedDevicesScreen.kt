@@ -1,5 +1,6 @@
 package com.aura.aura_ui.presentation.screens
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.fillMaxWidth
 
 import com.aura.aura_ui.presentation.components.AuraSwitch
@@ -46,7 +47,7 @@ fun TrustedDevicesScreen(
     val context = LocalContext.current
     val cs = Capsule.scheme()
     val store = remember { AppTrustedClients.get(context) }
-    val clients by store.clients.collectAsState()
+    val clients by store.clients.collectAsStateWithLifecycle()
     var confirmRevokeAll by remember { mutableStateOf(false) }
 
     AuraScreenScaffold(title = "Trusted Devices", subtitle = "Computers allowed to drive this phone") {
