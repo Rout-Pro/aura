@@ -250,8 +250,9 @@ fun AuraHomeScreen(
     // VoiceSessionControls. No local/fake state.
     val voiceStatus by VoiceStatusRegistry.status.collectAsStateWithLifecycle()
     // v18 Character mode: companion sprite beside the Orb when enabled.
-    // v19 Orb theme: CLASSIC (default) is the existing look untouched;
-    // HUD_REACTOR only adds the instrument ring behind the same Orb.
+    // v20 Orb theme: CHARACTER (default) is Iris herself inside the
+    // glass Orb; CLASSIC is the original Siri-like Orb; HUD_REACTOR adds
+    // the instrument ring behind the Classic Orb.
     androidx.compose.runtime.LaunchedEffect(context) {
         com.aura.aura_ui.presence.character.CharacterModePrefs.hydrate(context)
         com.aura.aura_ui.ui.theme.OrbThemePrefs.hydrate(context)
@@ -411,21 +412,46 @@ fun AuraHomeScreen(
                                             size = orbSize * 1.45f,
                                         )
                                     }
-                                    AuraOrb(
-                                        state = orbState,
-                                        level = audioLevelState,
-                                        onTap = {
-                                            if (!orbGuard.tryAcquire()) return@AuraOrb
+                                    val onOrbTap = {
+                                        if (orbGuard.tryAcquire()) {
                                             haptic(AuraHapticType.LIGHT)
                                             if (sessionActive) {
                                                 VoiceSessionControls.endSession()
                                             } else {
                                                 onStartChat(null)
                                             }
-                                        },
-                                        size = orbSize,
-                                    )
-                                    if (characterModeOn) {
+                                        }
+                                    }
+                                    if (orbTheme ==
+                                        com.aura.aura_ui.ui.theme.OrbTheme.CHARACTER
+                                    ) {
+                                        // v20 default: Iris herself inside
+                                        // the glass Orb — same tap, same
+                                        // sole voice control.
+                                        com.aura.aura_ui.presentation.components
+                                            .IrisOrbCharacter(
+                                                state = orbState,
+                                                level = audioLevelState,
+                                                persona = com.aura.aura_ui.data
+                                                    .preferences.VoicePreferences
+                                                    .personaStyle(context),
+                                                onTap = onOrbTap,
+                                                size = orbSize,
+                                            )
+                                    } else {
+                                        AuraOrb(
+                                            state = orbState,
+                                            level = audioLevelState,
+                                            onTap = onOrbTap,
+                                            size = orbSize,
+                                        )
+                                    }
+                                    // The small companion sprite would
+                                    // duplicate the character Orb, so it
+                                    // only rides beside Classic/HUD.
+                                    if (characterModeOn && orbTheme !=
+                                        com.aura.aura_ui.ui.theme.OrbTheme.CHARACTER
+                                    ) {
                                         com.aura.aura_ui.presence.character.IrisCharacter(
                                             persona = com.aura.aura_ui.data.preferences
                                                 .VoicePreferences.personaStyle(context),
