@@ -112,6 +112,8 @@ import com.aura.aura_ui.presentation.screens.legal.TermsScreen
 import com.aura.aura_ui.presentation.screens.settings.MonoSettingsScreen
 import com.aura.aura_ui.presentation.screens.settings.RemoteSmsSettingsScreen
 import com.aura.aura_ui.presentation.screens.settings.PermissionsHealthScreen
+import com.aura.aura_ui.guardian.VoiceGuardianScreen
+import com.aura.aura_ui.callcontrol.CallControlScreen
 import com.aura.aura_ui.ui.theme.Mono
 import com.aura.aura_ui.ui.theme.MonoScheme
 import com.aura.aura_ui.data.preferences.EdgeLightPrefs
@@ -139,6 +141,8 @@ import com.aura.aura_ui.ecosystem.SecurityScreen
 import com.aura.aura_ui.ecosystem.WebResearchScreen
 import com.aura.aura_ui.ecosystem.WorkflowBuilderScreen
 import com.aura.aura_ui.ecosystem.WorkspaceScreen
+import com.aura.aura_ui.homecontrol.HomeControlScreen
+import com.aura.aura_ui.livevision.LiveVisionScreen
 
 // ============================================================================
 // APP SHELL — the single-activity navigation host that replaces both the old
@@ -160,6 +164,8 @@ object AuraRoutes {
     const val AGENT_HOOKS = "agent/hooks"
     const val AGENT_SKILLS = "agent/skills"
     const val AGENT_MEMORY = "agent/memory"
+    const val AGENT_MEMORY_GRAPH = "agent/memory_graph"
+    const val AGENT_CHARACTER = "agent/character"
     const val AGENT_INTELLIGENCE = "agent/intelligence"
     const val AGENT_MCP_SERVERS = "agent/mcp_servers"
     const val AGENT_COMPANION = "agent/companion"
@@ -176,6 +182,9 @@ object AuraRoutes {
     const val AGENT_WORKFLOW_BUILDER = "agent/workflow_builder"
     const val AGENT_DEVICE = "agent/device"
     const val AGENT_SECURITY = "agent/security"
+    // v18 live vision + home control.
+    const val AGENT_LIVE_VISION = "agent/live_vision"
+    const val AGENT_HOME_CONTROL = "agent/home_control"
     // AURA 5.0-11.0 ambient/universal layers — inside Agent, no new bottom tab.
     const val AGENT_AMBIENT = "agent/ambient"
     const val AGENT_PRIVACY_CENTER = "agent/privacy_center"
@@ -192,6 +201,12 @@ object AuraRoutes {
     const val SETTINGS_PERMISSIONS = "settings/permissions"
     const val SETTINGS_EDGE_LIGHT = "settings/edge_light"
     const val SETTINGS_REMOTE_SMS = "settings/remote_sms"
+    // v18 personal: rename, routines/tools, guided setup.
+    const val SETTINGS_ASSISTANT_NAME = "settings/assistant_name"
+    const val SETTINGS_ROUTINES_TOOLS = "settings/routines_tools"
+    const val SETTINGS_GUIDED_SETUP = "settings/guided_setup"
+    const val SETTINGS_VOICE_GUARDIAN = "settings/voice_guardian"
+    const val SETTINGS_CALL_CONTROL = "settings/call_control"
     const val NOTES = "notes"
     const val SETTINGS_PRIVACY = "settings/privacy"
     const val SETTINGS_TERMS = "settings/terms"
@@ -372,6 +387,8 @@ fun AuraAppShell(
                     onOpenHooks = { navController.navigate(AuraRoutes.AGENT_HOOKS) },
                     onOpenSkills = { navController.navigate(AuraRoutes.AGENT_SKILLS) },
                     onOpenMemory = { navController.navigate(AuraRoutes.AGENT_MEMORY) },
+                    onOpenMemoryGraph = { navController.navigate(AuraRoutes.AGENT_MEMORY_GRAPH) },
+                    onOpenCharacter = { navController.navigate(AuraRoutes.AGENT_CHARACTER) },
                     onOpenIntelligence = { navController.navigate(AuraRoutes.AGENT_INTELLIGENCE) },
                     onOpenCommandCenter = { navController.navigate(AuraRoutes.AGENT_COMMAND_CENTER) },
                     onOpenMcpServers = { navController.navigate(AuraRoutes.AGENT_MCP_SERVERS) },
@@ -403,8 +420,13 @@ fun AuraAppShell(
                     onOpenRestrictedApps = { navController.navigate(AuraRoutes.SETTINGS_RESTRICTED_APPS) },
                     onOpenEdgeLight = { navController.navigate(AuraRoutes.SETTINGS_EDGE_LIGHT) },
                     onOpenRemoteSms = { navController.navigate(AuraRoutes.SETTINGS_REMOTE_SMS) },
+                    onOpenVoiceGuardian = { navController.navigate(AuraRoutes.SETTINGS_VOICE_GUARDIAN) },
+                    onOpenCallControl = { navController.navigate(AuraRoutes.SETTINGS_CALL_CONTROL) },
                     onOpenNotes = { navController.navigate(AuraRoutes.NOTES) },
                     onOpenIntelligence = { navController.navigate(AuraRoutes.AGENT_INTELLIGENCE) },
+                    onOpenAssistantName = { navController.navigate(AuraRoutes.SETTINGS_ASSISTANT_NAME) },
+                    onOpenRoutinesTools = { navController.navigate(AuraRoutes.SETTINGS_ROUTINES_TOOLS) },
+                    onOpenGuidedSetup = { navController.navigate(AuraRoutes.SETTINGS_GUIDED_SETUP) },
                     onOpenEvalSuite = if (BuildConfig.DEBUG) {
                         { navController.navigate(AuraRoutes.EVAL_SUITE) }
                     } else {
@@ -444,11 +466,24 @@ fun AuraAppShell(
             composable(AuraRoutes.AGENT_MEMORY) {
                 MemoryScreen(onNavigateBack = { navController.navigateUp() })
             }
+            composable(AuraRoutes.AGENT_MEMORY_GRAPH) {
+                com.aura.aura_ui.presence.graph.MemoryGraphScreen(
+                    onBack = { navController.navigateUp() },
+                )
+            }
+            composable(AuraRoutes.AGENT_CHARACTER) {
+                com.aura.aura_ui.presence.character.CharacterModeScreen(
+                    onBack = { navController.navigateUp() },
+                    onOpenMemoryGraph = { navController.navigate(AuraRoutes.AGENT_MEMORY_GRAPH) },
+                )
+            }
             composable(AuraRoutes.AGENT_INTELLIGENCE) {
                 IntelligenceDashboardScreen(
                     onNavigateBack = { navController.navigateUp() },
                     onStartChat = onStartChat,
                     onOpenMemory = { navController.navigate(AuraRoutes.AGENT_MEMORY) },
+                    onOpenMemoryGraph = { navController.navigate(AuraRoutes.AGENT_MEMORY_GRAPH) },
+                    onOpenCharacter = { navController.navigate(AuraRoutes.AGENT_CHARACTER) },
                 )
             }
             composable(AuraRoutes.AGENT_MCP_SERVERS) {
@@ -482,6 +517,19 @@ fun AuraAppShell(
                     onOpenMcpCenter = { navController.navigate(AuraRoutes.SETTINGS_MCP_CENTER) },
                     onOpenActivity = { navController.navigate(AuraRoutes.ACTIVITY) },
                     onOpenMemory = { navController.navigate(AuraRoutes.AGENT_MEMORY) },
+                    onOpenMemoryGraph = { navController.navigate(AuraRoutes.AGENT_MEMORY_GRAPH) },
+                    onOpenCharacter = { navController.navigate(AuraRoutes.AGENT_CHARACTER) },
+                    onOpenLiveVision = { navController.navigate(AuraRoutes.AGENT_LIVE_VISION) },
+                    onOpenHomeControl = { navController.navigate(AuraRoutes.AGENT_HOME_CONTROL) },
+                )
+            }
+            composable(AuraRoutes.AGENT_LIVE_VISION) {
+                LiveVisionScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_HOME_CONTROL) {
+                HomeControlScreen(
+                    onBack = { navController.navigateUp() },
+                    onRunWithAgent = { goal -> onStartChat(goal) },
                 )
             }
             composable(AuraRoutes.AGENT_NETWORK) {
@@ -633,6 +681,12 @@ fun AuraAppShell(
             composable(AuraRoutes.SETTINGS_REMOTE_SMS) {
                 RemoteSmsSettingsScreen(onNavigateBack = { navController.navigateUp() })
             }
+            composable(AuraRoutes.SETTINGS_VOICE_GUARDIAN) {
+                VoiceGuardianScreen(onNavigateBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.SETTINGS_CALL_CONTROL) {
+                CallControlScreen(onNavigateBack = { navController.navigateUp() })
+            }
             composable(AuraRoutes.NOTES) {
                 QuickNotesScreen(onNavigateBack = { navController.navigateUp() })
             }
@@ -641,6 +695,22 @@ fun AuraAppShell(
             }
             composable(AuraRoutes.SETTINGS_RESTRICTED_APPS) {
                 RestrictedAppsScreen(onNavigateBack = { navController.navigateUp() })
+            }
+            // v18 personal screens.
+            composable(AuraRoutes.SETTINGS_ASSISTANT_NAME) {
+                com.aura.aura_ui.personal.AssistantNameScreen(
+                    onBack = { navController.navigateUp() },
+                )
+            }
+            composable(AuraRoutes.SETTINGS_ROUTINES_TOOLS) {
+                com.aura.aura_ui.personal.RoutinesToolsScreen(
+                    onBack = { navController.navigateUp() },
+                )
+            }
+            composable(AuraRoutes.SETTINGS_GUIDED_SETUP) {
+                com.aura.aura_ui.personal.GuidedSetupScreen(
+                    onBack = { navController.navigateUp() },
+                )
             }
 
             // ── Activity sub-screens ──────────────────────────────────
@@ -681,6 +751,9 @@ fun AuraAppShell(
  * Fallback: the last route segment, capitalised.
  */
 private val routeTitles = mapOf(
+    AuraRoutes.SETTINGS_ASSISTANT_NAME to "Assistant name",
+    AuraRoutes.SETTINGS_ROUTINES_TOOLS to "Routines & Tools",
+    AuraRoutes.SETTINGS_GUIDED_SETUP to "Guided setup",
     AuraRoutes.AGENT_BRAIN to "Brain",
     AuraRoutes.AGENT_TOOLS to "Tools",
     AuraRoutes.AGENT_HOOKS to "Hooks",
@@ -695,6 +768,8 @@ private val routeTitles = mapOf(
     AuraRoutes.AGENT_WORKSPACE to "Workspace",
     AuraRoutes.AGENT_KNOWLEDGE_HUB to "Knowledge Hub",
     AuraRoutes.AGENT_CREATOR_STUDIO to "Creator Studio",
+    AuraRoutes.AGENT_LIVE_VISION to "Live Vision",
+    AuraRoutes.AGENT_HOME_CONTROL to "Home Control",
     AuraRoutes.AGENT_WEB_RESEARCH to "Web Intelligence",
     AuraRoutes.AGENT_MODEL_MANAGER to "Model Manager",
     AuraRoutes.AGENT_WORKFLOW_BUILDER to "Workflow Builder",
@@ -714,6 +789,8 @@ private val routeTitles = mapOf(
     AuraRoutes.SETTINGS_PERMISSIONS to "Permissions",
     AuraRoutes.SETTINGS_EDGE_LIGHT to "Edge Light",
     AuraRoutes.SETTINGS_REMOTE_SMS to "Remote SMS",
+    AuraRoutes.SETTINGS_VOICE_GUARDIAN to "Voice Guardian",
+    AuraRoutes.SETTINGS_CALL_CONTROL to "Call Control",
     AuraRoutes.NOTES to "Quick Notes",
     AuraRoutes.SETTINGS_PRIVACY to "Privacy",
     AuraRoutes.SETTINGS_TERMS to "Terms",
