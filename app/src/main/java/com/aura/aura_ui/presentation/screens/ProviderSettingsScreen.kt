@@ -336,7 +336,7 @@ fun ProviderSettingsScreen(
                 }
                 if (selectedIsNonVision) {
                     AttentionBanner(
-                        message = "This model has no vision support. AURA can't read the " +
+                        message = "This model has no vision support. Iris can't read the " +
                             "screen with it — pick a model marked with the eye icon.",
                         cs = cs,
                     )
@@ -456,7 +456,7 @@ fun ProviderSettingsScreen(
                     CapsuleNavRow(
                         icon = Icons.Filled.Block,
                         title = "Restricted Apps",
-                        subtitle = "Apps AURA declines to act in — banking, payments, auth",
+                        subtitle = "Apps Iris declines to act in — banking, payments, auth",
                         cs = cs,
                         onClick = onOpenRestrictedApps,
                     )
@@ -913,7 +913,7 @@ private fun StatusBanner(cs: CapsuleScheme, providerName: String, isConfigured: 
  * Change together: the same note in `OnboardingScreen.GeminiKeyStep`.
  */
 private const val GEMINI_PRESET_NOTE =
-    "Gemini is just the starting preset. How well AURA completes tasks depends on the model you " +
+    "Gemini is just the starting preset. How well Iris completes tasks depends on the model you " +
         "pick here, and any provider works. We default to Gemini because the same free key also " +
         "unlocks Gemini Live, a natural voice assistant at no cost."
 
