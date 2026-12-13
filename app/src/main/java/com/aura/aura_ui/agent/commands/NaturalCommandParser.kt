@@ -123,6 +123,14 @@ sealed interface CommandStep {
      * fixed until the user actually flips the switch.
      */
     data object SetupPermissions : CommandStep
+
+    /**
+     * "Aaj ki taaza khabar batao" / "latest news" — fetch fresh headlines
+     * in the background (Google News RSS, Hindi edition, no key) and read
+     * the top few with publisher + publish time. The executor never
+     * substitutes stale or invented news when the fetch fails.
+     */
+    data object LatestNews : CommandStep
 }
 
 /** Direction for volume/brightness commands. */
@@ -185,7 +193,7 @@ object NaturalCommandParser {
      * device commands strip it locally instead.
      */
     private val FILLER = setOf(
-        "please", "zara", "na", "ok", "okay", "hey", "aura", "jaldi", "abhi", "bhai",
+        "please", "zara", "na", "ok", "okay", "hey", "aura", "iris", "jaldi", "abhi", "bhai",
         "kripya", "कृपया",
         "mujhe", "mujhko", "mera", "meri", "mere", "मुझे", "मेरा", "मेरी",
     )
@@ -196,7 +204,7 @@ object NaturalCommandParser {
      * of open/close/search, never to a dictated payload.
      */
     /** Politeness that may precede a dictated payload command. */
-    private val PAYLOAD_LEADING_FILLER = setOf("please", "zara", "hey", "aura", "ok", "okay")
+    private val PAYLOAD_LEADING_FILLER = setOf("please", "zara", "hey", "aura", "iris", "ok", "okay")
 
     private fun cleanAppQuery(query: String): String =
         query.split(' ')
@@ -275,6 +283,15 @@ object NaturalCommandParser {
         // missing and opens the first missing permission's page.
         if (segment in SETUP_PHRASES) {
             return SegmentResult.Step(CommandStep.SetupPermissions)
+        }
+
+        // --- taaza khabar / latest news (background fetch, no key) ---
+        // Before search/open-app: "news dikhao" is a headline request, not
+        // an app or an in-app search. Exact phrases only — "news app kholo"
+        // still opens the app, and a topic ("cricket ki khabar batao") is
+        // the agent's research job, not this top-headlines fast-path.
+        if (segment in NEWS_PHRASES) {
+            return SegmentResult.Step(CommandStep.LatestNews)
         }
 
         // --- lock / unlock (before generic open-app: "screen lock karo" is not an app) ---
@@ -467,6 +484,51 @@ object NaturalCommandParser {
     )
 
     /**
+     * Taaza khabar / latest news. Exact phrases (post filler-strip and
+     * question-framing strip, so "mujhe aaj ki taaza khabar batao" and
+     * "kya tum latest news bata sakti ho" land here too — the latter
+     * leaves the bare "bata" forms below). Devanagari entries are the
+     * half-folded shapes HindiTextNormalizer actually produces: आज/की/
+     * बताओ fold to Roman, ताज़ा/खबर/सुनाओ/समाचार do not.
+     */
+    private val NEWS_PHRASES = setOf(
+        // Roman Hinglish
+        "aaj ki taaza khabar batao", "aaj ki taza khabar batao",
+        "aaj ki taaza khabar sunao", "aaj ki taza khabar sunao",
+        "aaj ki taaza khabar bata", "aaj ki taza khabar bata",
+        "aaj ki taaza khabar", "aaj ki taza khabar",
+        "taaza khabar batao", "taza khabar batao",
+        "taaza khabar sunao", "taza khabar sunao",
+        "taaza khabar bata", "taza khabar bata",
+        "aaj ki khabar batao", "aaj ki khabar sunao",
+        "aaj ki khabar bata", "aaj ki khabar kya hai", "aaj ki khabar",
+        "khabar batao", "khabar sunao", "khabar bata", "khabar dikhao",
+        "khabrein batao", "khabrein sunao", "khabar kya hai",
+        "aaj ka samachar batao", "aaj ka samachar sunao", "aaj ka samachar",
+        "aaj ke samachar batao", "aaj ke samachar sunao",
+        "samachar batao", "samachar sunao",
+        "aaj ki news batao", "aaj ki news sunao", "aaj ki news",
+        "taaza news batao", "taza news batao",
+        "news batao", "news sunao", "news bata", "news dikhao", "news padho",
+        // English
+        "latest news", "latest news batao", "latest news sunao",
+        "latest news bata", "latest news dikhao", "latest news kya hai",
+        "todays news", "today news", "news update", "news updates",
+        "news headlines", "top headlines", "headlines batao",
+        // Devanagari (half-folded, see doc above)
+        "aaj ki ताज़ा खबर batao", "aaj ki ताजा खबर batao",
+        "aaj ki ताज़ा खबर सुनाओ", "aaj ki ताजा खबर सुनाओ",
+        "aaj ki ताज़ा खबर", "aaj ki ताजा खबर",
+        "ताज़ा खबर batao", "ताजा खबर batao",
+        "ताज़ा खबर सुनाओ", "ताजा खबर सुनाओ",
+        "aaj ki खबर batao", "aaj ki खबर सुनाओ", "aaj ki खबर",
+        "खबर batao", "खबर सुनाओ", "खबरें सुनाओ", "खबरें batao",
+        "aaj ka समाचार batao", "aaj ka समाचार सुनाओ", "aaj ka समाचार",
+        "समाचार batao", "समाचार सुनाओ",
+        "न्यूज़ batao", "न्यूज batao", "न्यूज़ सुनाओ", "न्यूज सुनाओ",
+    )
+
+    /**
      * Section destinations. Checked before open-app so "reels kholo" taps the
      * Reels tab instead of hunting for an app called Reels.
      */
@@ -589,6 +651,8 @@ object NaturalCommandParser {
         "aura assistant kholo", "aura assistant open karo",
         "open aura assistant", "aura kholo", "aura open karo", "open aura",
         "aura assistant khol do", "aura assistant shuru karo",
+        "iris kholo", "iris open karo", "open iris", "iris assistant kholo",
+        "iris khol do", "iris shuru karo",
     )
 
     private val AMBIGUOUS_OPEN_REGEX = Regex(
