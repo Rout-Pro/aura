@@ -72,7 +72,7 @@ fun AgentHubScreen(
 
     AuraScreenScaffold(
         title = "Agent",
-        subtitle = "How AURA thinks and acts.",
+        subtitle = "How Iris thinks and acts.",
         modifier = modifier,
     ) {
         Spacer(Modifier.height(6.dp))
@@ -138,14 +138,14 @@ fun AgentHubScreen(
                 }
                 Spacer(Modifier.height(11.dp))
                 Text(
-                    "Which AI thinks for AURA — provider, API key and model, on your own key.",
+                    "Which AI thinks for Iris — provider, API key and model, on your own key.",
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                     color = cs.onCharDim,
                 )
             }
         }
 
-        MonoSectionLabel("AURA 4.0", scheme)
+        MonoSectionLabel("Iris 4.0", scheme)
         MonoCardGroup(scheme) {
             MonoRow(
                 icon = Icons.Outlined.Hub,
@@ -155,7 +155,7 @@ fun AgentHubScreen(
             )
         }
 
-        MonoSectionLabel("AURA 5.0 - 11.0", scheme)
+        MonoSectionLabel("Iris 5.0 - 11.0", scheme)
         MonoCardGroup(scheme) {
             MonoRow(
                 icon = Icons.Outlined.AutoAwesome,
@@ -212,7 +212,7 @@ fun AgentHubScreen(
             MonoRow(
                 icon = Icons.Outlined.Construction,
                 title = "Tools",
-                subtitle = "Everything AURA can do on this device",
+                subtitle = "Everything Iris can do on this device",
                 onClick = onOpenTools,
             )
             MonoDivider()
