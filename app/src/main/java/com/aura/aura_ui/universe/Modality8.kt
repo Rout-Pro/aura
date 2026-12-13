@@ -81,7 +81,7 @@ object Modality8 {
                 ModalityStatus8.NeedsProviderKey
             },
             basis = "Depends on the configured AI provider/model supporting images; " +
-                "not every provider does. Aura does not guarantee it.",
+                "not every provider does. Iris does not guarantee it.",
             howToEnable = "Configure a vision-capable provider key.",
         ),
         ModalityAvailability8(
@@ -131,7 +131,7 @@ object Modality8 {
         ModalityAvailability8(
             kind = ModalityKind8.VideoUnderstanding,
             status = ModalityStatus8.NotConfigured,
-            basis = "NOT CONFIGURED — Aura cannot watch or understand video. " +
+            basis = "NOT CONFIGURED — Iris cannot watch or understand video. " +
                 "No video-understanding provider is integrated.",
             howToEnable = "Not available in this version; do not rely on it.",
         ),
