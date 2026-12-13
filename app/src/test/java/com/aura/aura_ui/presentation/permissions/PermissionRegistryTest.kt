@@ -76,6 +76,34 @@ class PermissionRegistryTest {
     }
 
     @Test
+    fun `ready count counts only granted permissions from the given list`() {
+        val tier1 = PermissionRegistry.tier1
+        // Nothing read yet / everything off.
+        assertEquals(0, readyCount(tier1, emptyMap()))
+        assertEquals(0, readyCount(tier1, tier1.associate { it.id to false }))
+        // All core permissions granted: count reaches the denominator the
+        // Settings label takes from tier1.size.
+        assertEquals(tier1.size, readyCount(tier1, tier1.associate { it.id to true }))
+        // Mixed: missing ids read not-ready, explicit false likewise.
+        assertEquals(
+            2,
+            readyCount(
+                tier1,
+                mapOf(tier1[0].id to true, tier1[1].id to true, tier1[2].id to false),
+            ),
+        )
+        // Granted ids outside the counted list never inflate the count.
+        assertEquals(
+            1,
+            readyCount(
+                tier1,
+                mapOf(tier1[0].id to true, "contacts" to true, "battery" to true),
+            ),
+        )
+        assertEquals(0, readyCount(emptyList(), mapOf("microphone" to true)))
+    }
+
+    @Test
     fun `every permission has user-facing copy`() {
         PermissionRegistry.all.forEach { p ->
             assertTrue("${p.id} title blank", p.title.isNotBlank())
