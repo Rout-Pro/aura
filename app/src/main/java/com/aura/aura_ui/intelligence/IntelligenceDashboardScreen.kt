@@ -28,7 +28,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.aura_ui.agent.memory.MemoryType
 import com.aura.aura_ui.agent.memory.memoryService
-import com.aura.aura_ui.presentation.components.AuraScreenScaffold
+import com.aura.aura_ui.presentation.components.AuraLazyScreenScaffold
+import androidx.compose.foundation.lazy.items
 import com.aura.aura_ui.presentation.components.GlassActionButton
 import com.aura.aura_ui.presentation.components.GlassDialog
 import com.aura.aura_ui.presentation.components.LiquidGlass
@@ -85,12 +86,12 @@ fun IntelligenceDashboardScreen(
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { IntelligenceStore.hydrate(context) }
     }
-    val settings by IntelligenceStore.settings.collectAsState()
-    val routines by IntelligenceStore.routines.collectAsState()
-    val runs by IntelligenceStore.runs.collectAsState()
-    val projects by IntelligenceStore.projects.collectAsState()
-    val outcomes by IntelligenceStore.outcomes.collectAsState()
-    val feedback by IntelligenceStore.feedback.collectAsState()
+    val settings by IntelligenceStore.settings.collectAsStateWithLifecycle()
+    val routines by IntelligenceStore.routines.collectAsStateWithLifecycle()
+    val runs by IntelligenceStore.runs.collectAsStateWithLifecycle()
+    val projects by IntelligenceStore.projects.collectAsStateWithLifecycle()
+    val outcomes by IntelligenceStore.outcomes.collectAsStateWithLifecycle()
+    val feedback by IntelligenceStore.feedback.collectAsStateWithLifecycle()
 
     var refreshTick by remember { mutableIntStateOf(0) }
     var statusLine by remember { mutableStateOf<String?>(null) }
@@ -136,12 +137,21 @@ fun IntelligenceDashboardScreen(
         refreshTick++
     }
 
-    AuraScreenScaffold(
+    val insights = remember(feedback, runs, outcomes) {
+        IntelligenceCoordinator.insights(context)
+    }
+
+    // Lazy body: each section composes only when scrolled near instead of
+    // the whole dashboard (suggestions, routines, projects, history) on the
+    // first frame. Section order and spacing are unchanged.
+    AuraLazyScreenScaffold(
         title = "Intelligence",
         subtitle = "Suggestions, routines and proactive controls.",
         onBack = onNavigateBack,
         modifier = modifier,
     ) {
+      item {
+        Column {
         // ── Overview ──────────────────────────────────────────────────────
         MonoSectionLabel("Overview", scheme)
         MonoCardGroup(scheme) {
@@ -169,27 +179,34 @@ fun IntelligenceDashboardScreen(
                     "${pendingReminders.size} pending reminder(s) shown",
             )
         }
-        statusLine?.let { line ->
-            Spacer(Modifier.height(10.dp))
-            Text(
-                line,
-                style = MaterialTheme.typography.bodySmall,
-                color = LiquidGlass.InkDim,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
         }
-
-        // ── Predictive suggestions ────────────────────────────────────────
-        MonoSectionLabel("Suggestions", scheme)
-        if (suggestions.isEmpty()) {
+      }
+      statusLine?.let { line ->
+        item {
+            Column {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidGlass.InkDim,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+        }
+      }
+      item { MonoSectionLabel("Suggestions", scheme) }
+      if (suggestions.isEmpty()) {
+        item {
             EmptyCard(
                 scheme,
                 "No suggestions right now. AURA only suggests from your own " +
                     "reminders, unfinished tasks, routines and projects — " +
                     "when there is nothing real to base one on, this stays empty.",
             )
-        } else {
-            suggestions.forEach { suggestion ->
+        }
+      } else {
+        items(suggestions, key = { it.id }) { suggestion ->
+            Column {
                 SuggestionCard(
                     scheme = scheme,
                     suggestion = suggestion,
@@ -220,7 +237,9 @@ fun IntelligenceDashboardScreen(
                 Spacer(Modifier.height(10.dp))
             }
         }
-
+      }
+      item {
+        Column {
         // ── Daily Intelligence (dashboard-only, never a Home card) ───────
         MonoSectionLabel("Daily Intelligence", scheme)
         val dailyState = daily
@@ -277,18 +296,30 @@ fun IntelligenceDashboardScreen(
                 }
             }
         }
+        }
+      }
+      item {
         ToggleRow(
             scheme, "Show reminders", settings.dailyShowReminders,
         ) { on -> updateSettings { it.copy(dailyShowReminders = on) } }
+      }
+      item {
         ToggleRow(
             scheme, "Show projects", settings.dailyShowProjects,
         ) { on -> updateSettings { it.copy(dailyShowProjects = on) } }
+      }
+      item {
         ToggleRow(
             scheme, "Show unfinished tasks", settings.dailyShowIncomplete,
         ) { on -> updateSettings { it.copy(dailyShowIncomplete = on) } }
+      }
+      item {
         ToggleRow(
             scheme, "Show suggested actions", settings.dailyShowSuggested,
         ) { on -> updateSettings { it.copy(dailyShowSuggested = on) } }
+      }
+      item {
+        Column {
 
         // ── Events & reminders ────────────────────────────────────────────
         MonoSectionLabel("Reminders", scheme)
@@ -310,13 +341,20 @@ fun IntelligenceDashboardScreen(
             }
         }
 
+        }
+      }
+      item {
+        Column {
         RoutinesSection(
             scheme = scheme,
             routines = routines,
             onStatus = { statusLine = it },
             onChanged = { refreshTick++ },
         )
-
+        }
+      }
+      item {
+        Column {
         ProjectsSection(
             scheme = scheme,
             projects = projects,
@@ -327,7 +365,10 @@ fun IntelligenceDashboardScreen(
                 onStartChat("Mera project \"${project.name}\" continue karo. Context: ${project.summary}")
             },
         )
-
+        }
+      }
+      item {
+        Column {
         // ── Memory overview ───────────────────────────────────────────────
         MonoSectionLabel("Memory", scheme)
         MonoCardGroup(scheme) {
@@ -355,12 +396,12 @@ fun IntelligenceDashboardScreen(
             color = LiquidGlass.InkFaint,
             modifier = Modifier.padding(start = 4.dp, top = 8.dp),
         )
-
+        }
+      }
+      item {
+        Column {
         // ── Insights ──────────────────────────────────────────────────────
         MonoSectionLabel("Insights", scheme)
-        val insights = remember(feedback, runs, outcomes) {
-            IntelligenceCoordinator.insights(context)
-        }
         MonoCardGroup(scheme) {
             MonoRow(
                 icon = Icons.Outlined.CheckCircle,
@@ -388,7 +429,10 @@ fun IntelligenceDashboardScreen(
                 subtitle = "${insights.outcomesRecorded} outcome(s) from accepted suggestions",
             )
         }
-
+        }
+      }
+      item {
+        Column {
         // ── Automation activity ───────────────────────────────────────────
         MonoSectionLabel("Automation activity", scheme)
         if (runs.isEmpty() && outcomes.isEmpty()) {
@@ -417,20 +461,28 @@ fun IntelligenceDashboardScreen(
             }
         }
 
+        }
+      }
+      item {
+        Column {
         ProactiveSettingsSection(
             scheme = scheme,
             settings = settings,
             onUpdate = ::updateSettings,
         )
-
+        }
+      }
+      item {
+        Column {
         PrivacySection(
             scheme = scheme,
             feedbackCount = feedback.size,
             onStatus = { statusLine = it },
             onChanged = { refreshTick++ },
         )
-
-        Spacer(Modifier.height(28.dp))
+        }
+      }
+      item { Spacer(Modifier.height(28.dp)) }
     }
 }
 
@@ -1086,7 +1138,7 @@ private fun PrivacySection(
     onChanged: () -> Unit,
 ) {
     val context = LocalContext.current
-    val settings by IntelligenceStore.settings.collectAsState()
+    val settings by IntelligenceStore.settings.collectAsStateWithLifecycle()
     var confirmClearAll by remember { mutableStateOf(false) }
 
     MonoSectionLabel("Adaptive learning & privacy", scheme)
