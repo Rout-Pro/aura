@@ -24,6 +24,31 @@ import com.aura.aura_ui.presentation.components.AuraScreenScaffold
 import com.aura.aura_ui.presentation.components.AuraSwitch
 import com.aura.aura_ui.presentation.components.GlassActionButton
 import com.aura.aura_ui.presentation.components.GlassIconWell
+import android.content.Context
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.aura.aura_ui.agent.conversation.PersonaStyle
+import com.aura.aura_ui.ambient.AmbientStore
+import com.aura.aura_ui.ambient.Formality
+import com.aura.aura_ui.ambient.IdentityExtras
+import com.aura.aura_ui.ambient.Verbosity
+import com.aura.aura_ui.data.preferences.VoiceLanguage
+import com.aura.aura_ui.data.preferences.VoicePreferences
+import com.aura.aura_ui.data.preferences.VoiceProfile
+import com.aura.aura_ui.intelligence.IntelligenceStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // ============================================================================
 // PERSONAL AI IDENTITY (v9) — how AURA presents itself to this user.
@@ -166,19 +191,13 @@ fun PersonalAiIdentitySection(
                     Spacer(Modifier.size(13.dp))
                     AmbientTitle("How answers are shaped", modifier = Modifier.weight(1f))
                 }
-                Spacer(Modifier.height(12.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ResponseStyle.entries.forEach { style ->
-                        AmbientChip(
-                            label = style.label,
-                            selected = style == state.responseStyle,
-                            onClick = { onResponseStyleChange(style) },
-                        )
-                    }
-                }
+                Spacer(Modifier.height(8.dp))
+                AmbientBody(
+                    "Formality and verbosity are saved preferences. They are " +
+                        "stored on this phone; the live persona prompt does not " +
+                        "apply them yet, so this screen does not claim otherwise.",
+                    dim = true,
+                )
                 AmbientRowDivider()
                 AmbientTitle("Formality")
                 Spacer(Modifier.height(10.dp))
@@ -225,8 +244,9 @@ fun PersonalAiIdentitySection(
                     Column(modifier = Modifier.weight(1f)) {
                         AmbientTitle("Proactive help")
                         AmbientBody(
-                            "What AURA may start on its own. Presence and quiet " +
-                                "hours still apply on top of these.",
+                            "What AURA may start on its own. Turning any of " +
+                                "these on also turns the proactive master switch " +
+                                "on; presence and quiet hours still apply.",
                             dim = true,
                         )
                     }
@@ -327,6 +347,168 @@ fun PersonalAiIdentityScreen(
         )
         Spacer(Modifier.height(28.dp))
     }
+}
+
+
+// ============================================================================
+// WIRED ROUTE — identity is VoicePreferences (mode/language/voice) plus
+// IntelligenceStore proactive categories plus AmbientStore formality/
+// verbosity. The same stores Settings → Voice and Intelligence use, so the
+// screens can never disagree. A running Live session keeps the persona it
+// started with; a mode change applies from the next conversation.
+// ============================================================================
+
+@Composable
+fun PersonalAiIdentityRoute(onBack: () -> Unit, onOpenVoiceSettings: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf(PersonalAiIdentityState()) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(refresh) {
+        state = withContext(Dispatchers.IO) { loadIdentityState(context) }
+    }
+
+    fun act(block: (Context) -> Unit) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { block(context.applicationContext) }
+            }
+            refresh++
+        }
+    }
+
+    PersonalAiIdentityScreen(
+        state = state,
+        onBack = onBack,
+        onPersonalityChange = { style ->
+            act { ctx ->
+                VoicePreferences.setPersonaStyle(
+                    ctx,
+                    when (style) {
+                        PersonalityStyle.PROFESSIONAL -> PersonaStyle.PROFESSIONAL
+                        PersonalityStyle.RUBY -> PersonaStyle.GF
+                        PersonalityStyle.STANDARD -> PersonaStyle.STANDARD
+                    },
+                )
+            }
+        },
+        onLanguageChange = { id ->
+            act { ctx ->
+                VoiceLanguage.entries.firstOrNull { it.name == id }
+                    ?.let { VoicePreferences.setLanguage(ctx, it) }
+            }
+        },
+        onVoiceChange = { id ->
+            act { ctx ->
+                VoiceProfile.entries.firstOrNull { it.name == id }
+                    ?.let { VoicePreferences.setProfile(ctx, it) }
+            }
+        },
+        onOpenVoiceSettings = onOpenVoiceSettings,
+        // No store backs a separate response-style choice; the section no
+        // longer offers chips for it.
+        onResponseStyleChange = {},
+        onFormalityChange = { level ->
+            act { ctx ->
+                AmbientStore.hydrate(ctx)
+                AmbientStore.saveIdentityExtras(
+                    ctx,
+                    AmbientStore.identityExtras.value.copy(
+                        formality = when (level) {
+                            FormalityLevel.CASUAL -> Formality.CASUAL
+                            FormalityLevel.NEUTRAL -> Formality.BALANCED
+                            FormalityLevel.FORMAL -> Formality.FORMAL
+                        },
+                    ),
+                )
+            }
+        },
+        onVerbosityChange = { level ->
+            act { ctx ->
+                AmbientStore.hydrate(ctx)
+                AmbientStore.saveIdentityExtras(
+                    ctx,
+                    AmbientStore.identityExtras.value.copy(
+                        verbosity = when (level) {
+                            VerbosityLevel.BRIEF -> Verbosity.BRIEF
+                            VerbosityLevel.BALANCED -> Verbosity.BALANCED
+                            VerbosityLevel.DETAILED -> Verbosity.DETAILED
+                        },
+                    ),
+                )
+            }
+        },
+        onProactiveSuggestionsToggle = { enabled ->
+            act { ctx ->
+                IntelligenceStore.updateSettings(ctx) { it.copy(masterEnabled = enabled) }
+            }
+        },
+        onProactiveRemindersToggle = { enabled ->
+            act { ctx ->
+                IntelligenceStore.updateSettings(ctx) {
+                    it.copy(
+                        remindersEnabled = enabled,
+                        masterEnabled = it.masterEnabled || enabled,
+                    )
+                }
+            }
+        },
+        onProactiveBriefingsToggle = { enabled ->
+            act { ctx ->
+                IntelligenceStore.updateSettings(ctx) {
+                    it.copy(
+                        dailyEnabled = enabled,
+                        masterEnabled = it.masterEnabled || enabled,
+                    )
+                }
+            }
+        },
+    )
+}
+
+/** One full real-state read. Call on IO. */
+private fun loadIdentityState(context: Context): PersonalAiIdentityState {
+    val app = context.applicationContext
+    AmbientStore.hydrate(app)
+    IntelligenceStore.hydrate(app)
+    val extras: IdentityExtras = AmbientStore.identityExtras.value
+    val proactive = IntelligenceStore.settings.value
+    return PersonalAiIdentityState(
+        personality = when (VoicePreferences.personaStyle(app)) {
+            PersonaStyle.PROFESSIONAL -> PersonalityStyle.PROFESSIONAL
+            PersonaStyle.GF -> PersonalityStyle.RUBY
+            PersonaStyle.STANDARD -> PersonalityStyle.STANDARD
+        },
+        languageOptions = VoiceLanguage.entries.map {
+            IdentityOption(it.name, it.label, it.blurb)
+        },
+        selectedLanguageId = VoicePreferences.language(app).name,
+        voiceOptions = VoiceProfile.entries.map {
+            IdentityOption(it.name, it.displayLabel, it.blurb)
+        },
+        selectedVoiceId = VoicePreferences.profile(app).name,
+        formality = when (extras.formality) {
+            Formality.CASUAL -> FormalityLevel.CASUAL
+            Formality.BALANCED -> FormalityLevel.NEUTRAL
+            Formality.FORMAL -> FormalityLevel.FORMAL
+        },
+        verbosity = when (extras.verbosity) {
+            Verbosity.BRIEF -> VerbosityLevel.BRIEF
+            Verbosity.BALANCED -> VerbosityLevel.BALANCED
+            Verbosity.DETAILED -> VerbosityLevel.DETAILED
+        },
+        proactiveSuggestions = proactive.masterEnabled,
+        proactiveReminders = proactive.masterEnabled && proactive.remindersEnabled,
+        proactiveBriefings = proactive.masterEnabled && proactive.dailyEnabled,
+    )
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF050507)
