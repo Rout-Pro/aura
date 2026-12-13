@@ -45,10 +45,19 @@ import androidx.compose.ui.window.Dialog
 // glass so the translucency actually reads as frosted.
 //
 // True backdrop blur is not available in Compose without a heavy dependency
-// (RenderEffect blurs a layer's own content, not what sits behind it), so
-// the frosted look is built from layered translucency over the soft ambient
-// glows in [AuraAmbientBackground]. Everything here is static drawing —
-// no per-frame work — so scrolling and tab switches stay at 60fps.
+// (RenderEffect / Modifier.blur blur a layer's OWN content, never what sits
+// behind it; a capture-and-blur backdrop would re-rasterise the screen every
+// scroll frame and worsen the lag this app already fights). So there are two
+// materials here:
+//  - [liquidGlass] for cards sitting ON the ambient backdrop: light
+//    translucency is fine, nothing readable scrolls behind a card.
+//  - [frostedGlass] for chrome that floats OVER scrolling content (the dock,
+//    the Home header): a near-opaque frosted base (88–92% dark) under the
+//    same sheen/border, so content behind it survives only as a faint colour
+//    hint — text behind the dock must never be readable (v15 video: the dock
+//    was 38% opaque and the screen text read straight through it).
+// Everything here is static drawing — no per-frame work — so scrolling and
+// tab switches stay at 60fps.
 // ============================================================================
 
 object LiquidGlass {
@@ -102,7 +111,43 @@ object LiquidGlass {
             Color(0x0DFFFFFF), // white 5%
         ),
     )
+
+    /**
+     * Frosted base for chrome floating over scrolling content (dock, Home
+     * header). At 92%→88% dark, white text behind it keeps only ~10% of its
+     * luminance — a soft colour hint, never readable glyphs — while the
+     * gradient + sheen still read as glass rather than a flat black bar.
+     * Do not lower these alphas toward the card fills above: that is exactly
+     * the see-through dock the v15 video showed.
+     */
+    val FrostedTop: Color = Color(0xFF1B1B21).copy(alpha = 0.92f)
+    val FrostedBottom: Color = Color(0xFF101014).copy(alpha = 0.88f)
+    val frostedBrush: Brush = Brush.verticalGradient(
+        colors = listOf(FrostedTop, FrostedBottom),
+    )
+
+    /**
+     * Home header variant: a touch denser at the top so the status-bar area
+     * and the wordmark row sit on one calm frosted layer, easing off at the
+     * bottom edge where it meets the scrolling content.
+     */
+    val HeaderTop: Color = Color(0xFF141419).copy(alpha = 0.94f)
+    val HeaderBottom: Color = Color(0xFF0C0C10).copy(alpha = 0.90f)
+    val headerBrush: Brush = Brush.verticalGradient(
+        colors = listOf(HeaderTop, HeaderBottom),
+    )
 }
+
+/**
+ * Frosted-glass chrome surface: the near-opaque [LiquidGlass.frostedBrush]
+ * base under the usual [liquidGlass] sheen, sweep and hairline. Use this —
+ * not plain [liquidGlass] — for anything that floats over scrolling text
+ * (the bottom dock). Static drawing only; no blur pass, no per-frame cost.
+ */
+fun Modifier.frostedGlass(shape: Shape = LiquidGlass.ShapePill): Modifier = this
+    .clip(shape)
+    .background(LiquidGlass.frostedBrush)
+    .liquidGlass(shape, strong = true)
 
 /**
  * Frosted-glass surface: translucent gradient fill, 1px hairline border and
