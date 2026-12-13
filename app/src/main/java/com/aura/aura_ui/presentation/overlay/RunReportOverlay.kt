@@ -242,7 +242,12 @@ private fun Header(status: Status, onClose: () -> Unit) {
                 .semantics { contentDescription = "Close report" },
             contentAlignment = Alignment.Center,
         ) {
-            Text("✕", color = Ui.textSecondary, fontSize = 14.sp)
+            androidx.compose.material3.Icon(
+                imageVector = androidx.compose.material.icons.Icons.Default.Close,
+                contentDescription = null,
+                tint = Ui.textSecondary,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }
