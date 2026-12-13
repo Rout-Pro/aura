@@ -1,9 +1,30 @@
 name: Build Aura APK (crash-fix, no R8)
 
 # Slim release build of the ORIGINAL (unstyled) AURA app — R8 minify +
-# shrinkResources + per-ABI splits, debug-signed so it installs without a
-# release keystore. Produces the arm64-v8a release APK for a permanent
-# download link (the 242 MB universal debug APK is too big to host).
+# shrinkResources + per-ABI splits. Produces the arm64-v8a release APK for
+# a permanent download link (the 242 MB universal debug APK is too big).
+#
+# SIGNING — why every build used to need an uninstall first:
+# Without a release keystore, app/build.gradle.kts falls back to the DEBUG
+# signing config, and each GitHub runner generates a brand-new debug
+# keystore. So every CI build had a DIFFERENT signature, Android refused
+# to install it over the previous build, and uninstalling wiped the
+# encrypted API-key store — the user had to re-type the Gemini key on
+# every single update.
+#
+# Fix: if the four repository secrets below exist, every build is signed
+# with the SAME release key and installs over the previous build with all
+# keys/settings intact. If none exist, the build still succeeds with the
+# old debug signing (nothing breaks). A partial set fails loudly instead
+# of silently shipping another one-off signature.
+#   KEYSTORE_BASE64    base64 of the .jks keystore file (one line)
+#   KEYSTORE_PASSWORD  keystore password
+#   KEY_ALIAS          key alias inside the keystore
+#   KEY_PASSWORD       key password
+# The keystore itself NEVER goes in this (public) repo — only into
+# GitHub Actions secrets, decoded onto the runner's temp dir at build
+# time. app/build.gradle.kts already reads these from local.properties
+# (git-ignored), which the signing step below writes on the runner only.
 #
 # Notes:
 # - The project ships without using its Gradle wrapper scripts
@@ -16,8 +37,11 @@ name: Build Aura APK (crash-fix, no R8)
 #   No real Firebase credentials exist in this repo.
 # - The 28 MB sherpa-onnx wake-word AAR is fetched at configuration
 #   time from its pinned GitHub release by app/build.gradle.kts.
-# - Version code is aura.versionBase (534) + git commit count;
-#   a shallow CI checkout yields 1, so this build is 1.0.535.
+# - Version code is aura.versionBase (534) + git commit count. Checkout
+#   uses fetch-depth: 0 so the count (and therefore versionCode) grows
+#   with every commit — Android will not install a lower/equal-risk
+#   versionCode over an existing install, and a stuck versionCode would
+#   bring back the uninstall-first problem even with stable signing.
 # - ABI splits are arm64-v8a + armeabi-v7a + x86_64. x86_64 keeps emulators
 #   working in debug; the release workflow only uploads the arm64 split.
 #   ndk.abiFilters were removed because AGP forbids abiFilters + splits
@@ -33,6 +57,10 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          # Full history: versionCode = versionBase + commit count must
+          # increase every build so the new APK installs over the old one.
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -66,11 +94,62 @@ jobs:
       - name: Run unit tests
         run: gradle testDebugUnitTest --stacktrace
 
+      - name: Configure release signing (only if secrets are set)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] && [ -z "$KEYSTORE_PASSWORD" ] && [ -z "$KEY_ALIAS" ] && [ -z "$KEY_PASSWORD" ]; then
+            echo "No signing secrets configured - building with debug signing."
+            echo "This APK will NOT install over a previous build; uninstalling"
+            echo "first wipes saved API keys. Add KEYSTORE_BASE64,"
+            echo "KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD repository"
+            echo "secrets for stable signing (see workflow header)."
+            exit 0
+          fi
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Signing secrets are only partially set. Set all four:"
+            echo "::error::KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD"
+            echo "::error::(or none, for a debug-signed build). Refusing to ship"
+            echo "::error::a one-off signature by accident."
+            exit 1
+          fi
+          # Decode onto the runner temp dir — never into the workspace/repo.
+          KEYSTORE_PATH="$RUNNER_TEMP/aura-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          # app/build.gradle.kts reads release signing from local.properties
+          # (git-ignored; this file exists only on the runner). Values are
+          # written via env vars and never echoed; GitHub also masks secrets
+          # in logs. Properties files escape backslashes, so strip CR/LF that
+          # a pasted secret might carry.
+          {
+            printf 'aura.releaseStoreFile=%s\n' "$KEYSTORE_PATH"
+            printf 'aura.releaseStorePassword=%s\n' "$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')"
+            printf 'aura.releaseKeyAlias=%s\n' "$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n')"
+            printf 'aura.releaseKeyPassword=%s\n' "$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')"
+          } >> local.properties
+          chmod 600 local.properties
+          echo "Release signing configured from secrets (stable signature)."
+
       - name: Build release APK (minify OFF)
         # -x lintVitalAnalyzeRelease: the release "vital" lint analysis OOMs
         # the daemon alongside R8 on this 910-file project; lint findings
         # never blocked this build anyway (abortOnError = false).
         run: gradle assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease --stacktrace
+
+      - name: Verify APK signature
+        # Prints the signing certificate's SHA-256 fingerprint (public info).
+        # The same fingerprint on every build = installs over the previous
+        # build without uninstalling, keys/settings preserved. A changing
+        # fingerprint means debug signing is still in effect.
+        run: |
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$APKSIGNER" verify --print-certs \
+            app/build/outputs/apk/release/app-arm64-v8a-release.apk \
+            | grep -E "Signer #1 certificate (DN|SHA-256 digest)" || true
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
