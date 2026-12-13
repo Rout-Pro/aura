@@ -1,0 +1,354 @@
+package com.aura.aura_ui.agent.features
+
+// ============================================================================
+// AURA FEATURE CATALOG (v12) — the ONE registry of what is actually inside
+// AURA, used to answer "tumhare andar kya-kya add hua hai", explain a
+// feature, and switch one on. Every entry names a feature that really
+// exists in this build (screen, service, or setting); anything needing the
+// user's own key/account is labelled NOT CONFIGURED instead of being
+// presented as ready. If a feature is added or removed, update THIS list —
+// the spoken list, the explanations and the voice prompt all read from it.
+// ============================================================================
+
+/** How a feature can be switched on when the user says "use on kar do". */
+enum class FeatureEnable {
+    /** AURA can flip it itself right now (a real in-app setting). */
+    IN_APP,
+
+    /** Android only allows it on a system settings page; AURA opens that page. */
+    SYSTEM_SETTINGS,
+
+    /** Needs the user's own key/account first — say so, never fake it. */
+    NOT_CONFIGURED,
+
+    /** Always available; "on" means telling the user where it lives. */
+    INFO_ONLY,
+}
+
+data class AuraFeature(
+    val id: String,
+    val name: String,
+    /** Spoken/typed names, Hindi/Hinglish/English, lowercase. */
+    val aliases: List<String>,
+    /** One honest line: what it does. */
+    val description: String,
+    /** How the user uses / reaches it. */
+    val howTo: String,
+    val enable: FeatureEnable,
+    /** PermissionRegistry id for SYSTEM_SETTINGS features, else null. */
+    val permissionId: String? = null,
+)
+
+object AuraFeatureCatalog {
+
+    val all: List<AuraFeature> = listOf(
+        AuraFeature(
+            "professional_mode", "Professional Mode",
+            listOf("professional mode", "professional", "boss mode"),
+            "Female voice ka sharp, warm, loyal style — tumhe Boss bolti hai, seedha best option deti hai.",
+            "Settings → Voice → Conversation mode, ya bolo \"Professional Mode on kar do\".",
+            FeatureEnable.IN_APP,
+        ),
+        AuraFeature(
+            "ruby_mode", "Ruby (GF Mode)",
+            listOf("ruby mode", "ruby", "gf mode", "girlfriend mode"),
+            "Loving, caring, playful Hinglish companion mode — naam Ruby. Technical sawaal par turant sharp ho jati hai.",
+            "Settings → Voice → Conversation mode, ya bolo \"Ruby Mode on kar do\".",
+            FeatureEnable.IN_APP,
+        ),
+        AuraFeature(
+            "edge_light", "Edge Light",
+            listOf("edge light", "edge glow", "screen light", "border light"),
+            "Screen ke kinaron par rang-birangi roshni — Listening mein hari, state ke hisaab se rang badalta hai. Presets aur speed/intensity sliders hain.",
+            "Settings → Edge Light, ya bolo \"Edge Light on kar do\".",
+            FeatureEnable.IN_APP,
+        ),
+        AuraFeature(
+            "hands_free", "Hands-free",
+            listOf("hands free", "hands-free", "continuous mode", "lagatar sunna"),
+            "Har jawab ke baad mic khula rehta hai, bina Orb dabaye baat jaari rehti hai.",
+            "Settings → Voice, ya bolo \"Hands-free on kar do\".",
+            FeatureEnable.IN_APP,
+        ),
+        AuraFeature(
+            "wake_word", "Wake Word",
+            listOf("wake word", "wakeword", "naam lekar jagana"),
+            "Naam bolkar AURA ko jagana, bina app khole.",
+            "Settings mein Wake Word toggle, ya bolo \"Wake Word on kar do\".",
+            FeatureEnable.IN_APP,
+        ),
+        AuraFeature(
+            "aura_keyboard", "AURA Keyboard",
+            listOf("aura keyboard", "keyboard"),
+            "Chhupa hua keyboard jo un apps mein type karta hai jahan normal typing kaam nahi karti. Tumhari typing padhta nahi.",
+            "Android Settings → Languages & input → On-screen keyboards mein AURA Keyboard on karo. Bolo \"Keyboard on kar do\", main wahi page khol dungi.",
+            FeatureEnable.SYSTEM_SETTINGS, permissionId = "aura_keyboard",
+        ),
+        AuraFeature(
+            "accessibility", "Screen Control (Accessibility)",
+            listOf("accessibility", "screen control", "screen padhna"),
+            "Screen dekhkar tap, scroll aur type karna — yahi AURA ke haath hain. Banking/payment apps hamesha blocked.",
+            "Android Accessibility settings mein AURA on karo. Bolo \"Accessibility on kar do\", main wahi page khol dungi.",
+            FeatureEnable.SYSTEM_SETTINGS, permissionId = "accessibility",
+        ),
+        AuraFeature(
+            "overlay", "Display Over Other Apps",
+            listOf("overlay", "display over other apps", "bubble", "floating bubble"),
+            "Doosre apps ke upar AURA ka chat bubble dikhana.",
+            "Android settings mein \"Display over other apps\" on karo. Bolo \"Overlay on kar do\", main wahi page khol dungi.",
+            FeatureEnable.SYSTEM_SETTINGS, permissionId = "overlay",
+        ),
+        AuraFeature(
+            "remote_sms", "Remote SMS",
+            listOf("remote sms", "sms command", "sms commands"),
+            "Apne owner number se SMS bhejkar phone control karna — 45 commands. Sirf saved owner number chalega.",
+            "Settings → Remote SMS mein owner number aur toggles set karo; SMS permission bhi chahiye (Settings → Check Permissions).",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "telegram", "Telegram Remote",
+            listOf("telegram", "telegram bot"),
+            "Telegram bot se AURA ko command dena, Remote SMS ke saath.",
+            "Settings → Remote SMS mein apna bot token aur chat id daalo — token kabhi chat/screenshot mein mat bhejo.",
+            FeatureEnable.NOT_CONFIGURED,
+        ),
+        AuraFeature(
+            "creator_studio", "Creator Studio",
+            listOf("creator studio", "image banana", "photo banana"),
+            "Asli image generation, captions aur scripts. Video ke liye abhi script/scene plan banta hai — free video provider nahi hai.",
+            "Agent tab → Command Center → Creator Studio.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "marketplace", "Marketplace",
+            listOf("marketplace", "market place"),
+            "Skills aur agents ki marketplace screen.",
+            "Agent tab → Marketplace.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "command_center", "Command Center",
+            listOf("command center", "command centre"),
+            "Saare bade modules ek jagah — Workspace, Knowledge Hub, Creator Studio, Model Manager, Workflow Builder aadi.",
+            "Agent tab → Command Center.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "intelligence", "Intelligence Dashboard",
+            listOf("intelligence dashboard", "intelligence", "suggestions", "smart suggestions"),
+            "Predictive suggestions wajah ke saath (Accept/Dismiss/Never), routines aur follow-ups. Proactive default OFF hai, quiet hours ke saath.",
+            "Agent tab → Intelligence.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "knowledge_hub", "Knowledge Hub",
+            listOf("knowledge hub", "documents search", "document search"),
+            "Tumhare documents mein search, sources ke saath jawab.",
+            "Agent tab → Command Center → Knowledge Hub.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "workspace", "Workspace",
+            listOf("workspace"),
+            "Projects aur files ko ek jagah organize karna.",
+            "Agent tab → Command Center → Workspace.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "workflow_builder", "Workflow Builder",
+            listOf("workflow builder", "workflow", "automation banana"),
+            "Multi-step kaam ko workflow banakar chalana, har step verify hota hai.",
+            "Agent tab → Command Center → Workflow Builder.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "model_manager", "Model Manager",
+            listOf("model manager", "models"),
+            "Kaunsa AI model/voice provider chal raha hai, uski settings.",
+            "Agent tab → Command Center → Model Manager.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "studios", "Studios (Reasoning / Simulation / Creation)",
+            listOf("studios", "reasoning studio", "simulation studio", "creation studio"),
+            "Reasoning, Simulation aur Creation studios — sochne, estimate/simulate karne aur banane ke alag spaces. Simulations labelled estimates hain.",
+            "Agent tab mein Studios section.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "web_research", "Web Research",
+            listOf("web research", "web search", "internet search"),
+            "Internet par research karke sources ke saath jawab.",
+            "Agent tab → Command Center → Web Research. Iske liye Tavily API key chahiye (Settings → Web search).",
+            FeatureEnable.NOT_CONFIGURED,
+        ),
+        AuraFeature(
+            "elevenlabs", "ElevenLabs Voice",
+            listOf("elevenlabs", "eleven labs", "premium voice"),
+            "Premium natural voice. Gemini Live ke baad, offline Piper se pehle ye chalti hai jab key lagi ho.",
+            "Settings → Voice mein apni ElevenLabs key daalo aur toggle ON karke Test karo — key chat mein kabhi mat bhejo.",
+            FeatureEnable.NOT_CONFIGURED,
+        ),
+        AuraFeature(
+            "voice_lock", "Voice Lock",
+            listOf("voice lock", "mobile lock", "phone lock"),
+            "\"Mobile lock karo\" bolne par phone lock. \"Unlock karo\" sirf screen jagata hai — PIN/password main store ya auto-enter nahi karti.",
+            "Bas bolo \"mobile lock karo\".",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "quick_notes", "Quick Notes",
+            listOf("quick notes", "notes"),
+            "Chhoti notes jaldi save aur dekhna.",
+            "Settings → Quick Notes.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "memory", "Memory",
+            listOf("memory", "yaadein", "yaad rakhna"),
+            "Tumhari baatein yaad rakhna — search, edit aur delete tumhare control mein.",
+            "Agent tab → Memory.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "qs_tile", "Quick Settings Tile",
+            listOf("quick settings tile", "qs tile", "tile"),
+            "Notification shade ke tile se AURA turant kholna.",
+            "Quick Settings panel edit karke AURA tile jodo.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "check_permissions", "Check Permissions",
+            listOf("check permissions", "permissions check", "permission list"),
+            "Kaunsi permission ON hai, kaunsi OFF — wahin se on/off kar sakte ho.",
+            "Settings → Check Permissions.",
+            FeatureEnable.INFO_ONLY,
+        ),
+    )
+
+    fun byId(id: String): AuraFeature? = all.firstOrNull { it.id == id }
+
+    /** Longest alias contained in [normalized] wins, so "ruby mode" beats "ruby". */
+    fun matchIn(normalized: String): AuraFeature? =
+        all.flatMap { f -> f.aliases.map { it to f } }
+            .filter { (alias, _) -> alias in normalized }
+            .maxByOrNull { it.first.length }
+            ?.second
+
+    /** The honest spoken list. NOT CONFIGURED items are labelled, never sold as ready. */
+    fun spokenList(): String {
+        val ready = all.filter { it.enable != FeatureEnable.NOT_CONFIGURED }
+        val notConfigured = all.filter { it.enable == FeatureEnable.NOT_CONFIGURED }
+        return buildString {
+            append("Mere andar ye sab sach mein hai: ")
+            append(ready.joinToString(", ") { it.name })
+            append(". ")
+            if (notConfigured.isNotEmpty()) {
+                append("Ye abhi NOT CONFIGURED hain, tumhari key/setup chahiye: ")
+                append(notConfigured.joinToString(", ") { it.name })
+                append(". ")
+            }
+            append("Kisi ek ke baare mein poochho — \"Edge Light kya hai\" — ya bolo \"use on kar do\".")
+        }
+    }
+
+    fun explain(feature: AuraFeature): String = buildString {
+        append(feature.name).append(": ").append(feature.description).append(' ')
+        append(feature.howTo)
+        if (feature.enable == FeatureEnable.NOT_CONFIGURED) {
+            append(" Ye abhi NOT CONFIGURED hai — setup ke bina ye chalega nahi, main jhootha on nahi bolungi.")
+        }
+    }
+
+    /** Compact catalog for the voice system prompt: answer feature questions ONLY from this. */
+    fun promptSection(): String = buildString {
+        append("# What is inside AURA (answer feature questions ONLY from this list)\n")
+        append("If the user asks what features you have, what a feature is, or how to use one, ")
+        append("answer from this list and nothing else. Never invent a feature. ")
+        append("Items marked NOT CONFIGURED need the user's own key/setup — say so plainly. ")
+        append("To switch a feature on, route through ask_aura/drive_phone with the user's exact words.\n")
+        all.forEach { f ->
+            append("- ").append(f.name).append(": ").append(f.description)
+            append(" (").append(f.howTo).append(')')
+            if (f.enable == FeatureEnable.NOT_CONFIGURED) append(" [NOT CONFIGURED]")
+            append('\n')
+        }
+    }
+}
+
+/** What the user asked about features, if anything. Pure — unit-tested. */
+sealed interface FeatureQuery {
+    data object ListAll : FeatureQuery
+    data class Explain(val feature: AuraFeature) : FeatureQuery
+
+    /** [feature] null = pronoun reference ("use on kar do") — resolve from last mentioned. */
+    data class Enable(val feature: AuraFeature?) : FeatureQuery
+    data object None : FeatureQuery
+}
+
+object FeatureQueryParser {
+
+    private val LIST_PHRASES = listOf(
+        "kya kya add", "kya-kya add", "kya kya hai", "kya-kya hai",
+        "tumhare andar", "tumhare ander", "tum mein kya", "tumme kya",
+        "features batao", "feature batao", "features kya", "feature list",
+        "saare features", "sare features", "all features", "what features",
+        "what can you do", "tum kya kar sakti", "tum kya kar sakte",
+        "kya kya kar sakti", "kya kya kar sakte", "features list",
+        "andar kya", "ander kya", "kya kya naya", "naye features",
+        "तुम्हारे अंदर", "क्या क्या है", "फीचर्स बताओ",
+    )
+
+    private val ENABLE_WORDS = listOf(
+        "on kar", "on kardo", "on karo", "enable", "chalu kar", "chaalu kar",
+        "start kar", "activate", "laga do", "lagaado", "turn on", "switch on",
+        "ऑन कर", "चालू कर",
+    )
+
+    private val EXPLAIN_WORDS = listOf(
+        "kya hai", "kya hota", "kaise", "what is", "how does", "how to",
+        "batao", "samjhao", "explain", "kis kaam", "kyun hai", "क्या है", "कैसे",
+    )
+
+    private val PRONOUNS = listOf("use", "ise", "isko", "usko", "ye wala", "ye wali", "wo wala", "it")
+
+    fun parse(utterance: String): FeatureQuery {
+        val n = normalize(utterance)
+        if (n.isBlank() || n.split(' ').size > 16) return FeatureQuery.None
+
+        if (LIST_PHRASES.any { it in n }) return FeatureQuery.ListAll
+
+        val feature = AuraFeatureCatalog.matchIn(n)
+        val wantsEnable = ENABLE_WORDS.any { it in n }
+        if (wantsEnable) {
+            if (feature != null) return FeatureQuery.Enable(feature)
+            // "use on kar do" — only with an explicit pronoun, so a stray
+            // "torch on kar do" is never claimed as a feature request.
+            if (PRONOUNS.any { Regex("""\b$it\b""").containsMatchIn(n) }) {
+                return FeatureQuery.Enable(null)
+            }
+            return FeatureQuery.None
+        }
+        if (feature != null && EXPLAIN_WORDS.any { it in n }) {
+            return FeatureQuery.Explain(feature)
+        }
+        return FeatureQuery.None
+    }
+
+    private fun normalize(utterance: String): String = utterance
+        .lowercase()
+        .filter {
+            it.isLetterOrDigit() || it.isWhitespace() || it == '-' ||
+                Character.getType(it) in MARK_TYPES
+        }
+        .split(Regex("""\s+"""))
+        .filter { it.isNotBlank() }
+        .joinToString(" ")
+        .trim()
+
+    private val MARK_TYPES = setOf(
+        Character.NON_SPACING_MARK.toInt(),
+        Character.COMBINING_SPACING_MARK.toInt(),
+        Character.ENCLOSING_MARK.toInt(),
+    )
+}
