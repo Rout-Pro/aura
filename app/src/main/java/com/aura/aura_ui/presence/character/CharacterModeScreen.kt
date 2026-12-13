@@ -93,7 +93,7 @@ fun CharacterModeScreen(
 
     AuraScreenScaffold(
         title = "Character & Wallpaper",
-        subtitle = "Companion sprite, personas and live wallpaper",
+        subtitle = "Orb character, personas and live wallpaper",
         onBack = onBack,
     ) {
         // Live preview: Orb with the companion beside it, real voice state.
@@ -110,20 +110,32 @@ fun CharacterModeScreen(
                     if (orbTheme == OrbTheme.HUD_REACTOR) {
                         HudReactorRing(state = orbState, level = audioLevel, size = 196.dp)
                     }
-                    AuraOrb(
+                    if (orbTheme == OrbTheme.CHARACTER) {
+                        com.aura.aura_ui.presentation.components.IrisOrbCharacter(
+                            state = orbState,
+                            level = audioLevel,
+                            persona = persona,
+                            onTap = {},
+                            size = 164.dp,
+                        )
+                    } else {
+                        AuraOrb(
+                            state = orbState,
+                            level = audioLevel,
+                            onTap = {},
+                            size = 132.dp,
+                        )
+                    }
+                }
+                if (orbTheme != OrbTheme.CHARACTER) {
+                    Spacer(Modifier.size(6.dp))
+                    IrisCharacter(
+                        persona = persona,
                         state = orbState,
-                        level = audioLevel,
-                        onTap = {},
-                        size = 132.dp,
+                        size = 104.dp,
+                        voiceLevel = audioLevel,
                     )
                 }
-                Spacer(Modifier.size(6.dp))
-                IrisCharacter(
-                    persona = persona,
-                    state = orbState,
-                    size = 104.dp,
-                    voiceLevel = audioLevel,
-                )
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -144,8 +156,9 @@ fun CharacterModeScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "Show the companion beside the Orb on Home. Its look follows " +
-                            "the persona below.",
+                        "Show the small companion beside the Classic/HUD Orb on " +
+                            "Home. With the Character Orb she is already inside " +
+                            "the globe, so no second sprite appears.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -166,8 +179,10 @@ fun CharacterModeScreen(
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                "Classic is the original look and stays the default. HUD Reactor " +
-                    "adds a rotating instrument ring around the same Orb on Home.",
+                "Character is the default: Iris herself inside the glass Orb. " +
+                    "Classic is the original Siri-like Orb, and HUD Reactor adds a " +
+                    "rotating instrument ring around it. Your choice applies on " +
+                    "Home immediately and stays saved.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
