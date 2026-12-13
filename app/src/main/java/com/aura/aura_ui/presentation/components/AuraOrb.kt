@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -51,8 +53,10 @@ import kotlin.math.sin
 // Ambient extras are draw-only and cheap: one expanding pulse ring (preview
 // `ring-pulse`) and a dozen tiny orbiting particles, both derived from the
 // same clock — no extra animation objects, no allocation per frame beyond
-// brushes. Under the system reduced-motion setting the clock is never read,
-// so the orb is a still, fully-lit sphere and costs no frames at rest.
+// brushes. The clock is quantized (~20fps idle/error, ~60fps active) so
+// redraws track the motion's real speed, not the panel refresh rate.
+// Under the system reduced-motion setting no clock transition is created
+// at all, so the orb is a still, fully-lit sphere and costs no frames.
 //
 // State is supplied by the caller from the real voice session
 // (VoiceStatusRegistry); [level] is the live 0f..1f audio level from the
@@ -60,6 +64,14 @@ import kotlin.math.sin
 // ============================================================================
 
 enum class AuraOrbState { IDLE, LISTENING, PROCESSING, SPEAKING, ERROR }
+
+/** Internal flowing-light blobs: (colour, orbit radius factor, phase). */
+private val orbBlobs = listOf(
+    Triple(Color(0xFF2E7CF6), 0.54f, 0f),
+    Triple(Color(0xFF8B5CF6), 0.46f, 1.6f),
+    Triple(Color(0xFFFF5CA8), 0.42f, 3.1f),
+    Triple(Color(0xFF37E0C8), 0.36f, 4.7f),
+)
 
 /** Palette per state: core (bright centre), mid, edge, and glow tint. */
 private data class OrbPalette(
@@ -117,17 +129,35 @@ fun AuraOrb(
     val glow by animateColorAsState(palette.glow, tween(600), label = "orbGlow")
 
     // One seamless 24s clock; every motion below is an integer number of
-    // cycles per loop, so the restart never jumps.
-    val transition = rememberInfiniteTransition(label = "orbClock")
-    val clock by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 24_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "orbClockValue",
-    )
+    // cycles per loop, so the restart never jumps. The clock is quantized
+    // via derivedStateOf so the Canvas redraws at ~20fps while idle/error
+    // (480 steps over 24s — the drift/breathing is slow enough that this
+    // is indistinguishable) and ~60fps while listening/processing/
+    // speaking (1440 steps), instead of at panel refresh rate always.
+    // Reduced motion creates no infinite transition at all: a static
+    // clock parks the internal light at a lit angle, zero frames at rest.
+    val clockSteps = when (state) {
+        AuraOrbState.IDLE, AuraOrbState.ERROR -> 480
+        AuraOrbState.LISTENING, AuraOrbState.PROCESSING, AuraOrbState.SPEAKING -> 1440
+    }
+    val clockState: State<Float> = if (reducedMotion) {
+        rememberUpdatedState(0.125f)
+    } else {
+        val transition = rememberInfiniteTransition(label = "orbClock")
+        val rawClock = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 24_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "orbClockValue",
+        )
+        remember(clockSteps) {
+            derivedStateOf { (rawClock.value * clockSteps).toInt() / clockSteps.toFloat() }
+        }
+    }
+    val clock by clockState
 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -161,10 +191,16 @@ fun AuraOrb(
                 },
         ) {
             // Everything below reads snapshot state in the draw phase only.
-            // Reduced motion: never read the clock, so no frame invalidation
-            // at rest; 0.125 parks the internal light at a lit angle.
-            val t = if (reducedMotion) 0.125f else clock
-            val lvl = level.value.coerceIn(0f, 1f)
+            // Reduced motion: [clock] is a static 0.125 (no transition was
+            // created), so reading it invalidates nothing. The audio level
+            // is only read in the states that react to it, so level updates
+            // never redraw an idle/processing/error orb.
+            val t = clock
+            val lvl = when (state) {
+                AuraOrbState.LISTENING, AuraOrbState.SPEAKING ->
+                    level.value.coerceIn(0f, 1f)
+                else -> 0f
+            }
             val centre = Offset(this.size.width / 2f, this.size.height / 2f)
 
             // Motion per state.
@@ -325,14 +361,9 @@ fun AuraOrb(
                     AuraOrbState.ERROR -> 0.46f
                 }
                 // The Siri-like colour family: blue, violet, pink, cyan
-                // light flowing inside one glass sphere.
-                val blobs = listOf(
-                    Triple(Color(0xFF2E7CF6), 0.54f, 0f),
-                    Triple(Color(0xFF8B5CF6), 0.46f, 1.6f),
-                    Triple(Color(0xFFFF5CA8), 0.42f, 3.1f),
-                    Triple(Color(0xFF37E0C8), 0.36f, 4.7f),
-                )
-                blobs.forEachIndexed { index, (colour, orbit, phase) ->
+                // light flowing inside one glass sphere (top-level
+                // constant — no list/Triple allocation per frame).
+                orbBlobs.forEachIndexed { index, (colour, orbit, phase) ->
                     val angle = t * 2f * PI.toFloat() * spinCycles *
                         (if (index % 2 == 1) -1f else 1f) + phase
                     val blobCentre = Offset(
