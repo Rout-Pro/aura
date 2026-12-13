@@ -37,7 +37,7 @@ object WallpaperSetup {
         if (runCatching { app.startActivity(targeted); true }.getOrDefault(false)) return true
         // Some ROMs hide the targeted picker; the general wallpaper chooser
         // still lists Iris under Live wallpapers.
-        val general = Intent(WallpaperManager.ACTION_SET_WALLPAPER).apply {
+        val general = Intent(Intent.ACTION_SET_WALLPAPER).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching { app.startActivity(general); true }.getOrDefault(false)
