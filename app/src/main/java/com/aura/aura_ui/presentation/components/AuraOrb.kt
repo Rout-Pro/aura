@@ -89,9 +89,14 @@ private fun paletteFor(state: AuraOrbState): OrbPalette = when (state) {
         core = Color(0xFFFFE9F4), mid = Color(0xFFEC4899),
         edge = Color(0xFF3B1450), glow = Color(0xFFF472B6),
     )
+    // Attention/setup state keeps the SAME Siri-like colour family —
+    // the orb never turns into a plain amber ball (v12 video verdict).
+    // It is the idle orb, slightly deeper violet-pink and calmer; the
+    // "needs attention" signal is the small badge + status text the
+    // caller shows, not a colour change.
     AuraOrbState.ERROR -> OrbPalette(
-        core = Color(0xFFFFE3C2), mid = Color(0xFFF59E0B),
-        edge = Color(0xFF5C3410), glow = Color(0xFFF59E0B),
+        core = Color(0xFFF3E8FF), mid = Color(0xFF7C4DFF),
+        edge = Color(0xFF2A1454), glow = Color(0xFFB45CFF),
     )
 }
 
@@ -317,7 +322,7 @@ fun AuraOrb(
                     AuraOrbState.LISTENING -> 0.52f + energy * 0.30f
                     AuraOrbState.SPEAKING -> 0.50f + energy * 0.30f
                     AuraOrbState.PROCESSING -> 0.55f
-                    AuraOrbState.ERROR -> 0.36f
+                    AuraOrbState.ERROR -> 0.46f
                 }
                 // The Siri-like colour family: blue, violet, pink, cyan
                 // light flowing inside one glass sphere.
