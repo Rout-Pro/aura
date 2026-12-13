@@ -62,7 +62,10 @@ fun McpSessionLogScreen(
 
     Column(
         modifier = Modifier
-            .fillMaxSize(), // shell paints the ambient backdrop; no double glow
+            .fillMaxSize() // shell paints the ambient backdrop; no double glow
+            // Edge-to-edge: keep the "Logs" header below the status bar
+            // (this screen has its own header, not the scaffold's).
+            .statusBarsPadding(),
     ) {
         // Header: title + subtitle on the left, retention-settings gear on the right.
         Row(
