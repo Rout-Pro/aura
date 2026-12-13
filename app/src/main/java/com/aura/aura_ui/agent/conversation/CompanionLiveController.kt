@@ -274,6 +274,24 @@ class CompanionLiveController(
     private var playbackStartedAtMs = 0L
 
     private val sessionActive = AtomicBoolean(false)
+
+    /**
+     * The user asked for a Live session (greet/connect/startCapture) and has not
+     * cancelled it since. Set BEFORE setup completes — that is the whole point:
+     * the first connect used to fail into permanent silence because
+     * [scheduleReconnect] bailed on `!sessionActive` and sessionActive was only
+     * set by startCapture(), which only ran from onSetupComplete. A connect that
+     * never reached setup therefore never retried and never said anything.
+     * Cleared only by an explicit cancel/cleanup, so a watchdog/reconnect can
+     * never resurrect a session the user ended.
+     */
+    private val connectRequested = AtomicBoolean(false)
+
+    /** Initial-setup watchdog; see [armSetupWatchdog]. */
+    private var setupWatchdogJob: Job? = null
+
+    /** Hardware echo canceller for the current mic stream; released with it. */
+    @Volatile private var echoCanceler: AcousticEchoCanceler? = null
     // Call-style controls (notification Mute/Hold, via VoiceSessionControls):
     // micMuted gates what streamMic forwards; held additionally drops model
     // audio. Separate flags so unholding never silently unmutes.
@@ -320,12 +338,16 @@ class CompanionLiveController(
     private fun startTranscriptPacer() {
         if (transcriptPacerJob?.isActive == true) return
         transcriptPacerJob = scope.launch {
+          try {
             var finishedAtMs = 0L
             var lengthAtFinish = -1
             var revealed = 0
             var heardAnything = false
             while (isActive) {
-                val full = captionBuf.toString()
+                // Snapshot under the buffer lock: deltas append from the WS thread
+                // while this loop reads — an unsynchronized StringBuilder read can
+                // tear (wrong length / garbage) or throw mid-caption.
+                val full = synchronized(bufferLock) { captionBuf.toString() }
                 val playing = player.isPlaying
                 if (playing) heardAnything = true
                 revealed = CaptionReveal.next(
@@ -384,6 +406,17 @@ class CompanionLiveController(
                 }
                 delay(TRANSCRIPT_TICK_MS)
             }
+          } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+          } catch (t: Throwable) {
+            // A dead pacer must not take the caption (or the process) with it:
+            // clear what is on screen and let the next delta start a fresh pacer.
+            Log.w(TAG, "transcript pacer died: ${t.message}", t)
+            synchronized(bufferLock) { captionBuf.setLength(0) }
+            runCatching {
+                com.aura.aura_ui.services.AgentStatusRegistry.setSpoken("")
+            }
+          }
         }
     }
 
@@ -391,7 +424,7 @@ class CompanionLiveController(
     private fun stopTranscriptPacer(clear: Boolean) {
         transcriptPacerJob?.cancel()
         transcriptPacerJob = null
-        captionBuf.setLength(0)
+        synchronized(bufferLock) { captionBuf.setLength(0) }
         if (clear) com.aura.aura_ui.services.AgentStatusRegistry.setSpoken("")
     }
     // Reconnect discipline: one reconnect in flight, drop streak resets on setupComplete.
@@ -429,8 +462,12 @@ class CompanionLiveController(
     private val endRequested = AtomicBoolean(false)
 
     // Live sends transcripts as incremental DELTAS; the chat bubbles use replace-semantics (each call
-    // sets the full text). So accumulate per turn and hand the ViewModel the running total. Touched only
-    // from the single WS-callback thread, so a plain StringBuilder is safe.
+    // sets the full text). So accumulate per turn and hand the ViewModel the running total.
+    // NOT single-threaded any more (v15): WS callbacks append, the caption pacer reads
+    // captionBuf every 80 ms, and barge-in/cancel/finalize paths drain the buffers from
+    // the mic and UI threads. Every access goes through [bufferLock]; snapshots are taken
+    // under the lock and side effects happen outside it.
+    private val bufferLock = Any()
     private val userBuf = StringBuilder()
     private val modelBuf = StringBuilder()
 
@@ -445,7 +482,7 @@ class CompanionLiveController(
      * 10:00:01.020, audio still playing until 10:00:07.
      *
      * Owned by the pacer's lifecycle instead: written by the model deltas, emptied only by
-     * [stopTranscriptPacer]. Same single WS-callback thread as the buffers above.
+     * [stopTranscriptPacer]. Guarded by [bufferLock] like the buffers above.
      */
     private val captionBuf = StringBuilder()
 
@@ -462,8 +499,10 @@ class CompanionLiveController(
 
     private val listener = object : LiveSessionListener {
         override fun onUserTranscript(text: String) {
-            userBuf.append(text)
-            val full = userBuf.toString()
+            val full = synchronized(bufferLock) {
+                userBuf.append(text)
+                userBuf.toString()
+            }
             // The status strip shows the barge-in as it arrives. Published from the growing
             // buffer, not the finalized turn: the whole point is that the user sees their
             // interruption register WHILE they are still talking.
@@ -475,8 +514,15 @@ class CompanionLiveController(
             // The user's turn is now committed to the log, so clear the "they spoke" flag —
             // otherwise the turn boundary below would see an empty buffer plus live evidence
             // of speech and record a gap for words that were in fact captured here.
-            if (userBuf.isNotEmpty()) {
-                val u = userBuf.toString(); userBuf.clear(); userSpokeThisTurn.set(false)
+            val finishedUser = synchronized(bufferLock) {
+                if (userBuf.isEmpty()) {
+                    null
+                } else {
+                    val u = userBuf.toString(); userBuf.clear(); u
+                }
+            }
+            if (finishedUser != null) {
+                val u = finishedUser; userSpokeThisTurn.set(false)
                 transcript.addUser(u); ui { viewModel.finalizeStreamingUserMessage(u) }; maybeCheckpoint()
                 // While the agent is suspended on ask_user, what the user just SAID is the answer.
                 // Routed to the same broker the tapped chip and the typed line use, so the three
@@ -490,14 +536,17 @@ class CompanionLiveController(
             // with a stale `revealed`, and would otherwise dump this reply unpaced) and start
             // the caption over. Not `clear = true` — the old sentence stays up until the new
             // one has something to say, which is what stops the strip blinking between turns.
-            if (modelBuf.isEmpty()) stopTranscriptPacer(clear = false)
-            modelBuf.append(text)
-            captionBuf.append(text)
+            val opensNewTurn = synchronized(bufferLock) { modelBuf.isEmpty() }
+            if (opensNewTurn) stopTranscriptPacer(clear = false)
+            synchronized(bufferLock) {
+                modelBuf.append(text)
+                captionBuf.append(text)
+            }
             // Live speaks through PcmStreamPlayer, not AuraTTSManager, so the strip would
             // otherwise show nothing for the whole Live plane. Paced against the audio rather
             // than published outright — see [startTranscriptPacer].
             startTranscriptPacer()
-            val full = modelBuf.toString()
+            val full = synchronized(bufferLock) { modelBuf.toString() }
             ui { viewModel.startOrUpdateStreamingAiMessage(full); viewModel.updatePartialTranscript("") }
         }
         override fun onAudio(pcm: ByteArray) {
@@ -510,6 +559,12 @@ class CompanionLiveController(
             // Audio that will actually be played is the evidence that AURA spoke this turn —
             // so a missing model transcript afterwards is a real gap, not an unused turn.
             modelSpokeThisTurn.set(true)
+            // Cap the playback queue: if the drain is wedged, unbounded chunks are
+            // minutes of stale speech. Drop the OLDEST — the newest audio is the
+            // current sentence; the oldest is already history.
+            while (audioQueue.size >= VoiceStallPolicy.MAX_LIVE_AUDIO_CHUNKS) {
+                if (audioQueue.poll() == null) break
+            }
             audioQueue.offer(pcm); ensureDrain()
         }
         override fun onInterrupted() {
@@ -527,12 +582,15 @@ class CompanionLiveController(
                 drainJob?.cancel(); drainJob = null
                 player.interrupt()
             }
-            val spoken = modelBuf.toString(); modelBuf.clear()
+            val spoken = synchronized(bufferLock) {
+                val s = modelBuf.toString(); modelBuf.clear(); s
+            }
             transcript.addModel(spoken, spoke = modelSpokeThisTurn.getAndSet(false))
             ui {
                 // Server history keeps what was already spoken — lock the partial bubble in
                 // rather than deleting it, so chat matches what the user actually heard.
                 if (spoken.isNotBlank()) viewModel.finalizeStreamingAiMessage(spoken)
+                else viewModel.finalizeInterruptedStreaming()
                 if (!held) viewModel.updatePhase(ConversationPhase.LISTENING)
             }
         }
@@ -556,13 +614,36 @@ class CompanionLiveController(
             consecutiveDrops.set(0)
             linkDead.set(false)
             setupDone.set(true)
+            setupWatchdogJob?.cancel(); setupWatchdogJob = null
             Log.i(TAG, "Live setup complete — session healthy")
             if (greetRequested.get()) performGreeting()
+            // The link is healthy again: whatever "Connecting…/Reconnecting…" or
+            // error the user was shown is over, and the phase must say so — a
+            // stale ERROR/Reconnecting after recovery reads as still-broken.
+            ui {
+                viewModel.clearError()
+                if (sessionActive.get() && !held && !driving.get()) {
+                    viewModel.updatePhase(ConversationPhase.LISTENING)
+                }
+            }
         }
         // A dead link is by definition not setup-complete: clearing setupDone here is
         // what closes the mic gate instantly and lets the reconnect loop run at all.
-        override fun onGoAway() { setupDone.set(false); linkDead.set(true); scheduleReconnect() }
-        override fun onClosed() { setupDone.set(false); linkDead.set(true); scheduleReconnect() }
+        // finalizeInterruptedTurn FIRST: a drop mid-reply must lock the partial
+        // bubbles and clear the buffers, or the next turn's text appends onto the
+        // dead turn's bubble and the caption pacer keeps pacing a corpse.
+        override fun onGoAway() {
+            setupDone.set(false); linkDead.set(true)
+            finalizeInterruptedTurn("goAway")
+            showReconnecting()
+            scheduleReconnect()
+        }
+        override fun onClosed() {
+            setupDone.set(false); linkDead.set(true)
+            finalizeInterruptedTurn("closed")
+            showReconnecting()
+            scheduleReconnect()
+        }
     }
 
     /** Connect (mints an ephemeral token first; falls back to the raw key). Returns false if no key. */
@@ -592,7 +673,54 @@ class CompanionLiveController(
     suspend fun connect(): Boolean {
         // New socket, new setup handshake: nothing may be sent until ITS SetupComplete.
         setupDone.set(false)
-        val key = cfg.byokKey() ?: return false
+        // Only a wanted session marks itself requested: a connect that was
+        // already in flight when the user cancelled must not resurrect it.
+        if (sessionActive.get() || greetRequested.get()) connectRequested.set(true)
+        // Prompt assembly below reads memory/profile/prefs and renders the whole
+        // system instruction. connect() is called from the overlay's Main scope,
+        // so doing that inline froze the panel on every (re)connect. Assemble on
+        // Default; only the socket creation returns to the caller's context.
+        // Behaviour is identical — same inputs, same config — just not on Main.
+        val prepared = withContext(Dispatchers.Default) { prepareConnect() }
+        if (prepared == null) {
+            // No key: say so instead of sitting silent. Not reconnectable — a
+            // retry loop cannot mint a key — so no watchdog/reconnect here.
+            ui {
+                viewModel.setConnectionStatus(null)
+                viewModel.setError("Live voice needs a Gemini key — add one in Settings → Voice.")
+            }
+            return false
+        }
+        if (!connectRequested.get() && !sessionActive.get()) {
+            Log.i(TAG, "connect aborted — session cancelled during prompt assembly")
+            return false
+        }
+        val (connectKey, config) = prepared
+        session = LiveSession(connectKey, config, toolRouter, scope, listener)
+        // A socket factory failure must read as "not connected" (the reconnect loop retries),
+        // never as an uncaught exception that takes the process — and the overlay — down.
+        val opened = runCatching { session?.connect() ?: false }
+            .onFailure { Log.w(TAG, "Live connect failed: ${it.message}") }
+            .getOrDefault(false)
+        if (!opened) {
+            // First-connect failure used to end here in silence: sessionActive was
+            // still false, so scheduleReconnect bailed and nothing ever retried.
+            // greet() now marks the session wanted up front, so this can surface
+            // the failure AND hand over to the reconnect loop.
+            linkDead.set(true)
+            if (sessionActive.get()) {
+                showReconnecting()
+                scheduleReconnect()
+            }
+            return false
+        }
+        armSetupWatchdog()
+        return true
+    }
+
+    /** Everything [connect] needs, assembled off the main thread. Null = no BYOK key. */
+    private fun prepareConnect(): Pair<String, LiveSessionConfig>? {
+        val key = cfg.byokKey() ?: return null
         // User's explicit picker choice wins if set; otherwise ask the key which Live model it
         // actually has (free tier / preview-id churn) and fall back to the configured default.
         // Resolve once and cache so reconnects reuse it (a mid-session picker change takes effect
@@ -644,12 +772,50 @@ class CompanionLiveController(
             silenceDurationMs = CompanionConfig.SILENCE_DURATION_MS,
             resumeHandle = resumeHandle,
         )
-        session = LiveSession(connectKey, config, toolRouter, scope, listener)
-        // A socket factory failure must read as "not connected" (the reconnect loop retries),
-        // never as an uncaught exception that takes the process — and the overlay — down.
-        return runCatching { session?.connect() ?: false }
-            .onFailure { Log.w(TAG, "Live connect failed: ${it.message}") }
-            .getOrDefault(false)
+        return connectKey to config
+    }
+
+    /**
+     * "Reconnecting…" on the FIRST drop, not after eight. The user staring at a
+     * silent overlay cannot tell a dead link from AURA thinking; the status is
+     * cleared by onSetupComplete the moment the link is actually back, so it
+     * never claims a recovery that has not happened.
+     */
+    private fun showReconnecting() {
+        if (!sessionActive.get() && !connectRequested.get()) return
+        ui { viewModel.setConnectionStatus("Reconnecting…") }
+    }
+
+    /**
+     * Initial-setup watchdog: a socket that opens but never reaches
+     * SetupComplete (bad model id, silent server rejection, half-dead network)
+     * used to sit forever — greet flag set, mic never started, no error, no
+     * retry. If setup has not landed in [VoiceStallPolicy.LIVE_SETUP_WATCHDOG_MS]
+     * and the user still wants the session, surface it and reconnect. The
+     * setup-gate itself is untouched: still nothing is sent before SetupComplete.
+     */
+    private fun armSetupWatchdog() {
+        setupWatchdogJob?.cancel()
+        setupWatchdogJob = scope.launch {
+            delay(VoiceStallPolicy.LIVE_SETUP_WATCHDOG_MS)
+            if (setupDone.get() || !connectRequested.get() || !sessionActive.get()) {
+                return@launch
+            }
+            Log.w(TAG, "Live setup did not complete in time — surfacing + reconnecting")
+            linkDead.set(true)
+            ui {
+                viewModel.setError(
+                    "Voice connection is taking too long — I am reconnecting. " +
+                        "Check the internet if this keeps happening.",
+                )
+                viewModel.setConnectionStatus("Reconnecting…")
+            }
+            // Close the half-open socket so its late callbacks cannot race the
+            // fresh session the reconnect loop is about to create.
+            runCatching { session?.close() }
+            session = null
+            scheduleReconnect()
+        }
     }
 
     /**
@@ -657,23 +823,41 @@ class CompanionLiveController(
      * SetupComplete rejects the session (1007), so a command typed/spoken while the link is
      * being re-established is held for a few seconds instead of killing the new session.
      */
-    private fun sendTextWhenReady(text: String) {
+    private fun sendTextWhenReady(
+        text: String,
+        onSent: () -> Unit = {},
+        onDropped: () -> Unit = {},
+    ) {
         if (setupDone.get()) {
-            runCatching { session?.sendText(text) }
+            val sent = runCatching { session?.sendText(text) ?: false }
                 .onFailure { Log.w(TAG, "sendText failed: ${it.message}") }
+                .getOrDefault(false)
+            if (sent) onSent() else onDropped()
             return
         }
         scope.launch {
             val deadline = System.currentTimeMillis() + SEND_WHEN_READY_TIMEOUT_MS
             while (!setupDone.get() && System.currentTimeMillis() < deadline) {
-                if (!sessionActive.get()) return@launch
+                if (!sessionActive.get() && !connectRequested.get()) {
+                    onDropped()
+                    return@launch
+                }
                 delay(SEND_WHEN_READY_POLL_MS)
             }
-            if (setupDone.get() && sessionActive.get()) {
-                runCatching { session?.sendText(text) }
+            val sent = if (setupDone.get()) {
+                runCatching { session?.sendText(text) ?: false }
                     .onFailure { Log.w(TAG, "sendText (deferred) failed: ${it.message}") }
+                    .getOrDefault(false)
             } else {
+                false
+            }
+            if (sent) {
+                onSent()
+            } else {
+                // A typed message must never just evaporate in a reconnect: the
+                // caller marks its bubble ERROR and the user can retry it.
                 Log.w(TAG, "sendText dropped — session never became ready")
+                onDropped()
             }
         }
     }
@@ -683,7 +867,14 @@ class CompanionLiveController(
         // A fresh session never inherits a stale mute/hold.
         micMuted = false
         held = false
+        connectRequested.set(true)
         sessionActive.set(true)
+        // A fresh session never inherits a dead turn's buffers or caption pacer:
+        // leftovers would prefix the first reply / keep pacing stale text.
+        stopTranscriptPacer(clear = true)
+        synchronized(bufferLock) {
+            userBuf.clear(); modelBuf.clear(); captionBuf.clear()
+        }
         pauseWakeWordForSession()
         consecutiveDrops.set(0)
         // A stale drop window from a previous barge-in must never mute a fresh session's first reply.
@@ -716,8 +907,17 @@ class CompanionLiveController(
         micMuted = false
         held = false
         micFailures.set(0) // next session gets a fresh mic-restart budget
+        // Explicit user cancel: the watchdog/reconnect must not resurrect this.
+        connectRequested.set(false)
+        setupWatchdogJob?.cancel(); setupWatchdogJob = null
         sessionActive.set(false); driving.set(false)
         stopMic()
+        // The caption pacer and turn buffers die with the session — a pacer left
+        // running loops every 80 ms forever over a stale caption.
+        stopTranscriptPacer(clear = true)
+        synchronized(bufferLock) {
+            userBuf.clear(); modelBuf.clear(); captionBuf.clear()
+        }
         synchronized(drainLock) {
             audioQueue.clear()
             drainJob?.cancel(); drainJob = null
@@ -725,7 +925,12 @@ class CompanionLiveController(
         }
         clearCommRouting()
         onAmplitude(0f)
-        ui { viewModel.updatePhase(ConversationPhase.IDLE); viewModel.updatePartialTranscript("") }
+        ui {
+            viewModel.updatePhase(ConversationPhase.IDLE)
+            viewModel.updatePartialTranscript("")
+            viewModel.setConnectionStatus(null)
+            viewModel.finalizeInterruptedStreaming()
+        }
     }
 
     /**
@@ -767,7 +972,34 @@ class CompanionLiveController(
         }
     }
 
-    fun sendTextCommand(text: String) { sendTextWhenReady(text) }
+    fun sendTextCommand(text: String) {
+        if (text.isBlank()) return
+        // The typed line gets its bubble NOW (SENDING), so it is visible while a
+        // reconnect handshake runs; SENT when the socket accepts it, ERROR (with
+        // the bubble's retry) if it is dropped. Previously it simply vanished.
+        val bubbleId = viewModel.addUserMessageTracked(text, com.aura.aura_ui.conversation.MessageStatus.SENDING)
+        if (!sessionActive.get() && !connectRequested.get()) {
+            // No session at all (connect never ran / already cancelled): honest
+            // failure immediately instead of a 15 s silent wait.
+            viewModel.markMessageStatus(bubbleId, com.aura.aura_ui.conversation.MessageStatus.ERROR)
+            ui {
+                viewModel.setError("Voice session is not connected — tap the mic to start, then retry.")
+            }
+            return
+        }
+        sendTextWhenReady(
+            text,
+            onSent = {
+                viewModel.markMessageStatus(bubbleId, com.aura.aura_ui.conversation.MessageStatus.SENT)
+            },
+            onDropped = {
+                viewModel.markMessageStatus(bubbleId, com.aura.aura_ui.conversation.MessageStatus.ERROR)
+                ui {
+                    viewModel.setError("That message could not be sent — connection lost. Tap retry on it.")
+                }
+            },
+        )
+    }
 
     /**
      * Have the Live model ask the user a question the AGENT needs answered, in its own voice.
@@ -784,7 +1016,17 @@ class CompanionLiveController(
      */
     fun askUserAloud(question: String) {
         startCapture()
-        sendTextWhenReady(Persona.ASK_USER_TRIGGER + question)
+        sendTextWhenReady(
+            Persona.ASK_USER_TRIGGER + question,
+            onDropped = {
+                // The question card is already on screen; if the spoken relay
+                // dies in a reconnect, say so instead of silent waiting.
+                Log.w(TAG, "askUserAloud dropped — question not spoken")
+                ui {
+                    viewModel.setError("I could not ask that out loud — please tap an option.")
+                }
+            },
+        )
     }
 
     /**
@@ -815,7 +1057,20 @@ class CompanionLiveController(
      */
     fun greet() {
         greetRequested.set(true)
-        if (setupDone.get()) performGreeting()
+        // Mark the session WANTED (and active) before setup completes. This is
+        // the P0 fix: if the first connect dies before SetupComplete,
+        // scheduleReconnect and the setup watchdog now see a live session to
+        // recover instead of bailing on `!sessionActive` into permanent silence.
+        // The setup-gate is preserved — performGreeting still only runs after
+        // SetupComplete, and the mic gate still forwards nothing before it.
+        connectRequested.set(true)
+        sessionActive.set(true)
+        if (setupDone.get()) {
+            performGreeting()
+        } else {
+            ui { viewModel.setConnectionStatus("Connecting…") }
+            armSetupWatchdog()
+        }
     }
 
     /**
@@ -827,8 +1082,15 @@ class CompanionLiveController(
     private fun performGreeting() {
         if (!greeted.compareAndSet(false, true)) return
         startCapture()
-        runCatching { session?.sendText(Persona.GREETING_TRIGGER) }
+        val sent = runCatching { session?.sendText(Persona.GREETING_TRIGGER) ?: false }
             .onFailure { Log.w(TAG, "greeting send failed: ${it.message}") }
+            .getOrDefault(false)
+        if (!sent) {
+            // Re-arm: the next SetupComplete (reconnect) may greet then. The mic
+            // is already open either way, so the user can simply speak.
+            greeted.set(false)
+            Log.w(TAG, "greeting send rejected — will retry on next setup")
+        }
     }
 
     /**
@@ -840,7 +1102,14 @@ class CompanionLiveController(
     fun cancelTask(): Boolean = tools.cancelCurrentTask()
 
     fun cleanup() {
-        summarizeSession()
+        connectRequested.set(false)
+        setupWatchdogJob?.cancel(); setupWatchdogJob = null
+        stopTranscriptPacer(clear = true)
+        synchronized(bufferLock) {
+            userBuf.clear(); modelBuf.clear(); captionBuf.clear()
+        }
+        runCatching { summarizeSession() }
+            .onFailure { Log.w(TAG, "summarizeSession failed: ${it.message}") }
         // Close the logged session here rather than in stopCapture(): cleanup() is the REAL
         // end of a conversation (stopCapture also fires between turns), and a log that
         // closed on every pause would fragment one conversation across a dozen sessions.
@@ -874,7 +1143,10 @@ class CompanionLiveController(
             ) {
                 delay(END_FAREWELL_POLL_MS)
             }
-            cleanup()
+            // Dismiss must happen even if teardown throws — a farewell that
+            // leaves the overlay stuck open is the exact "atak gaya" this fixes.
+            runCatching { cleanup() }
+                .onFailure { Log.w(TAG, "cleanup failed: ${it.message}", it) }
             // Dismiss the overlay and re-arm the wake word. Guarded: with no service instance
             // (headless test harness) the session teardown above is still the meaningful part.
             withContext(Dispatchers.Main) {
@@ -948,8 +1220,11 @@ class CompanionLiveController(
     /** Close out the current turn's bubbles with the accumulated text. Idempotent: a second call
      *  (e.g. generationComplete then turnComplete) is a harmless no-op (buffers already cleared). */
     private fun finalizeTurn() {
-        val u = userBuf.toString(); val m = modelBuf.toString()
-        userBuf.clear(); modelBuf.clear()
+        val (u, m) = synchronized(bufferLock) {
+            val pair = userBuf.toString() to modelBuf.toString()
+            userBuf.clear(); modelBuf.clear()
+            pair
+        }
         // Consume both flags on EVERY turn boundary, even when nothing gets recorded, so a
         // "the user spoke" from this turn can never leak forward and make the next turn's
         // silence look like a lost transcription.
@@ -964,6 +1239,51 @@ class CompanionLiveController(
             if (u.isNotBlank()) viewModel.finalizeStreamingUserMessage(u)
             if (m.isNotBlank()) viewModel.finalizeStreamingAiMessage(m)
             viewModel.updatePartialTranscript("")
+        }
+    }
+
+    /**
+     * The link died (closed / GoAway) possibly mid-reply. Lock whatever partial
+     * text exists into its bubbles and clear every buffer, so the reconnected
+     * session's first turn starts clean instead of appending onto the dead
+     * turn. The caption pacer stops too — it would otherwise keep pacing text
+     * whose audio will never arrive. Already-queued audio is left to drain:
+     * those words were received and the user should still hear them.
+     */
+    private fun finalizeInterruptedTurn(reason: String) {
+        val (u, m) = synchronized(bufferLock) {
+            val pair = userBuf.toString() to modelBuf.toString()
+            userBuf.clear(); modelBuf.clear()
+            pair
+        }
+        val userSpoke = userSpokeThisTurn.getAndSet(false)
+        val modelSpoke = modelSpokeThisTurn.getAndSet(false)
+        if (u.isBlank() && m.isBlank() && !userSpoke && !modelSpoke) {
+            // Routine GoAway between turns: nothing to lock. Still stop a pacer
+            // that might be dwelling on the previous caption.
+            stopTranscriptPacer(clear = true)
+            return
+        }
+        Log.w(TAG, "finalizing interrupted turn ($reason): user=${u.length} model=${m.length}")
+        stopTranscriptPacer(clear = true)
+        transcript.addUser(u, spoke = userSpoke)
+        transcript.addModel(m, spoke = modelSpoke)
+        transcript.note(speaker = "system", text = "connection dropped mid-turn ($reason)", kind = "interrupted")
+        ui {
+            if (u.isNotBlank()) viewModel.finalizeStreamingUserMessage(u)
+            if (m.isNotBlank()) viewModel.finalizeStreamingAiMessage(m)
+            // Covers a streaming bubble whose buffer was already drained.
+            viewModel.finalizeInterruptedStreaming()
+            viewModel.updatePartialTranscript("")
+            // Phase must not sit on RESPONDING/THINKING for a turn that is over.
+            // If received audio is still draining, the drain owns the phase.
+            val draining = player.isPlaying || audioQueue.isNotEmpty()
+            if (!draining && !held && !driving.get()) {
+                viewModel.updatePhase(
+                    if (sessionActive.get()) ConversationPhase.LISTENING
+                    else ConversationPhase.IDLE,
+                )
+            }
         }
     }
 
@@ -1003,6 +1323,7 @@ class CompanionLiveController(
             return
         }
         if (!reconnecting.compareAndSet(false, true)) return
+        showReconnecting()
         scope.launch {
             try {
                 var errorSurfaced = false
@@ -1088,14 +1409,23 @@ class CompanionLiveController(
             val record = AudioRecord(
                 MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE, CHANNEL, FORMAT, bufferSize,
             )
-            check(record.state == AudioRecord.STATE_INITIALIZED) {
-                "AudioRecord not initialized (mic busy?)"
+            if (record.state != AudioRecord.STATE_INITIALIZED) {
+                runCatching { record.release() }
+                error("AudioRecord not initialized (mic busy?)")
             }
             val sid = record.audioSessionId
             if (sid != AudioManager.ERROR && AcousticEchoCanceler.isAvailable()) {
-                AcousticEchoCanceler.create(sid)?.enabled = true
+                // Keep the handle: an unreleased AEC per mic restart leaks the
+                // effect and can keep processing a dead session's audio.
+                runCatching { echoCanceler?.release() }
+                echoCanceler = AcousticEchoCanceler.create(sid)?.also { it.enabled = true }
             }
-            record.startRecording()
+            try {
+                record.startRecording()
+            } catch (t: Throwable) {
+                runCatching { record.release() }
+                throw t
+            }
             recording.set(true)
             if (!held) ui { viewModel.updatePhase(ConversationPhase.LISTENING) }
             recordingJob = scope.launch(Dispatchers.IO) { streamMic(record, chunk) }
@@ -1132,10 +1462,24 @@ class CompanionLiveController(
         segmenter.reset()
         val streamStartedMs = System.currentTimeMillis()
         var exitedUnexpectedly = false
+        var consecutiveReadErrors = 0
         try {
             while (recording.get()) {
                 val n = record.read(buffer, 0, buffer.size)
-                if (n <= 0) continue
+                if (n <= 0) {
+                    // A dead AudioRecord returns errors immediately and forever:
+                    // `continue` here was a hot spin burning a core. Back off,
+                    // and give up into the bounded mic-restart path after a cap.
+                    consecutiveReadErrors++
+                    if (consecutiveReadErrors >= MIC_MAX_READ_ERRORS) {
+                        exitedUnexpectedly = true
+                        Log.e(TAG, "streamMic: $consecutiveReadErrors read errors — restarting mic")
+                        break
+                    }
+                    delay(MIC_READ_ERROR_DELAY_MS)
+                    continue
+                }
+                consecutiveReadErrors = 0
                 // Muted/held: the mic hardware stays warm but nothing is
                 // forwarded, metered, or treated as barge-in speech.
                 if (micMuted || held) continue
@@ -1181,6 +1525,8 @@ class CompanionLiveController(
             exitedUnexpectedly = true
             Log.e(TAG, "streamMic died: ${t.message}", t)
         } finally {
+            runCatching { echoCanceler?.release() }
+            echoCanceler = null
             runCatching { record.stop(); record.release() }
             if (exitedUnexpectedly && recording.getAndSet(false) && sessionActive.get()) {
                 // A stream that lived a while was healthy; only rapid-fire deaths count
@@ -1224,15 +1570,21 @@ class CompanionLiveController(
         // Mute the dead turn until its generationComplete lands (or the backstop expires): the
         // server has not been told anything yet and keeps streaming audio we must not play.
         interruptGate.onLocalBargeIn(now)
+        // Caption for words that will now never be spoken goes with the audio
+        // (same rule as the server-signalled barge-in path).
+        stopTranscriptPacer(clear = true)
         synchronized(drainLock) {
             audioQueue.clear()
             drainJob?.cancel(); drainJob = null
             player.interrupt()
         }
-        val spoken = modelBuf.toString(); modelBuf.clear()
+        val spoken = synchronized(bufferLock) {
+            val s = modelBuf.toString(); modelBuf.clear(); s
+        }
         transcript.addModel(spoken, spoke = modelSpokeThisTurn.getAndSet(false))
         ui {
             if (spoken.isNotBlank()) viewModel.finalizeStreamingAiMessage(spoken)
+            else viewModel.finalizeInterruptedStreaming()
             viewModel.updatePhase(ConversationPhase.LISTENING)
         }
     }
@@ -1295,8 +1647,21 @@ class CompanionLiveController(
             if (drainJob?.isActive == true) return
             drainJob = scope.launch(Dispatchers.IO) {
                 val self = coroutineContext[Job]
+              try {
                 ensureCommRouting()
-                player.start()
+                if (!player.start()) {
+                    // Speaker allocation failed: draining into the void would
+                    // show RESPONDING over silence. Say so and drop the queue.
+                    Log.e(TAG, "PcmStreamPlayer failed to start — dropping queued audio")
+                    audioQueue.clear()
+                    ui {
+                        viewModel.setError("I could not play audio on this phone just now.")
+                        if (sessionActive.get() && !held) {
+                            viewModel.updatePhase(ConversationPhase.LISTENING)
+                        }
+                    }
+                    return@launch
+                }
                 // Stamp playback start so the AEC convergence guard can tell AURA's own first
                 // syllable (residual echo) from a genuine user barge-in.
                 playbackStartedAtMs = System.currentTimeMillis()
@@ -1328,16 +1693,33 @@ class CompanionLiveController(
                         starvedMs += DRAIN_POLL_MS
                     }
                 }
+              } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+              } catch (t: Throwable) {
+                // A drain crash must not wedge RESPONDING or leak the track:
+                // the finally below stops the player (owner-checked) and the
+                // phase returns to LISTENING.
+                Log.e(TAG, "audio drain died: ${t.message}", t)
+              } finally {
                 // Teardown belongs to the CURRENT owner only. After a barge-in, onInterrupted has
                 // already stopped the player and the next turn's drain may be running — a stale
                 // job stopping the shared player here killed the new reply's first audio.
-                synchronized(drainLock) {
-                    if (drainJob !== self) return@launch
-                    drainJob = null
+                val isOwner = synchronized(drainLock) {
+                    if (drainJob === self) {
+                        drainJob = null
+                        true
+                    } else {
+                        false
+                    }
                 }
-                player.stop()
-                onAmplitude(0f)
-                if (sessionActive.get() && !driving.get() && !held) ui { viewModel.updatePhase(ConversationPhase.LISTENING) }
+                if (isOwner) {
+                    runCatching { player.stop() }
+                    onAmplitude(0f)
+                    if (sessionActive.get() && !driving.get() && !held) {
+                        ui { viewModel.updatePhase(ConversationPhase.LISTENING) }
+                    }
+                }
+              }
             }
         }
     }
@@ -1468,6 +1850,10 @@ class CompanionLiveController(
 
         /** Bounded mic restarts after start failure / stream death. */
         const val MIC_MAX_RESTARTS = 5
+
+        /** Consecutive AudioRecord read errors before the mic stream restarts. */
+        const val MIC_MAX_READ_ERRORS = 50
+        const val MIC_READ_ERROR_DELAY_MS = 50L
         const val MIC_RESTART_DELAY_MS = 700L
         const val MIC_HEALTHY_MS = 10_000L
 
