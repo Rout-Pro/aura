@@ -122,7 +122,7 @@ object AuraFeatureCatalog {
         AuraFeature(
             "marketplace", "Marketplace",
             listOf("marketplace", "market place"),
-            "Skills aur agents ki marketplace screen.",
+            "Agents, integrations, templates aur routines ka catalog. Agent enable karna sirf profile/scopes save karta hai — koi agent apne aap chalna shuru nahi hota; routine enable bhi sirf save hota hai, scheduled run abhi wired nahi hai.",
             "Agent tab → Marketplace.",
             FeatureEnable.INFO_ONLY,
         ),
@@ -171,7 +171,7 @@ object AuraFeatureCatalog {
         AuraFeature(
             "studios", "Studios (Reasoning / Simulation / Creation)",
             listOf("studios", "reasoning studio", "simulation studio", "creation studio"),
-            "Reasoning, Simulation aur Creation studios — sochne, estimate/simulate karne aur banane ke alag spaces. Simulations labelled estimates hain.",
+            "Reasoning, Simulation aur Creation ke workspace screens. Start button chat kholta hai jahan asal kaam hota hai; simulations labelled estimates hain, creation projects prototype hote hain jab tak build na ho.",
             "Agent tab mein Studios section.",
             FeatureEnable.INFO_ONLY,
         ),
@@ -218,6 +218,97 @@ object AuraFeatureCatalog {
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
+            "ambient", "Ambient (Presence & Quiet Hours)",
+            listOf("ambient", "presence", "quiet hours", "do not disturb mode"),
+            "Apni presence (Available/Busy/Focus/DND/Away/Offline) aur quiet hours set karna — proactive help usi hisaab se chup rehti hai. Cloud sync NOT CONFIGURED hai, sab is phone par rehta hai.",
+            "Agent tab → Ambient.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "privacy_center", "Privacy Center",
+            listOf("privacy center", "privacy centre", "privacy settings"),
+            "Permissions ki asli status, connected services, context sharing switches, access logs, proactive on/off, saare task rokna aur apna data delete karna — sab ek jagah, confirm ke saath.",
+            "Agent tab → Privacy Center.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "identity", "Personal AI Identity",
+            listOf("personal ai identity", "identity", "personality settings"),
+            "Personality (Professional/Ruby/Standard), language, voice, formality aur verbosity — ye asal Voice settings se jude hain, alag nakli copy nahi.",
+            "Agent tab → Personal AI Identity, ya Settings → Voice.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "device_intelligence", "Device Intelligence",
+            listOf("device intelligence", "device info", "battery storage info"),
+            "Phone ki asli battery, storage aur screen-time jaankari (usage access permission chahiye screen-time ke liye).",
+            "Agent tab → Command Center → Device Intelligence.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "security", "Security",
+            listOf("security screen", "security settings", "security"),
+            "Permissions aur MCP access ki security status ek jagah.",
+            "Agent tab → Command Center → Security.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "agent_network", "Agent Network",
+            listOf("agent network", "multi agent", "specialist agents"),
+            "Orchestrator kaam ko specialist agents (research, coding, creative aadi) mein baantta hai. AI provider key lagi ho tabhi asal jawab aata hai.",
+            "Agent tab → Command Center → Agent Network.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "mcp_servers", "MCP Servers",
+            listOf("mcp servers", "mcp server", "mcp"),
+            "Bahari MCP tool servers jodna — enabled server task ke dauraan connect hota hai, beech mein idle rehta hai.",
+            "Agent tab → MCP Servers, ya neeche wala MCP tab.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "skills", "Skills",
+            listOf("skills", "skill"),
+            "AURA ki skills dekhna aur manage karna.",
+            "Agent tab → Skills.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "tools", "Tools",
+            listOf("tools list", "tools"),
+            "AURA ke paas kaunse tools hain, unki list.",
+            "Agent tab → Tools.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "hooks", "Hooks",
+            listOf("hooks", "hook"),
+            "Tool hooks — har action se pehle/baad chalne wale safety aur status checks.",
+            "Agent tab → Hooks.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "activity_log", "Activity Log",
+            listOf("activity log", "activity history", "session log"),
+            "Pichhle sessions aur actions ka record, retention settings ke saath.",
+            "Agent tab → Brain → Activity Log.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "restricted_apps", "Restricted Apps",
+            listOf("restricted apps", "blocked apps", "banking apps block"),
+            "Banking/payment/auth apps jinmein AURA kabhi action nahi leti — list dekh aur badal sakte ho.",
+            "Settings → Restricted Apps.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "trusted_devices", "Trusted Devices",
+            listOf("trusted devices", "paired devices"),
+            "Pair kiye gaye devices ki list. Live connection abhi nahi hai — device NOT CONNECTED hi dikhta hai jab tak asal transport na ho.",
+            "Settings → Trusted Devices (Brain screen se bhi).",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
             "check_permissions", "Check Permissions",
             listOf("check permissions", "permissions check", "permission list"),
             "Kaunsi permission ON hai, kaunsi OFF — wahin se on/off kar sakte ho.",
@@ -235,10 +326,18 @@ object AuraFeatureCatalog {
             .maxByOrNull { it.first.length }
             ?.second
 
-    /** The honest spoken list. NOT CONFIGURED items are labelled, never sold as ready. */
-    fun spokenList(): String {
-        val ready = all.filter { it.enable != FeatureEnable.NOT_CONFIGURED }
-        val notConfigured = all.filter { it.enable == FeatureEnable.NOT_CONFIGURED }
+    /**
+     * The honest spoken list. [configuredIds] are the NOT_CONFIGURED-catalog
+     * features whose live store check passed right now (key/token saved) —
+     * those are ready, the rest stay labelled NOT CONFIGURED.
+     */
+    fun spokenList(configuredIds: Set<String> = emptySet()): String {
+        val ready = all.filter {
+            it.enable != FeatureEnable.NOT_CONFIGURED || it.id in configuredIds
+        }
+        val notConfigured = all.filter {
+            it.enable == FeatureEnable.NOT_CONFIGURED && it.id !in configuredIds
+        }
         return buildString {
             append("Mere andar ye sab sach mein hai: ")
             append(ready.joinToString(", ") { it.name })
@@ -252,11 +351,20 @@ object AuraFeatureCatalog {
         }
     }
 
-    fun explain(feature: AuraFeature): String = buildString {
+    /**
+     * [configured] is the live store check for NOT_CONFIGURED features:
+     * true = key/token saved, false = really not set up, null = not checked
+     * (say setup chahiye ho sakta hai, pakka daava nahi).
+     */
+    fun explain(feature: AuraFeature, configured: Boolean? = null): String = buildString {
         append(feature.name).append(": ").append(feature.description).append(' ')
         append(feature.howTo)
         if (feature.enable == FeatureEnable.NOT_CONFIGURED) {
-            append(" Ye abhi NOT CONFIGURED hai — setup ke bina ye chalega nahi, main jhootha on nahi bolungi.")
+            when (configured) {
+                true -> append(" Check karke bata rahi hoon: ye configured hai.")
+                false -> append(" Ye abhi NOT CONFIGURED hai — setup ke bina ye chalega nahi, main jhootha on nahi bolungi.")
+                null -> append(" Iske liye tumhari key/setup chahiye — lagi hai ya nahi, ye main check karke hi pakka bolungi.")
+            }
         }
     }
 
@@ -265,12 +373,16 @@ object AuraFeatureCatalog {
         append("# What is inside AURA (answer feature questions ONLY from this list)\n")
         append("If the user asks what features you have, what a feature is, or how to use one, ")
         append("answer from this list and nothing else. Never invent a feature. ")
-        append("Items marked NOT CONFIGURED need the user's own key/setup — say so plainly. ")
+        append("Items marked [NEEDS SETUP IF NOT CONFIGURED] need the user's own key/setup; ")
+        append("whether it is already configured is a live check — never claim either way from this list, ")
+        append("route the user's exact words through ask_aura/drive_phone for a checked answer. ")
         append("To switch a feature on, route through ask_aura/drive_phone with the user's exact words.\n")
         all.forEach { f ->
             append("- ").append(f.name).append(": ").append(f.description)
             append(" (").append(f.howTo).append(')')
-            if (f.enable == FeatureEnable.NOT_CONFIGURED) append(" [NOT CONFIGURED]")
+            if (f.enable == FeatureEnable.NOT_CONFIGURED) {
+                append(" [NEEDS SETUP IF NOT CONFIGURED]")
+            }
             append('\n')
         }
     }
@@ -283,6 +395,9 @@ sealed interface FeatureQuery {
 
     /** [feature] null = pronoun reference ("use on kar do") — resolve from last mentioned. */
     data class Enable(val feature: AuraFeature?) : FeatureQuery
+
+    /** "Edge Light on mat karo" — acknowledged, never enabled. */
+    data class DeclinedEnable(val feature: AuraFeature?) : FeatureQuery
     data object None : FeatureQuery
 }
 
@@ -312,6 +427,25 @@ object FeatureQueryParser {
 
     private val PRONOUNS = listOf("use", "ise", "isko", "usko", "ye wala", "ye wali", "wo wala", "it")
 
+    /** Negation around an enable word means do NOT enable, however it is phrased. */
+    private val NEGATIONS = listOf(
+        "mat karo", "mat karna", "mat lagao", "nahi karna", "nahi karo",
+        "don't turn on", "dont turn on", "do not turn on", "don't enable",
+        "dont enable", "do not enable", "never turn on", "on mat", "enable mat",
+        "chalu mat", "chaalu mat", "start mat", "मत करो", "ऑन मत",
+    )
+
+    /**
+     * Content questions about the user's own notes/memory are NOT feature
+     * questions — "mere notes mein kya hai" must reach the notes/memory
+     * lane, never the feature list.
+     */
+    private val CONTENT_QUESTIONS = listOf(
+        "mere notes", "meri notes", "my notes", "notes mein", "notes me kya",
+        "notes ke andar", "meri memory", "mere memory", "memory mein",
+        "memory me kya", "yaadon mein", "yaado mein",
+    )
+
     fun parse(utterance: String): FeatureQuery {
         val n = normalize(utterance)
         if (n.isBlank() || n.split(' ').size > 16) return FeatureQuery.None
@@ -320,6 +454,11 @@ object FeatureQueryParser {
 
         val feature = AuraFeatureCatalog.matchIn(n)
         val wantsEnable = ENABLE_WORDS.any { it in n }
+        if (wantsEnable && NEGATIONS.any { it in n }) {
+            // "don't turn on Edge Light" / "Edge Light on mat karo": the
+            // enable words are present but negated — acknowledge, don't flip.
+            return FeatureQuery.DeclinedEnable(feature)
+        }
         if (wantsEnable) {
             if (feature != null) return FeatureQuery.Enable(feature)
             // "use on kar do" — only with an explicit pronoun, so a stray
@@ -327,6 +466,9 @@ object FeatureQueryParser {
             if (PRONOUNS.any { Regex("""\b$it\b""").containsMatchIn(n) }) {
                 return FeatureQuery.Enable(null)
             }
+            return FeatureQuery.None
+        }
+        if (CONTENT_QUESTIONS.any { it in n } && "feature" !in n) {
             return FeatureQuery.None
         }
         if (feature != null && EXPLAIN_WORDS.any { it in n }) {
