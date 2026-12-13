@@ -50,6 +50,18 @@ class AuraTTSManager(context: Context) {
     private val pendingCallbacks = ConcurrentHashMap<String, () -> Unit>()
     private val pendingErrorCallbacks = ConcurrentHashMap<String, () -> Unit>()
 
+    /**
+     * Utterance watchdog executor. Every engine below can, in principle, never
+     * call back (ElevenLabs player latch, Piper synth stall, system TTS
+     * utterance lost, engine never binding) — and the caller sits in
+     * THINKING/RESPONDING forever waiting for onComplete. The watchdog is the
+     * guarantee that onComplete always eventually fires for the CURRENT
+     * utterance. Daemon thread; one tiny scheduled task per utterance.
+     */
+    private val watchdog = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "aura-tts-watchdog").apply { isDaemon = true }
+    }
+
     // (locale, gender, index-within-gender) per edge-tts voice ID
     private data class VoiceProfile(val locale: Locale, val gender: String, val index: Int)
 
@@ -110,14 +122,47 @@ class AuraTTSManager(context: Context) {
         val gen = utteranceGen.incrementAndGet()
         val started = AtomicBoolean(false)
         val finished = AtomicBoolean(false)
+        val watchdogFuture =
+            java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<*>?>()
         fun startOnce() {
             if (started.compareAndSet(false, true)) onStart()
         }
         fun finishOnce(spoken: Boolean, engine: String) {
             if (finished.compareAndSet(false, true)) {
+                watchdogFuture.get()?.cancel(false)
                 onOutcome?.invoke(spoken, engine)
                 onComplete?.invoke()
             }
+        }
+        if (text.isNotBlank()) {
+            val deadlineMs =
+                com.aura.aura_ui.agent.conversation.VoiceStallPolicy.ttsWatchdogMs(text.length)
+            watchdogFuture.set(
+                watchdog.schedule(
+                    {
+                        // Superseded/stopped utterances keep the documented
+                        // contract: no callbacks after stop(). Only the current
+                        // utterance is rescued.
+                        if (gen == utteranceGen.get() && !finished.get()) {
+                            Log.w(
+                                TAG,
+                                "TTS watchdog fired after ${deadlineMs}ms " +
+                                    "(started=${started.get()}) — ending utterance",
+                            )
+                            // Silence whatever is wedged, then drive the normal
+                            // start→complete sequence so phase/follow-up logic in
+                            // callers runs exactly as for a finished utterance.
+                            runCatching { ElevenLabsSpeaker.stop() }
+                            runCatching { PiperSpeaker.stop() }
+                            runCatching { tts?.stop() }
+                            startOnce()
+                            finishOnce(started.get(), "watchdog")
+                        }
+                    },
+                    deadlineMs,
+                    java.util.concurrent.TimeUnit.MILLISECONDS,
+                ),
+            )
         }
         if (text.isBlank()) {
             startOnce()
