@@ -38,7 +38,7 @@ object AppRegistryPreamble {
         )
         val shown = ordered.take(MAX_APPS)
         return buildString {
-            append("[installed apps] This phone has these apps (AURA's app registry). ")
+            append("[installed apps] This phone has these apps (Iris's app registry). ")
             append("Only launch apps from this list; if the user asks for an app that is ")
             append("not here, check with lookup_app before saying it is missing.\n")
             shown.forEach { app ->
