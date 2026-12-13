@@ -227,7 +227,15 @@ private fun OptionChip(index: Int, label: String, colors: OverlayColorScheme, on
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                 )
             }
-            Text(text = label, color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(
+                text = label,
+                color = colors.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
