@@ -58,7 +58,7 @@ class SessionTranscriptTest {
 
         assertEquals(2, sink.seen.size)
         assertEquals("user", sink.seen[0].speaker)
-        assertEquals("Iris", sink.seen[1].speaker)
+        assertEquals("aura", sink.seen[1].speaker)
         assertTrue("timestamps must be real, not zero", sink.seen.all { it.atMillis >= 5_000 })
         assertTrue("turns must be ordered in time", sink.seen[0].atMillis < sink.seen[1].atMillis)
     }
@@ -75,7 +75,7 @@ class SessionTranscriptTest {
         assertTrue(sink.seen.all { !it.complete })
         // It must say WHICH side went missing, or the record is useless.
         assertEquals("user", sink.seen[0].speaker)
-        assertEquals("Iris", sink.seen[1].speaker)
+        assertEquals("aura", sink.seen[1].speaker)
     }
 
     // ── A gap must mean something went missing (2026-08-12) ───────────────────
