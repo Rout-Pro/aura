@@ -144,6 +144,12 @@ internal fun auraVisionToolLoopStrategy(
     pausedGate: PausedLoopGate = PausedLoopGate(
         isPaused = { com.aura.aura_ui.services.ControlLockStore.shared.isPausedByHuman },
     ),
+    // v16: touch during a local run no longer pauses it — the store stamps a disturbance
+    // instead, consumed here before each turn so the model verifies and carries on.
+    // Defaulted to the shared lock like [pausedGate]; injectable for tests.
+    consumeTouchDisturbance: () -> Long? = {
+        com.aura.aura_ui.services.ControlLockStore.shared.consumeTouchDisturbance()
+    },
     // A6 — runs read_screen through the run's hook chain. Null (tests, hosts without a server)
     // keeps the two-call loop: the model looks for itself.
     observeScreen: (suspend () -> CallToolResult)? = null,
@@ -156,7 +162,10 @@ internal fun auraVisionToolLoopStrategy(
         val nodeCallLLM by nodeLLMRequest("callLLM")
         val nodeExecuteTool by nodeExecuteTools()
         val nodeSendToolResultsWithVision by
-            visionAwareSendToolResults(config, budget, ledger, nudges, pausedGate, visionEnabled, observeScreen)
+            visionAwareSendToolResults(
+                config, budget, ledger, nudges, pausedGate, visionEnabled, observeScreen,
+                consumeTouchDisturbance,
+            )
         // Turn 0's defect guard. Every later turn is requested inside
         // [nodeSendToolResultsWithVision], which nudges in place — but turn 0 comes from Koog's
         // own request node, and its text output used to route STRAIGHT to finish. A first turn
@@ -223,6 +232,7 @@ private fun visionAwareSendToolResults(
     pausedGate: PausedLoopGate,
     visionEnabled: Boolean,
     observeScreen: (suspend () -> CallToolResult)?,
+    consumeTouchDisturbance: () -> Long?,
 ) =
     node<ReceivedToolResults, Message.Assistant>("sendToolResultsWithVision") { toolResults ->
         // A successful end_session ENDS the run right here: return a synthetic
@@ -243,9 +253,20 @@ private fun visionAwareSendToolResults(
             return@node Message.Assistant(finalAnswer, ResponseMetaInfo.Empty)
         }
 
+        // v16 — did the user touch the screen since the last turn? Consumed exactly once,
+        // here, before the next request is built. Touch does not pause a local run; it
+        // forces a fresh look (below) and a verify-before-acting note (1a-bis), and the
+        // task carries on. Consumed even when observeScreen is null — the note alone
+        // still tells the model to verify with its own look.
+        val touchDisturbedAt = consumeTouchDisturbance()
+        if (touchDisturbedAt != null) {
+            Log.i(TAG, "👆 User touched the screen mid-run — verifying current state, not pausing")
+        }
+
         // A6 — a gesture just changed the screen: look for the model, so this one request both
         // verifies the action and plans the next (see [ScreenAfterAction]). A failed or refused
         // read (sensitive app, bridge down) sends nothing — the model can still look itself.
+        // A touch disturbance forces the look regardless of what the turn's tools did.
         val screenAfter = observeScreen
             ?.takeIf {
                 ScreenAfterAction.shouldObserve(
@@ -255,6 +276,7 @@ private fun visionAwareSendToolResults(
                                 ScreenAfterAction.isPartialBatch(it.tool, it.text())
                             )
                     },
+                    touchDisturbed = touchDisturbedAt != null,
                 )
             }
             ?.let { observe ->
@@ -290,6 +312,22 @@ private fun visionAwareSendToolResults(
             screenAfter?.content?.filterIsInstance<TextContent>()?.joinToString("\n") { it.text }
                 ?.takeIf { it.isNotBlank() }
                 ?.let { grid -> appendPrompt { user { text(ScreenAfterAction.block(grid)) } } }
+
+            // 1a-bis) v16 touch disturbance: the verify note, right after the fresh screen
+            //     it refers to (or alone, if the forced look failed — then it is what makes
+            //     the model look for itself instead of acting on the pre-touch screen).
+            //     Last turn's note is dropped first, ledger-style: a stale "user touched
+            //     the screen" from ten turns ago would read as a fresh disturbance.
+            if (touchDisturbedAt != null) {
+                rewritePrompt { p ->
+                    p.withMessages { messages ->
+                        messages.filterNot { m ->
+                            m is Message.User && ScreenAfterAction.isTouchNote(m.textContent())
+                        }
+                    }
+                }
+                appendPrompt { user { text(ScreenAfterAction.TOUCH_DISTURBANCE_NOTE) } }
+            }
 
             // 1b) Evict stale perception TEXT every turn: keep only the latest
             //     perceive_screen / read_screen / get_screenshot result; collapse older
@@ -399,7 +437,9 @@ private fun visionAwareSendToolResults(
         }
 
         // Spec 2026-08-05 — a held control lock stops the loop rather than being retried
-        // into. On device the refusal read as a transient error, so the model spent five
+        // into. Since v16 a local run only reaches this via an EXPLICIT pause (Pause pill /
+        // voice stop / cancel); a screen touch stamps a disturbance instead and never
+        // waits here. On device the refusal read as a transient error, so the model spent five
         // identical get_ui_tree calls and four reworded end_session calls on a phone that
         // was never going to answer. Placed BEFORE the budget charge so a paused turn is
         // free; if the wait times out the run ends through the same clean path as a spent
