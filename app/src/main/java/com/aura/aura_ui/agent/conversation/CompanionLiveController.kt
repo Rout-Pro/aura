@@ -618,6 +618,9 @@ class CompanionLiveController(
                 voiceInstruction = runCatching {
                     com.aura.aura_ui.data.preferences.VoicePreferences.promptInstruction(context)
                 }.getOrDefault(""),
+                personaStyle = runCatching {
+                    com.aura.aura_ui.data.preferences.VoicePreferences.personaStyle(context)
+                }.getOrDefault(com.aura.aura_ui.agent.conversation.PersonaStyle.STANDARD),
             ).assemble(
                 System.currentTimeMillis(),
                 // Build 3: surface any interrupted run so the model can proactively offer to resume.
