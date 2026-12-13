@@ -6,11 +6,19 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="aura_mcp_trust.xml" />
+        <!-- Encrypted API-key store: device-bound Keystore master key never
+             travels, so restored ciphertext is undecryptable. Keys move via
+             Settings > Backup & Restore (passphrase-encrypted) instead. -->
+        <exclude domain="sharedpref" path="aura_secure_keys.xml" />
         <exclude domain="sharedpref" path="remote_sms_config.xml" />
         <exclude domain="sharedpref" path="remote_sms_store.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="aura_mcp_trust.xml" />
+        <!-- Encrypted API-key store: device-bound Keystore master key never
+             travels, so restored ciphertext is undecryptable. Keys move via
+             Settings > Backup & Restore (passphrase-encrypted) instead. -->
+        <exclude domain="sharedpref" path="aura_secure_keys.xml" />
         <exclude domain="sharedpref" path="remote_sms_config.xml" />
         <exclude domain="sharedpref" path="remote_sms_store.xml" />
     </device-transfer>
