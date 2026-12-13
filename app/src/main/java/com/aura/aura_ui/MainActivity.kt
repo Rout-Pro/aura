@@ -784,6 +784,18 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         keepSplashScreen = false
+        // Returning from a system settings page AURA opened to enable a
+        // feature: confirm the REAL fresh status once. Activity-level (not
+        // Home-only) so it fires whichever screen the user returns to.
+        runCatching {
+            com.aura.aura_ui.agent.features.FeatureCommands
+                .consumePendingConfirmation(this)
+                ?.let { message ->
+                    android.widget.Toast.makeText(
+                        this, message, android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+        }
         // Restore normal interaction when the user brings Aura itself back.
         setMainWindowTouchPassthrough(false)
         // Home-first UX: the overlay opens only via "Start chatting" — never on resume.
@@ -873,7 +885,8 @@ class MainActivity : FragmentActivity() {
      * AccessibilityManager list IPC with per-service logging on the main thread.
      */
     private fun checkAccessibilityService(): Boolean =
-        PermissionRegistry.byId("accessibility")?.isGranted(this) ?: false
+        PermissionRegistry.byId("accessibility")
+            ?.let { PermissionRegistry.isGrantedSafe(it, this) } ?: false
 
     /**
      * Runtime permissions AURA needs for voice chat that are not granted yet.
