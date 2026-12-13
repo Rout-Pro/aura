@@ -104,7 +104,7 @@ object VoicePreferences {
      * (Settings shows the saved copy), so without a version an upgraded character would never
      * reach existing installs until the user happened to move a slider.
      */
-    private const val PERSONA_PROMPT_VERSION = 3
+    private const val PERSONA_PROMPT_VERSION = 4
     // Owned by VoiceSettingsScreen / CompanionConfig; written here only to keep engines in sync.
     private const val KEY_SELECTED_VOICE = "selected_voice_id"
     private const val KEY_GEMINI_VOICE = "gemini_live_voice"
@@ -183,7 +183,12 @@ object VoicePreferences {
      */
     fun personaStyle(context: Context): PersonaStyle =
         runCatching { PersonaStyle.valueOf(prefs(context).getString(KEY_PERSONA_STYLE, null) ?: "") }
-            .getOrDefault(PersonaStyle.STANDARD)
+            .getOrElse {
+                // No saved choice yet: with the female voice the two active modes are
+                // Professional (the default) and GF Mode; other voices keep Standard.
+                if (profile(context) == VoiceProfile.FEMALE) PersonaStyle.PROFESSIONAL
+                else PersonaStyle.STANDARD
+            }
 
     fun setPersonaStyle(context: Context, style: PersonaStyle) {
         prefs(context).edit().putString(KEY_PERSONA_STYLE, style.name).apply()
