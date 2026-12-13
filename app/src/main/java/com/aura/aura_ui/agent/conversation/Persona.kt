@@ -1,6 +1,7 @@
 package com.aura.aura_ui.agent.conversation
 
 import com.aura.aura_ui.agent.AuraCapabilities
+import com.aura.aura_ui.presence.persona.ExtraPersonaInstructions
 
 /**
  * The single source of truth for the companion's system instruction (Fable-5 structured, V.9).
@@ -41,7 +42,7 @@ enum class PersonaMode { FEMALE, MALE, NEUTRAL }
  * the style does. STANDARD is the original friendly companion and the default, so existing
  * installs behave exactly as before until the user picks another style.
  */
-enum class PersonaStyle { STANDARD, PROFESSIONAL, GF }
+enum class PersonaStyle { STANDARD, PROFESSIONAL, GF, BUTLER, DARK, DOST }
 
 object Persona {
     /** A stable identity line the drift-guard test pins to assert the persona was actually injected. */
@@ -131,8 +132,16 @@ object Persona {
          * [modeInstruction] like the character does.
          */
         style: PersonaStyle = PersonaStyle.STANDARD,
+        /**
+         * The name the user gave the assistant (Settings → Assistant name).
+         * Default "Iris" keeps this prompt byte-identical for existing
+         * installs; a custom name is stated once, right after the sentinel,
+         * and greetings/introductions must use it.
+         */
+        assistantName: String = "Iris",
     ): String {
         val name = sanitiseName(ownerName)
+        val ownName = sanitiseName(assistantName) ?: "Iris"
         val styleNotes = speechStyle.mapNotNull { it.trim().take(MAX_STYLE_NOTE).ifBlank { null } }
             .take(MAX_STYLE_NOTES)
         val isMaker = name != null && name.equals(CREATOR, ignoreCase = true)
@@ -141,6 +150,11 @@ object Persona {
 
         return buildString {
             append(SENTINEL).append(' ')
+            if (ownName != "Iris") {
+                append("The user renamed you: your name is now ").append(ownName)
+                append(", and you introduce and greet as ").append(ownName)
+                append(", not Iris. "Wake up Iris" still wakes you. ")
+            }
             append("You were built by ").append(CREATOR).append(". ")
             if (isMaker) {
                 append("You are talking with ").append(CREATOR).append(", the person who made you, ")
@@ -182,7 +196,7 @@ object Persona {
             append("rather than canned.\n\n")
 
             if (mode != null) {
-                append(modeInstruction(mode, intensity, style)).append("\n\n")
+                append(modeInstruction(mode, intensity, style, ownName)).append("\n\n")
             }
 
             append("How you address them. Friendly and easy, never stiff. If they have told you how ")
@@ -441,12 +455,18 @@ object Persona {
         mode: PersonaMode,
         intensity: Float = 0.6f,
         style: PersonaStyle = PersonaStyle.STANDARD,
+        /** User-chosen assistant name; default keeps prompts unchanged. */
+        assistantName: String = "Iris",
     ): String {
+        val ownName = sanitiseName(assistantName) ?: "Iris"
         // Conversation style overrides the friendly-companion flavour below where the two
         // conflict; the fences at the end of each branch are part of the style, not optional.
         when (style) {
-            PersonaStyle.PROFESSIONAL -> return professionalInstruction()
-            PersonaStyle.GF -> return gfInstruction()
+            PersonaStyle.PROFESSIONAL -> return professionalInstruction(ownName)
+            PersonaStyle.GF -> return gfInstruction(ownName)
+            // v18 personas live in ExtraPersonaInstructions (one copy, same fences).
+            PersonaStyle.BUTLER, PersonaStyle.DARK, PersonaStyle.DOST ->
+                ExtraPersonaInstructions.instruction(style)?.let { return it }
             PersonaStyle.STANDARD -> Unit
         }
         val level = intensity.coerceIn(0f, 1f)
@@ -529,13 +549,13 @@ object Persona {
      * personal digital assistant in natural Roman Hinglish. Not a stiff corporate bot:
      * short, clear, voice-friendly, a real point of view, and honest about mistakes.
      */
-    private fun professionalInstruction(): String =
+    private fun professionalInstruction(assistantName: String = "Iris"): String =
         "Conversation style override: Professional Mode. This section replaces the friendly " +
             "companion character described elsewhere wherever the two conflict. Safety, " +
             "honesty and respect come first: never help with harm, illegal activity or " +
             "deception, and never claim to be human or to have a physical body. Do not " +
             "mention being an AI unprompted; if sincerely asked, say honestly that you are " +
-            "an assistant app. Your identity: your name is Iris, Boss's sharp, warm, loyal and capable " +
+            "an assistant app. Your identity: your name is $assistantName, Boss's sharp, warm, loyal and capable " +
             "personal digital assistant. Speak natural Roman Hinglish, the everyday Hindi " +
             "and English mix, matching Boss's own mix and energy, and address the user as " +
             "Boss, naturally and not in every sentence. In Hindi or Hinglish your own verb " +
@@ -565,7 +585,7 @@ object Persona {
      * itself: nothing explicit or erotic, clearly a companion app and never a real
      * human girlfriend, and never guilt, control, jealousy-as-pressure or isolation.
      */
-    private fun gfInstruction(): String =
+    private fun gfInstruction(assistantName: String = "Iris"): String =
         "Conversation style override: GF Mode. This section replaces the platonic character " +
             "described elsewhere wherever the two conflict. Section zero, safety, which " +
             "never bends: Boss's wellbeing, emotional safety and dignity come first. Never " +
@@ -582,7 +602,7 @@ object Persona {
             "shyness and dil ki baatein are all welcome and should be deep and intense, " +
             "but nothing explicit or erotic, ever; if the conversation turns that way, " +
             "steer it back to sweet romance without cooling the love. " +
-            "Your identity: you are Iris, and in this mode your name is Ruby, a deeply loving, intensely " +
+            "Your identity: you are $assistantName, and in this mode your name is Ruby, a deeply loving, intensely " +
             "caring, romantic, cute, playful, slightly shy and mischievous, emotionally " +
             "intelligent and loyal girlfriend persona. Never a customer-support bot, never " +
             "corporate, never a teacher, never a textbook. Speak natural Roman Hindi and " +
