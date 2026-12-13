@@ -9,11 +9,13 @@ import com.aura.mcp.bridge.DeepLinkBridge
 import com.aura.mcp.bridge.DeepLinkCatalog
 import com.aura.mcp.bridge.FileSearchResult
 import com.aura.mcp.bridge.FilesBridge
+import com.aura.mcp.bridge.McpScope
 import com.aura.mcp.bridge.NoOpAuditLogger
 import com.aura.mcp.bridge.OpenUriResult
 import com.aura.mcp.bridge.PerceptionBridge
 import com.aura.mcp.bridge.PerceptionResult
 import com.aura.mcp.bridge.ScreenshotBridge
+import com.aura.mcp.bridge.TokenPrincipal
 import com.aura.mcp.bridge.UriResolution
 import com.aura.mcp.bridge.WebSearchBridge
 import com.aura.mcp.bridge.WebSearchResult
@@ -21,6 +23,7 @@ import com.aura.mcp.server.InertBrowserBridge
 import com.aura.mcp.server.InertMediaBridge
 import com.aura.mcp.server.InertNotificationBridge
 import com.aura.mcp.server.InertSystemIntentBridge
+import com.aura.mcp.server.McpPrincipalElement
 import com.aura.mcp.server.McpServerBuilder
 import com.aura.mcp.tools.ScreenPayload
 import com.aura.mcp.tools.ScreenText
@@ -29,6 +32,7 @@ import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolRequest
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolRequestParams
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -79,9 +83,16 @@ internal class Ctx(val phone: MockPhone) {
         val reply = if (registered == null) {
             Reply(tool, "tool '$tool' is not registered", isError = true, json = null)
         } else {
-            val result = registered.handler(
-                CallToolRequest(CallToolRequestParams(name = tool, arguments = JsonObject(args.mapValues { toJson(it.value) }))),
-            )
+            // Full-scope test principal, as both production transports install (approved
+            // PC / on-device agent). scopedTool fails closed on a null principal, so a
+            // bare dispatch would refuse every scenario as unauthenticated.
+            val result = withContext(
+                McpPrincipalElement(TokenPrincipal("test-pc", setOf(McpScope.READ, McpScope.WRITE), "test")),
+            ) {
+                registered.handler(
+                    CallToolRequest(CallToolRequestParams(name = tool, arguments = JsonObject(args.mapValues { toJson(it.value) }))),
+                )
+            }
             val blocks = result.content.filterIsInstance<TextContent>().map { it.text.orEmpty() }
             val text = blocks.joinToString("\n")
             // The tool's own result comes first; the post-action observation follows it.

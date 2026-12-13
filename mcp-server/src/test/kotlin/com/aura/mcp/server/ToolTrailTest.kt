@@ -2,6 +2,8 @@ package com.aura.mcp.server
 
 import com.aura.mcp.bridge.BBox
 import com.aura.mcp.bridge.DetectedElement
+import com.aura.mcp.bridge.McpScope
+import com.aura.mcp.bridge.TokenPrincipal
 import com.aura.mcp.cache.PerceptionCache
 import com.aura.mcp.tools.resolveForGesture
 import io.modelcontextprotocol.kotlin.sdk.server.Server
@@ -13,6 +15,7 @@ import io.modelcontextprotocol.kotlin.sdk.types.Implementation
 import io.modelcontextprotocol.kotlin.sdk.types.ServerCapabilities
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.concurrent.CopyOnWriteArrayList
@@ -45,9 +48,16 @@ class ToolTrailTest {
             CallToolResult(content = listOf(TextContent("ok")))
         }
 
-        server.tools.getValue("tap").handler(
-            CallToolRequest(CallToolRequestParams(name = "tap", arguments = buildJsonObject { put("som_id", 7) })),
-        )
+        // Full-scope test principal, as both production transports install. scopedTool
+        // fails closed on a null principal; without one the trail would stop at the
+        // Scope gate refusal instead of reporting the full pipeline asserted below.
+        withContext(
+            McpPrincipalElement(TokenPrincipal("test-pc", setOf(McpScope.READ, McpScope.WRITE), "test")),
+        ) {
+            server.tools.getValue("tap").handler(
+                CallToolRequest(CallToolRequestParams(name = "tap", arguments = buildJsonObject { put("som_id", 7) })),
+            )
+        }
 
         assertEquals(
             listOf(

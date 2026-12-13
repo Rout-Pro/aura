@@ -1,5 +1,7 @@
 package com.aura.mcp.server
 
+import com.aura.mcp.bridge.McpScope
+import com.aura.mcp.bridge.TokenPrincipal
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.server.ServerOptions
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolRequest
@@ -9,6 +11,7 @@ import io.modelcontextprotocol.kotlin.sdk.types.Implementation
 import io.modelcontextprotocol.kotlin.sdk.types.ServerCapabilities
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -38,8 +41,17 @@ class ActionGuardWiringTest {
         return server
     }
 
+    // Full-scope test principal, as both production transports install (approved PC /
+    // on-device agent). scopedTool fails closed on a null principal, so dispatching the
+    // handler bare would test the unauthenticated refusal instead of the ActionGuard.
+    private val principal = McpPrincipalElement(
+        TokenPrincipal("test-pc", setOf(McpScope.READ, McpScope.WRITE), "test"),
+    )
+
     private suspend fun Server.call(tool: String, args: JsonObject = JsonObject(emptyMap())): CallToolResult =
-        tools.getValue(tool).handler(CallToolRequest(CallToolRequestParams(name = tool, arguments = args)))
+        withContext(principal) {
+            tools.getValue(tool).handler(CallToolRequest(CallToolRequestParams(name = tool, arguments = args)))
+        }
 
     private fun CallToolResult.payload(): JsonObject =
         Json.parseToJsonElement((content.single() as TextContent).text.orEmpty()).jsonObject
