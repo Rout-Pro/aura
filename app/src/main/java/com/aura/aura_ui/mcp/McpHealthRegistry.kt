@@ -57,6 +57,39 @@ object McpHealthRegistry {
         sendIntent(context, AssistantForegroundService.ACTION_MCP_RESTART)
     }
 
+    /** MCP Center "New Code": rotate the pairing PIN; the new one arrives via [health]. */
+    fun requestNewPin(context: Context) {
+        sendIntent(context, AssistantForegroundService.ACTION_MCP_NEW_PIN)
+    }
+
+    /**
+     * True when this phone currently has a LAN IPv4 address a computer could pair over
+     * (Wi-Fi, hotspot, USB tethering, VPN such as Tailscale) — the same test the
+     * transport uses for `Listening.reachableAddresses` (`LanNetwork.lanAddresses`):
+     * up, non-loopback, non-cellular interfaces with a private IPv4 address.
+     *
+     * The screen needs this while the server is Stopped, when [health] carries no
+     * addresses, so the Wi-Fi warning can show before the user even starts the server.
+     * While Listening, prefer `reachableAddresses` — that is the transport's own view.
+     */
+    fun hasLanAddress(context: Context): Boolean = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        @Suppress("DEPRECATION") // mirrors LanNetwork.cellularInterfaces
+        val cellular = cm?.allNetworks?.mapNotNull { n ->
+            val caps = cm.getNetworkCapabilities(n) ?: return@mapNotNull null
+            if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                return@mapNotNull null
+            }
+            cm.getLinkProperties(n)?.interfaceName
+        }?.toSet().orEmpty()
+        java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback && it.name !in cellular }
+            .flatMap { it.inetAddresses.toList() }
+            .filterIsInstance<java.net.Inet4Address>()
+            .mapNotNull { it.hostAddress }
+            .any(com.aura.mcp.lan.LanPolicy::isLanIpv4)
+    }.getOrDefault(false)
+
     private fun sendIntent(context: Context, action: String) {
         val intent = Intent(context, AssistantForegroundService::class.java).apply {
             this.action = action
