@@ -279,7 +279,7 @@ fun CommandCenterEightSection(
                     AmbientEmptyState(
                         icon = Icons.Outlined.FactCheck,
                         title = "No verification reports yet",
-                        message = "Checks AURA runs on its own work will be " +
+                        message = "Checks Iris runs on its own work will be " +
                             "reported here with pass/fail results.",
                     )
                 } else {
