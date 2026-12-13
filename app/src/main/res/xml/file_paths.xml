@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="screenshots" path="screenshots/" />
+    <!-- v18 Creator Studio post: generated images shared via FileProvider
+         only after the user's explicit confirmation (PostGate). -->
+    <files-path name="ecosystem" path="ecosystem/" />
     <cache-path name="cache" path="." />
     <external-files-path name="external_files" path="." />
 </paths>
