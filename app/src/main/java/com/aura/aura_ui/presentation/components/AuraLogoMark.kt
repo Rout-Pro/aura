@@ -113,18 +113,31 @@ fun AuraLogoButton(
         label = "logoActive",
     )
 
-    // 60fps time driver — runs only while the mark is (or is fading to/from) active.
+    // Time driver — runs only while the mark is (or is fading to/from)
+    // active, quantized to ~30fps: the flow is slow, so writing the state
+    // (and redrawing the shader) at panel rate bought nothing. The state
+    // is only written when the 33ms step changes.
     var time by remember { mutableFloatStateOf(0f) }
     val running = active || activeAlpha > 0.01f
     LaunchedEffect(running) {
+        var lastStep = -1L
         while (running) {
-            withInfiniteAnimationFrameMillis { time = it / 1000f }
+            withInfiniteAnimationFrameMillis { frameMs ->
+                val step = frameMs / 33L
+                if (step != lastStep) {
+                    lastStep = step
+                    time = step * 33L / 1000f
+                }
+            }
         }
     }
 
     val shader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) RuntimeShader(AURA_FLOW_AGSL) else null
     }
+    // One ShaderBrush for the shader's lifetime (uniforms still update per
+    // draw); the old code allocated a new brush every frame.
+    val shaderBrush = remember(shader) { shader?.let { ShaderBrush(it) } }
 
     Box(
         modifier = modifier
@@ -181,10 +194,10 @@ fun AuraLogoButton(
                         compositingStrategy = CompositingStrategy.Offscreen
                     },
             ) {
-                if (shader != null) {
+                if (shader != null && shaderBrush != null) {
                     shader.setFloatUniform("uTime", time)
                     shader.setFloatUniform("uRes", this.size.width, this.size.height)
-                    drawRect(brush = ShaderBrush(shader))
+                    drawRect(brush = shaderBrush)
                 } else {
                     drawRect(brush = Brush.linearGradient(AuraBrandStopsLooped))
                 }
