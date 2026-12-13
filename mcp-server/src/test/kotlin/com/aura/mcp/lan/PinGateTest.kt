@@ -44,6 +44,36 @@ class PinGateTest {
         assertEquals(PinGate.Result.Locked(PinGate.MAX_LOCK_MS), gate.tryPin("999999"))
     }
 
+    @Test fun `rotate replaces the PIN and the old one is rejected`() {
+        val old = gate.pin
+        val rotated = gate.rotate()
+        assertNotEquals(old, rotated)
+        assertEquals(rotated, gate.pin)
+        assertEquals(listOf(rotated), changes)
+        assertIs<PinGate.Result.Wrong>(gate.tryPin(old))
+        assertEquals(PinGate.Result.Accepted, gate.tryPin(rotated))
+    }
+
+    @Test fun `rotate does not reset the failure counter`() {
+        // 4 wrong guesses, then rotate: one more wrong guess must still lock.
+        // If rotation reset the counter, it would be a brute-force bypass.
+        repeat(PinGate.MAX_FAILURES - 1) { assertIs<PinGate.Result.Wrong>(gate.tryPin("999999")) }
+        gate.rotate()
+        assertEquals(PinGate.Result.Locked(PinGate.BASE_LOCK_MS), gate.tryPin("999999"))
+    }
+
+    @Test fun `rotate does not clear a running lockout or its doubling`() {
+        repeat(PinGate.MAX_FAILURES) { gate.tryPin("999999") }
+        val rotated = gate.rotate()
+        // Still locked, even for the freshly rotated (correct) PIN.
+        assertIs<PinGate.Result.Locked>(gate.tryPin(rotated))
+
+        // And the doubling level survived rotation: the next lock is twice as long.
+        now += PinGate.BASE_LOCK_MS
+        repeat(PinGate.MAX_FAILURES - 1) { gate.tryPin("999999") }
+        assertEquals(PinGate.Result.Locked(PinGate.BASE_LOCK_MS * 2), gate.tryPin("999999"))
+    }
+
     @Test fun `a correct PIN resets the doubling`() {
         repeat(PinGate.MAX_FAILURES) { gate.tryPin("999999") }
         now += PinGate.BASE_LOCK_MS
