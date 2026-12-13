@@ -29,14 +29,14 @@ import kotlinx.serialization.Serializable
 /** User-visible statement of the marketplace limits. Shown verbatim in the UI. */
 object MarketplaceLimits {
     const val INTERNAL_ONLY =
-        "Internal catalog only. These agents ship inside AURA — nothing is " +
+        "Internal catalog only. These agents ship inside Iris — nothing is " +
             "downloaded, and no outside extension code is installed or run."
     const val CUSTOM_AGENT_PROFILE_ONLY =
         "A custom agent is only a profile you define: name, role, prompt, " +
             "category and permission scopes. It contains no code and cannot " +
             "run code."
     const val NO_AUTO_SEND =
-        "Drafts are prepared for your review. AURA never sends them for you."
+        "Drafts are prepared for your review. Iris never sends them for you."
 }
 
 /** Marketplace categories (AURA 7.0 spec list, exact). */
@@ -70,10 +70,10 @@ enum class PermissionScope(
     val description: String,
     val consequential: Boolean = false,
 ) {
-    ReadWorkspace("Read workspace", "Read your projects, notes and tasks in AURA."),
-    WriteWorkspace("Write workspace", "Create or edit notes, tasks and drafts in AURA."),
-    ReadDocuments("Read documents", "Read documents you imported into AURA."),
-    ReadMemory("Read memory", "Use your saved AURA memory as context."),
+    ReadWorkspace("Read workspace", "Read your projects, notes and tasks in Iris."),
+    WriteWorkspace("Write workspace", "Create or edit notes, tasks and drafts in Iris."),
+    ReadDocuments("Read documents", "Read documents you imported into Iris."),
+    ReadMemory("Read memory", "Use your saved Iris memory as context."),
     WebSearch("Web search", "Search the web through your configured search provider."),
     PhoneActions("Phone actions", "Open apps and perform verified on-device actions."),
     Notifications("Notifications", "Show you notifications and reminders."),
