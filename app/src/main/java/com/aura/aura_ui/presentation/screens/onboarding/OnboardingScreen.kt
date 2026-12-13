@@ -187,9 +187,10 @@ import kotlinx.coroutines.withContext
 // 7: Notifications & Live Alerts (anim_notifications.html)
 // 8: Gemini API Key Verification
 // 9: Restricted Apps Scanner
+// 10: Guided setup / calibration (v18) — real app count, names, voice, permissions explained
 // ============================================================================
 
-private const val STEP_COUNT = 10
+private const val STEP_COUNT = 11
 
 @Composable
 fun OnboardingScreen(
@@ -514,7 +515,26 @@ fun OnboardingScreen(
                     onAutoAdvance = { if (step == 7) step = 8 },
                 )
                 8 -> GeminiKeyStep(onVerifiedChanged = { keyVerified = it })
-                else -> RestrictedAppsStep()
+                9 -> RestrictedAppsStep()
+                // v18 calibration: reuses this wizard's own crash-fixed
+                // permission launchers (requestRuntime / system pages) and
+                // the resume refresh — no second permission flow.
+                else -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    com.aura.aura_ui.personal.GuidedSetupContent(
+                        refreshTrigger = refreshPermissions,
+                        onRequestRuntime = { requestRuntime(it) },
+                        onOpenSystem = { perm ->
+                            runCatching {
+                                openPermissionSystemPage(context, perm, onScreenCapture = {})
+                            }
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
             }
         }
 
@@ -586,7 +606,8 @@ fun OnboardingScreen(
                                 6 -> "Next"
                                 7 -> "Next"
                                 8 -> if (keyVerified) "Next" else "Verify Key"
-                                else -> "Launch Iris"
+                                else -> "Launch " +
+                                    com.aura.aura_ui.personal.AssistantIdentity.current(context)
                             },
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
