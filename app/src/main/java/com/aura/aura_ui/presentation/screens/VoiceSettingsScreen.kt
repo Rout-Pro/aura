@@ -702,7 +702,7 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
             }
         }
         Hint(
-            "The mode changes how AURA speaks, not the voice itself. " +
+            "The mode changes how Iris speaks, not the voice itself. " +
                 "Gemini Live picks it up on the next session.",
             scheme,
         )
@@ -944,7 +944,7 @@ private fun VoiceOutputOrderSection(scheme: MonoScheme) {
         Hint(
             "ElevenLabs needs internet and uses your own ElevenLabs plan. It speaks Hindi, " +
                 "Hinglish and English. If it cannot speak (no network, quota, voice not on " +
-                "your plan), AURA falls back to the Piper voice automatically — the system " +
+                "your plan), Iris falls back to the Piper voice automatically — the system " +
                 "voice is used only when neither can speak. Your key stays encrypted on " +
                 "this phone and is sent only to ElevenLabs.",
             scheme,
@@ -991,7 +991,7 @@ private fun HandsFreeSection(scheme: MonoScheme) {
         MonoCardGroup(scheme) {
             MonoRow(
                 icon = Icons.Default.Hearing,
-                title = "\"Wake up AURA\" wake word",
+                title = "\"Wake up Iris\" wake word",
                 subtitle = "Always listening for the wake phrase",
                 trailing = {
                     MonoSwitch(
@@ -1044,13 +1044,13 @@ private fun HandsFreeSection(scheme: MonoScheme) {
 private fun QuickPanelTileSection(scheme: MonoScheme) {
     val context = LocalContext.current
     val manualHint = "Open the quick panel, tap the pencil (edit) icon and " +
-        "drag the \"Aura\" tile into the panel. Then tap the tile to start " +
+        "drag the \"Iris\" tile into the panel. Then tap the tile to start " +
         "talking."
     var hint by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 "Tap the button and choose \"Add\" when the system asks. Then open " +
-                    "the quick panel and tap the Aura tile to start talking. " +
+                    "the quick panel and tap the Iris tile to start talking. " +
                     "Tap it again during a session to end it."
             } else {
                 "On this Android version the tile must be added manually. $manualHint"
@@ -1063,8 +1063,8 @@ private fun QuickPanelTileSection(scheme: MonoScheme) {
         MonoCardGroup(scheme) {
             MonoRow(
                 icon = Icons.Default.GridView,
-                title = "Add the Aura tile to your quick panel",
-                subtitle = "Talk to Aura in one tap — start and stop from the panel",
+                title = "Add the Iris tile to your quick panel",
+                subtitle = "Talk to Iris in one tap — start and stop from the panel",
                 onClick = {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                         hint = manualHint
@@ -1078,16 +1078,16 @@ private fun QuickPanelTileSection(scheme: MonoScheme) {
                                     ?: error("StatusBarManager unavailable")
                             statusBarManager.requestAddTileService(
                                 ComponentName(context, AuraTileService::class.java),
-                                "Aura",
+                                "Iris",
                                 AndroidIcon.createWithResource(context, R.drawable.ic_qs_aura),
                                 ContextCompat.getMainExecutor(context),
                                 java.util.function.Consumer { result: Int ->
                                     hint = when (result) {
                                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
-                                            "Done! The Aura tile is in your quick panel — " +
+                                            "Done! The Iris tile is in your quick panel — " +
                                                 "open the panel and tap it to start talking."
                                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-                                            "The Aura tile is already in your quick panel — " +
+                                            "The Iris tile is already in your quick panel — " +
                                                 "open the panel and tap it to start talking."
                                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED ->
                                             "The tile was not added. Try again, or add it " +
@@ -1137,10 +1137,10 @@ private fun AudioOutputSection(scheme: MonoScheme) {
         Hint(
             "Now playing on: $currentLabel. " +
                 if (mode == AudioOutputMode.AUTO) {
-                    "Connect Bluetooth earbuds and AURA's voice (and mic) will move to them; " +
+                    "Connect Bluetooth earbuds and Iris's voice (and mic) will move to them; " +
                         "disconnect and it returns to the phone speaker."
                 } else {
-                    "AURA will speak from the phone speaker even with earbuds connected."
+                    "Iris will speak from the phone speaker even with earbuds connected."
                 },
             scheme,
         )
