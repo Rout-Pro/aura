@@ -71,7 +71,12 @@ internal object SemanticClicker {
         val candidates = mutableListOf<TouchTarget.Candidate>()
         val ownPackage = service.packageName
 
-        fun walk(node: AccessibilityNodeInfo) {
+        var visited = 0
+        fun walk(node: AccessibilityNodeInfo, depth: Int = 0) {
+            // Bounded: a pathological/cyclic tree must not stack-overflow
+            // or spin the tap path forever.
+            if (depth > 60 || visited >= 4_000) return
+            visited++
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
             nodes += node
@@ -86,11 +91,16 @@ internal object SemanticClicker {
             (0 until node.childCount)
                 .mapNotNull { i -> node.getChild(i)?.let { child -> Triple(child, child.drawingOrder, i) } }
                 .sortedWith(compareBy({ it.second }, { it.third }))
-                .forEach { (child, _, _) -> walk(child) }
+                .forEach { (child, _, _) -> walk(child, depth + 1) }
         }
 
         val windows = runCatching { service.windows }.getOrNull().orEmpty().sortedBy { it.layer }
-        val roots = windows.mapNotNull { w -> runCatching { w.root }.getOrNull() }
+        val roots = windows.mapNotNull { w ->
+            val root = runCatching { w.root }.getOrNull()
+            @Suppress("DEPRECATION")
+            runCatching { w.recycle() }
+            root
+        }
             .ifEmpty { listOfNotNull(runCatching { service.rootInActiveWindow }.getOrNull()) }
         roots.forEach { root -> runCatching { walk(root) } }
         // Prefer a genuinely clickable node. Otherwise the topmost node of ANY kind: Swiggy's
