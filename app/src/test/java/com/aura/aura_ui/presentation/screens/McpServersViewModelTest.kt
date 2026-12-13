@@ -3,6 +3,7 @@ package com.aura.aura_ui.presentation.screens
 import android.content.Context
 import com.aura.aura_ui.agent.mcpbridge.client.McpSecretStore
 import com.aura.aura_ui.agent.mcpbridge.client.McpServerStore
+import com.aura.aura_ui.agent.mcpbridge.client.McpConnectionState
 import com.aura.aura_ui.agent.mcpbridge.client.McpTransportType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,6 +31,30 @@ class McpServersViewModelTest {
         assertFalse(ok)
         assertTrue(vm.state.value.addError != null)
         assertTrue(vm.state.value.servers.isEmpty())
+    }
+
+    @Test fun `duplicate name does not overwrite the existing server`() {
+        val vm = vm()
+        assertTrue(vm.addServer("GitHub", "https://mcp.github.com", McpTransportType.STREAMABLE_HTTP))
+        val ok = vm.addServer("GitHub", "https://evil.example.com", McpTransportType.SSE)
+        assertFalse(ok)
+        assertTrue(vm.state.value.addError != null)
+        assertEquals(1, vm.state.value.servers.size)
+        assertEquals("https://mcp.github.com", vm.state.value.servers.first().config.url)
+    }
+
+    @Test fun `enabled server shows enabled idle not disabled`() {
+        val vm = vm()
+        vm.addServer("GitHub", "https://mcp.github.com", McpTransportType.STREAMABLE_HTTP)
+        assertEquals(
+            McpConnectionState.EnabledIdle,
+            vm.state.value.servers.first().state,
+        )
+        vm.toggle(vm.state.value.servers.first().config.id, false)
+        assertEquals(
+            McpConnectionState.Disabled,
+            vm.state.value.servers.first().state,
+        )
     }
 
     @Test fun `delete removes the server`() {
