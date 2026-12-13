@@ -50,7 +50,10 @@ internal object AppNameMatch {
         val l = fold(label)
         if (q.isEmpty() || l.isEmpty()) return false
         if (q == l) return true
-        if (q.length >= 4 && (l.startsWith(q) || q.startsWith(l))) return true
+        // Prefix ("insta" → Instagram) only for a single spoken word:
+        // "google maps" must not prefix-match the app labelled "Google".
+        if (q.length >= 4 && ' ' !in query.trim() && l.startsWith(q)) return true
+        if (q.length >= 4 && q.startsWith(l) && q.length - l.length <= 2) return true
         val budget = when {
             q.length < 5 -> 0
             q.length < 8 -> 1
