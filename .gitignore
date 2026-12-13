@@ -11,3 +11,10 @@ local.properties
 # history on purpose (large binary). The 5 MB int8 KWS model under
 # app/src/main/assets/kws/ IS committed — it is product runtime data.
 /app/libs/*.aar
+
+# Signing keystores — NEVER commit. This repo is public; a committed keystore
+# lets anyone sign APKs as this app. Release signing lives only in GitHub
+# Actions secrets (KEYSTORE_BASE64 etc.) — see .github/workflows/build-apk.yml.
+*.jks
+*.keystore
+keystore.properties
