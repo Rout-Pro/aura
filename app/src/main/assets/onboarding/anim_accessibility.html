@@ -318,7 +318,7 @@ body{display:flex;justify-content:center;align-items:center;min-height:100vh;bac
       <div class="notch-island" id="notchIsland">
         <div class="notch-cam"></div>
         <div class="notch-content">
-          <img src="aura_logo_mono.png" class="notch-logo" alt="AURA">
+          <img src="aura_logo_mono.png" class="notch-logo" alt="Iris">
           <span class="notch-verb" id="notchVerbText">Typing</span>
         </div>
       </div>
@@ -608,7 +608,7 @@ function animate(ts) {
     hand.classList.remove('press');
   } 
   else if (t < 0.12) {
-    // 0.25s - 1.0s: Camera Notch expands with White AURA logo into compact hugging Island ("Typing")
+    // 0.25s - 1.0s: Camera Notch expands with White Iris logo into compact hugging Island ("Typing")
     notchIsland.classList.add('expanded');
     notchVerbText.innerText = 'Typing';
     const p = (t - 0.03) / 0.09;
