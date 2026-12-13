@@ -3,6 +3,7 @@ package com.aura.aura_ui.data.preferences
 import android.content.Context
 import com.aura.aura_ui.agent.conversation.Persona
 import com.aura.aura_ui.agent.conversation.PersonaMode
+import com.aura.aura_ui.agent.conversation.PersonaStyle
 import com.aura.aura_ui.agent.conversation.PersonaOwner
 import com.aura.aura_ui.agent.memory.UserProfileStore
 import com.aura.aura_ui.voice.ElevenLabsSettings
@@ -92,6 +93,7 @@ object VoicePreferences {
     private const val KEY_SPEED = "voice_speed"
     private const val KEY_PITCH = "voice_pitch"
     private const val KEY_INTENSITY = "persona_intensity"
+    private const val KEY_PERSONA_STYLE = "persona_style"
     private const val KEY_CONTINUOUS = "continuous_mode"
     private const val KEY_AUDIO_OUTPUT = "audio_output_mode"
     private const val KEY_PERSONA_PROMPT = "persona_prompt"
@@ -102,7 +104,7 @@ object VoicePreferences {
      * (Settings shows the saved copy), so without a version an upgraded character would never
      * reach existing installs until the user happened to move a slider.
      */
-    private const val PERSONA_PROMPT_VERSION = 2
+    private const val PERSONA_PROMPT_VERSION = 3
     // Owned by VoiceSettingsScreen / CompanionConfig; written here only to keep engines in sync.
     private const val KEY_SELECTED_VOICE = "selected_voice_id"
     private const val KEY_GEMINI_VOICE = "gemini_live_voice"
@@ -170,6 +172,21 @@ object VoicePreferences {
 
     fun setPersonaIntensity(context: Context, value: Float) {
         prefs(context).edit().putFloat(KEY_INTENSITY, value.coerceIn(0f, 1f)).apply()
+        refreshPersonaPrompt(context)
+    }
+
+    /**
+     * Conversation mode (Settings → Voice → Conversation mode), layered on the voice
+     * profile: STANDARD (the original friendly companion, the default), PROFESSIONAL
+     * (formal, expert-like) or GF (romantic, caring, playful). The voice itself is never
+     * changed by the mode; only the manner of speaking is.
+     */
+    fun personaStyle(context: Context): PersonaStyle =
+        runCatching { PersonaStyle.valueOf(prefs(context).getString(KEY_PERSONA_STYLE, null) ?: "") }
+            .getOrDefault(PersonaStyle.STANDARD)
+
+    fun setPersonaStyle(context: Context, style: PersonaStyle) {
+        prefs(context).edit().putString(KEY_PERSONA_STYLE, style.name).apply()
         refreshPersonaPrompt(context)
     }
 
@@ -321,7 +338,10 @@ object VoicePreferences {
 
     private fun buildPersonaPrompt(context: Context): String {
         val name = safeName(PersonaOwner.get(context))
-        val address = if (name != null) {
+        val style = personaStyle(context)
+        // Professional and GF carry their own forms of address (formal Sir/Ma'am/name, or
+        // affectionate nicknames); the plain name line belongs to the standard companion.
+        val address = if (name != null && style == PersonaStyle.STANDARD) {
             " Address the user as $name now and then, naturally, not in every sentence."
         } else {
             ""
@@ -335,7 +355,7 @@ object VoicePreferences {
             VoiceProfile.MALE -> PersonaMode.MALE
             VoiceProfile.NEUTRAL -> PersonaMode.NEUTRAL
         }
-        return Persona.modeInstruction(mode, personaIntensity(context)) + address
+        return Persona.modeInstruction(mode, personaIntensity(context), style) + address
     }
 
     /** Same untrusted-name guard as Persona: letters/spaces only, short, few words. */
