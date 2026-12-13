@@ -36,6 +36,17 @@ import com.aura.aura_ui.compat.OemCompat
 /** How a permission is granted: runtime dialog, system settings, or install-time. */
 enum class PermissionKind { RUNTIME, SPECIAL, INSTALL_TIME }
 
+/** Full, partial (some of a runtime group), or no grant. */
+enum class PermissionGrantState { GRANTED, PARTIAL, NOT_GRANTED }
+
+/** Pure group verdict: all = granted, some = partial, none = not granted. */
+fun grantStateOf(grantedCount: Int, total: Int): PermissionGrantState = when {
+    total <= 0 -> PermissionGrantState.NOT_GRANTED
+    grantedCount >= total -> PermissionGrantState.GRANTED
+    grantedCount > 0 -> PermissionGrantState.PARTIAL
+    else -> PermissionGrantState.NOT_GRANTED
+}
+
 data class AuraPermission(
     val id: String,
     val title: String,
@@ -153,10 +164,12 @@ object PermissionRegistry {
             } else {
                 listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
             },
+            // All media types, not any one: images-only is PARTIAL (see
+            // grantState), and must never read as a plain ON.
             isGranted = { ctx ->
                 if (Build.VERSION.SDK_INT >= 33) {
-                    ctx.has(Manifest.permission.READ_MEDIA_IMAGES) ||
-                        ctx.has(Manifest.permission.READ_MEDIA_VIDEO) ||
+                    ctx.has(Manifest.permission.READ_MEDIA_IMAGES) &&
+                        ctx.has(Manifest.permission.READ_MEDIA_VIDEO) &&
                         ctx.has(Manifest.permission.READ_MEDIA_AUDIO)
                 } else {
                     ctx.has(Manifest.permission.READ_EXTERNAL_STORAGE)
@@ -192,8 +205,9 @@ object PermissionRegistry {
                 Manifest.permission.ACCESS_FINE_LOCATION,
                 Manifest.permission.ACCESS_COARSE_LOCATION,
             ),
+            // Approximate-only (coarse without fine) is PARTIAL, not ON.
             isGranted = {
-                it.has(Manifest.permission.ACCESS_FINE_LOCATION) ||
+                it.has(Manifest.permission.ACCESS_FINE_LOCATION) &&
                     it.has(Manifest.permission.ACCESS_COARSE_LOCATION)
             },
         ),
@@ -251,9 +265,12 @@ object PermissionRegistry {
                 Manifest.permission.RECEIVE_SMS,
                 Manifest.permission.READ_SMS,
             ),
+            // READ_SMS is part of the group the row requests; without it the
+            // grant is PARTIAL, not ON.
             isGranted = { ctx ->
                 ctx.has(Manifest.permission.SEND_SMS) &&
-                    ctx.has(Manifest.permission.RECEIVE_SMS)
+                    ctx.has(Manifest.permission.RECEIVE_SMS) &&
+                    ctx.has(Manifest.permission.READ_SMS)
             },
         ),
         AuraPermission(
@@ -360,6 +377,28 @@ object PermissionRegistry {
      */
     fun isGrantedSafe(permission: AuraPermission, context: Context): Boolean =
         runCatching { permission.isGranted(context) }.getOrDefault(false)
+
+    /**
+     * Full / partial / not granted. A multi-permission runtime group
+     * (SMS, Files, Location) where only some members are granted is
+     * [PermissionGrantState.PARTIAL] — the UI must say "Partially allowed",
+     * never ON. Single/special permissions are binary via [isGrantedSafe].
+     */
+    fun grantState(permission: AuraPermission, context: Context): PermissionGrantState {
+        if (permission.kind != PermissionKind.RUNTIME ||
+            permission.runtimePermissions.size <= 1
+        ) {
+            return if (isGrantedSafe(permission, context)) {
+                PermissionGrantState.GRANTED
+            } else {
+                PermissionGrantState.NOT_GRANTED
+            }
+        }
+        val grantedCount = permission.runtimePermissions.count { perm ->
+            runCatching { context.has(perm) }.getOrDefault(false)
+        }
+        return grantStateOf(grantedCount, permission.runtimePermissions.size)
+    }
 
     /** True when every Tier-1 permission is granted (the Home banner's condition). */
     fun coreHealthy(context: Context): Boolean = tier1.all { isGrantedSafe(it, context) }
