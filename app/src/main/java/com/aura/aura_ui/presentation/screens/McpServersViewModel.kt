@@ -30,6 +30,15 @@ class McpServersViewModel(
             return false
         }
         val id = slug(name).ifBlank { slug(url) }
+        // Same name (same slug id) must not silently overwrite the existing
+        // server's URL/transport/enabled state — say so and keep the old one.
+        if (store.list().any { it.id == id }) {
+            _state.value = _state.value.copy(
+                addError = "A server named \"${name.trim()}\" already exists. " +
+                    "Delete it first, or use a different name.",
+            )
+            return false
+        }
         store.upsert(McpServerConfig(id = id, displayName = name.trim(), url = url.trim(), transport = transport))
         _state.value = _state.value.copy(addError = null)
         refresh()
@@ -41,8 +50,19 @@ class McpServersViewModel(
     fun delete(id: String) { store.delete(id); secretStore.clearToken(id); refresh() }
 
     private fun refresh() {
+        // Real status: enabled servers connect only during an agent run, so
+        // between runs they are EnabledIdle — never a blanket "disabled".
         _state.value = _state.value.copy(
-            servers = store.list().map { ServerRow(it, McpConnectionState.Disabled) },
+            servers = store.list().map { config ->
+                ServerRow(
+                    config,
+                    if (config.enabled) {
+                        McpConnectionState.EnabledIdle
+                    } else {
+                        McpConnectionState.Disabled
+                    },
+                )
+            },
         )
     }
 
