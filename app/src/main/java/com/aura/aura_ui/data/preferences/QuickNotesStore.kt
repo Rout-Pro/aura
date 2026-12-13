@@ -95,7 +95,7 @@ object QuickNotesStore {
 
     internal fun decode(raw: String): List<QuickNote> = runCatching {
         val array = JSONArray(raw)
-        buildList {
+        buildList<QuickNote> {
             for (i in 0 until array.length()) {
                 val obj = array.optJSONObject(i) ?: continue
                 val id = obj.optString("id").trim()
