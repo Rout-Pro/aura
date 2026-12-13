@@ -13,7 +13,7 @@ package com.aura.mcp.server
 internal object AuraInstructions {
 
     val text: String = """
-        You are driving a real Android device through the AURA MCP server. Every
+        You are driving a real Android device through the Iris MCP server. Every
         tool call moves real pixels, taps real buttons, and sends real keystrokes.
         There is no automatic undo. Act deliberately, verify your work, and stop
         when uncertain rather than guess.
@@ -83,9 +83,9 @@ internal object AuraInstructions {
               normal). If Enter does not commit the suggestion, read_screen and
               tap the suggestion's som_id instead.
           • type_text works in EVERY app — including ride/delivery/game apps (React
-            Native / Flutter) that have no standard text field: it uses AURA's own
+            Native / Flutter) that have no standard text field: it uses Iris's own
             keyboard automatically. If it returns error "keyboard_not_enabled", the
-            one-time AURA Keyboard setup is missing — tell the user to enable it, then
+            one-time Iris Keyboard setup is missing — tell the user to enable it, then
             retry; do not loop re-perceiving.
           • Just performed a gesture (tap/type/launch/scroll/press_*)?
             → READ ITS RESULT. Every screen-mutating gesture waits for the screen
@@ -320,7 +320,7 @@ internal object AuraInstructions {
             screen instead of rediscovering the route from scratch.
 
         ── 9. Browser — a web page is NOT a screen ─────────────────────────────
-        AURA has its own browser. On a web page the DOM is ground truth, so the
+        Iris has its own browser. On a web page the DOM is ground truth, so the
         whole reason perceive_screen exists — Android's accessibility tree being
         unreliable — does not apply. browser_read is more accurate, ~10-50x
         cheaper, and needs no CV pass.
