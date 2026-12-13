@@ -82,8 +82,8 @@ fun PermissionsHealthScreen(
     }
 
     AuraScreenScaffold(
-        title = "Permissions",
-        subtitle = "What AURA can use, and why",
+        title = "Check Permissions",
+        subtitle = "What is ON, what is OFF, and why AURA needs it",
         onBack = onNavigateBack,
         modifier = modifier,
     ) {
@@ -115,6 +115,22 @@ fun PermissionsHealthScreen(
                     permission = p,
                     granted = statuses.isGranted(p.id),
                     permanentlyDenied = statuses.isPermanentlyDenied(p.id),
+                    icon = permissionIcon(p.id),
+                    onRequestRuntime = { requestRuntime(p) },
+                    onOpenSystem = { openSystemFor(p) },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        MonoSectionLabel("Always on — granted by Android automatically", scheme)
+        MonoCardGroup(scheme) {
+            PermissionRegistry.tier3.forEachIndexed { index, p ->
+                if (index > 0) MonoDivider()
+                PermissionToggleRow(
+                    permission = p,
+                    granted = statuses.isGranted(p.id),
+                    permanentlyDenied = false,
                     icon = permissionIcon(p.id),
                     onRequestRuntime = { requestRuntime(p) },
                     onOpenSystem = { openSystemFor(p) },
