@@ -171,11 +171,51 @@ object ElevenLabsSpeaker {
 
     /**
      * Sentence downloads warmed by [prefetch] while the previous sentence
-     * plays (streaming-reply pipeline). Keyed by voice+speed+text; [speak]
+     * plays (streaming-reply pipeline). Keyed by voice+speed+expressive
+     * parameters+text (see [prefetchKey]); [speak]
      * consumes an entry instead of downloading again, [stop] discards all.
      */
     private val prefetched =
         java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.Future<File>>()
+
+    /**
+     * Expressive voice parameters for one utterance (Iris v21).
+     *
+     * [stability] / [style] / [similarityBoost] go to the API's `voice_settings`
+     * (defaults are the long-standing 0.5 / 0.0 / 0.75, so an utterance that does
+     * not ask for expression sounds exactly as before). [volume] is playback-only
+     * (MediaPlayer gain, 0–1) and never reaches the API. [languageCode] is an
+     * optional ISO 639-1 hint ("hi", "en") sent as `language_code` only when
+     * given and well-formed; anything else is omitted rather than failing the
+     * whole utterance with a 422. [normalized] clamps every value into range —
+     * NaN falls back to the default — so a bad Settings value can never produce
+     * an invalid request or a silent player.
+     */
+    data class ExpressiveParams(
+        val stability: Float = 0.5f,
+        val style: Float = 0.0f,
+        val similarityBoost: Float = 0.75f,
+        val volume: Float = 1.0f,
+        val languageCode: String? = null,
+    ) {
+        fun normalized(): ExpressiveParams = ExpressiveParams(
+            stability = stability.unitOr(0.5f),
+            style = style.unitOr(0.0f),
+            similarityBoost = similarityBoost.unitOr(0.75f),
+            volume = volume.unitOr(1.0f),
+            languageCode = normalizeLanguageCode(languageCode),
+        )
+
+        private fun Float.unitOr(default: Float): Float =
+            if (isNaN()) default else coerceIn(0f, 1f)
+
+        companion object {
+            /** " HI " → "hi"; null/blank/malformed → null (field omitted). */
+            internal fun normalizeLanguageCode(code: String?): String? =
+                code?.trim()?.lowercase()
+                    ?.takeIf { it.matches(Regex("[a-z]{2,3}")) }
+        }
+    }
 
     fun speak(
         context: Context,
@@ -189,6 +229,14 @@ object ElevenLabsSpeaker {
          * previewed, not the one currently saved). Null = the saved custom/preset voice.
          */
         voiceIdOverride: String? = null,
+        /** Expressive parameters; defaults reproduce the pre-v21 voice exactly. */
+        stability: Float = 0.5f,
+        style: Float = 0.0f,
+        similarityBoost: Float = 0.75f,
+        /** Playback gain 0–1 (MediaPlayer volume); does not affect the download. */
+        volume: Float = 1.0f,
+        /** Optional language hint ("hi" / "en"); omitted from the request when null. */
+        languageCode: String? = null,
         onStart: () -> Unit = {},
         onDone: () -> Unit,
         onFailure: (reason: String) -> Unit,
@@ -203,6 +251,9 @@ object ElevenLabsSpeaker {
         if (!voiceId.matches(Regex("[A-Za-z0-9_-]+"))) return false
         val chunks = chunk(text)
         if (chunks.isEmpty()) return false
+        val params = ExpressiveParams(
+            stability, style, similarityBoost, volume, languageCode,
+        ).normalized()
         val gen = generation.incrementAndGet()
         stopPlayer()
         if (!hasNetwork(app)) {
@@ -217,7 +268,7 @@ object ElevenLabsSpeaker {
             // leaked temp file) for speech nobody will hear.
             if (gen != generation.get()) return@execute
             try {
-                var next = obtain(app, chunks[0], voiceId, apiKey, speed)
+                var next = obtain(app, chunks[0], voiceId, apiKey, speed, params)
                 for (i in chunks.indices) {
                     if (gen != generation.get()) return@execute
                     val file = try {
@@ -228,13 +279,13 @@ object ElevenLabsSpeaker {
                     }
                     if (i + 1 < chunks.size) {
                         val upcoming = chunks[i + 1]
-                        next = obtain(app, upcoming, voiceId, apiKey, speed)
+                        next = obtain(app, upcoming, voiceId, apiKey, speed, params)
                     }
                     if (gen != generation.get()) {
                         file.delete()
                         return@execute
                     }
-                    val ok = play(file, loud, gen, chunks[i].length) {
+                    val ok = play(file, loud, gen, chunks[i].length, params.volume) {
                         if (!playedAny) {
                             playedAny = true
                             AgentStatusRegistry.setSpoken(text)
@@ -294,6 +345,10 @@ object ElevenLabsSpeaker {
         text: String,
         speed: Float = 1.0f,
         voiceIdOverride: String? = null,
+        stability: Float = 0.5f,
+        style: Float = 0.0f,
+        similarityBoost: Float = 0.75f,
+        languageCode: String? = null,
     ) {
         val app = context.applicationContext
         if (!ElevenLabsSettings.isActive(app) || !hasNetwork(app)) return
@@ -303,13 +358,31 @@ object ElevenLabsSpeaker {
         if (!voiceId.matches(Regex("[A-Za-z0-9_-]+"))) return
         val clean = chunk(text).singleOrNull() ?: return
         if (prefetched.size >= MAX_PREFETCH) return
-        prefetched.putIfAbsent(prefetchKey(voiceId, speed, clean), fetch.submit<File> {
-            download(app, clean, voiceId, apiKey, speed)
+        val params = ExpressiveParams(
+            stability = stability, style = style,
+            similarityBoost = similarityBoost, languageCode = languageCode,
+        ).normalized()
+        prefetched.putIfAbsent(prefetchKey(voiceId, speed, clean, params), fetch.submit<File> {
+            download(app, clean, voiceId, apiKey, speed, params)
         })
     }
 
-    private fun prefetchKey(voiceId: String, speed: Float, text: String): String =
-        "$voiceId|$speed|${text.length}|${text.hashCode()}"
+    /**
+     * Cache identity of a warmed download. Every parameter that changes the
+     * audio the API returns is in the key, so a sentence prefetched in one
+     * style can never be played for a request in another. [ExpressiveParams.volume]
+     * is deliberately absent: it is playback gain, not part of the download.
+     * [params] must already be normalized.
+     */
+    internal fun prefetchKey(
+        voiceId: String,
+        speed: Float,
+        text: String,
+        params: ExpressiveParams,
+    ): String =
+        "$voiceId|$speed|${params.stability}|${params.style}|" +
+            "${params.similarityBoost}|${params.languageCode.orEmpty()}|" +
+            "${text.length}|${text.hashCode()}"
 
     /** Prefetched download for [chunk] if one was warmed, else a fresh download. */
     private fun obtain(
@@ -318,9 +391,10 @@ object ElevenLabsSpeaker {
         voiceId: String,
         apiKey: String,
         speed: Float,
+        params: ExpressiveParams,
     ): java.util.concurrent.Future<File> =
-        prefetched.remove(prefetchKey(voiceId, speed, chunk))
-            ?: fetch.submit<File> { download(app, chunk, voiceId, apiKey, speed) }
+        prefetched.remove(prefetchKey(voiceId, speed, chunk, params))
+            ?: fetch.submit<File> { download(app, chunk, voiceId, apiKey, speed, params) }
 
     /** Delete a prefetched chunk file we will never play. */
     private fun discard(future: java.util.concurrent.Future<File>) {
@@ -355,6 +429,7 @@ object ElevenLabsSpeaker {
         loud: Boolean,
         gen: Int,
         chunkLength: Int,
+        volume: Float,
         onFirstAudio: () -> Unit,
     ): Boolean {
         val done = CountDownLatch(1)
@@ -374,6 +449,9 @@ object ElevenLabsSpeaker {
             mp.setOnCompletionListener { done.countDown() }
             mp.setOnErrorListener { _, _, _ -> errored.set(true); done.countDown(); true }
             mp.prepare()
+            // Already normalized to 0–1 by ExpressiveParams; set before start
+            // so the first sample is at the requested gain, not full volume.
+            mp.setVolume(volume, volume)
             if (gen != generation.get()) return false
             player = mp
             mp.start()
@@ -400,24 +478,39 @@ object ElevenLabsSpeaker {
     }
 
     /** One TTS request → MP3 in cacheDir. Throws with a human reason on any failure. */
+    /**
+     * The JSON body of one TTS request. [params] must already be normalized.
+     * `language_code` is present only when a well-formed hint was given.
+     */
+    internal fun buildRequestBody(
+        text: String,
+        speed: Float,
+        params: ExpressiveParams,
+    ): JSONObject {
+        val json = JSONObject()
+            .put("text", text)
+            .put("model_id", MODEL)
+            .put(
+                "voice_settings", JSONObject()
+                    .put("stability", params.stability.toDouble())
+                    .put("similarity_boost", params.similarityBoost.toDouble())
+                    .put("style", params.style.toDouble())
+                    .put("use_speaker_boost", true)
+                    .put("speed", speed.coerceIn(0.7f, 1.2f).toDouble())
+            )
+        params.languageCode?.let { json.put("language_code", it) }
+        return json
+    }
+
     private fun download(
         context: Context,
         text: String,
         voiceId: String,
         apiKey: String,
         speed: Float,
+        params: ExpressiveParams,
     ): File {
-        val body = JSONObject()
-            .put("text", text)
-            .put("model_id", MODEL)
-            .put(
-                "voice_settings", JSONObject()
-                    .put("stability", 0.5)
-                    .put("similarity_boost", 0.75)
-                    .put("style", 0.0)
-                    .put("use_speaker_boost", true)
-                    .put("speed", speed.coerceIn(0.7f, 1.2f).toDouble())
-            )
+        val body = buildRequestBody(text, speed, params)
             .toString()
             .toRequestBody("application/json".toMediaType())
         val request = Request.Builder()
