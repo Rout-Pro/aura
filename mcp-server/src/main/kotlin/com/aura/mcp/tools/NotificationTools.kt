@@ -43,8 +43,8 @@ private fun accessDisabledResult(toolName: String): CallToolResult = jsonOkPaylo
         put("tool", toolName)
         put(
             "hint",
-            "AURA does not have Notification access. Ask the user to enable it: " +
-                "Settings → Notifications → Device & app notifications (notification access) → AURA. " +
+            "Iris does not have Notification access. Ask the user to enable it: " +
+                "Settings → Notifications → Device & app notifications (notification access) → Iris. " +
                 "Until then the notification and media tools cannot work.",
         )
     },
