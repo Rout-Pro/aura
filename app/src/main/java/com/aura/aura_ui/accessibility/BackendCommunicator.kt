@@ -138,7 +138,7 @@ class BackendCommunicator(
                     val status = responseJson.optString("status")
 
                     if (status == "registered") {
-                        AgentLogger.Auto.i("Device registered successfully with AURA backend")
+                        AgentLogger.Auto.i("Device registered successfully with Iris backend")
                         onComplete(true)
                     } else {
                         AgentLogger.Auto.w("Device registration returned unexpected status", mapOf("status" to status))
