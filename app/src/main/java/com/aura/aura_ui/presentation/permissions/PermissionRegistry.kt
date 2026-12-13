@@ -15,6 +15,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.aura.aura_ui.compat.OemCompat
+import com.aura.aura_ui.compat.OemFixStep
 
 // ============================================================================
 // PERMISSION REGISTRY — single source of truth for every permission / special
@@ -47,6 +48,18 @@ fun grantStateOf(grantedCount: Int, total: Int): PermissionGrantState = when {
     else -> PermissionGrantState.NOT_GRANTED
 }
 
+/**
+ * How many of [permissions] read granted in [granted] (id → granted, as
+ * published by PermissionStatuses). Pure, so the Settings
+ * "ACCESS — x/N Ready" count is unit-testable and the denominator always
+ * comes from the caller's list (`tier1.size`), never a hardcoded number.
+ * Ids outside [permissions] never inflate the count; a missing id reads
+ * not-ready. Partial runtime groups are already `false` in the map
+ * (their isGranted requires every member), so partial never counts ready.
+ */
+fun readyCount(permissions: List<AuraPermission>, granted: Map<String, Boolean>): Int =
+    permissions.count { granted[it.id] == true }
+
 data class AuraPermission(
     val id: String,
     val title: String,
@@ -61,8 +74,11 @@ data class AuraPermission(
      * Device-specific extra steps, or null when the standard Android toggle is
      * enough. Non-null only on skins that add a permission the Android API
      * cannot see — where `isGranted` returning true is NOT proof it works.
+     * Structured (not a pre-formatted string) so Settings can render them
+     * expandable with a real settings tap per step; Check Permissions
+     * renders the same steps as the plain always-open note.
      */
-    val oemNote: ((Context) -> String?)? = null,
+    val oemSteps: ((Context) -> List<OemFixStep>?)? = null,
 )
 
 object PermissionRegistry {
@@ -88,12 +104,7 @@ object PermissionRegistry {
             // On MIUI/HyperOS, ColorOS, Funtouch and EMUI this switch can read
             // "on" while a second, vendor-private permission still blocks the
             // window — the "AURA's bubble never appears on my Redmi" report.
-            oemNote = { _ ->
-                OemCompat.overlayFixSteps(OemCompat.current)?.let { steps ->
-                    "Your phone needs one extra step:\n" +
-                        steps.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
-                }
-            },
+            oemSteps = { _ -> OemCompat.overlayFixStepItems(OemCompat.current) },
         ),
         AuraPermission(
             id = "accessibility",
