@@ -81,7 +81,7 @@ fun CommandCenterScreen(
 
     EcoScreen(
         title = "Command Center",
-        subtitle = "AURA 4.0 — your AI ecosystem, on this phone.",
+        subtitle = "Iris 4.0 — your AI ecosystem, on this phone.",
         onBack = onBack,
     ) {
         item {
@@ -147,7 +147,7 @@ fun CommandCenterScreen(
                 MonoRow(
                     icon = Icons.Outlined.Psychology,
                     title = "Brain",
-                    subtitle = "The model and provider AURA thinks with",
+                    subtitle = "The model and provider Iris thinks with",
                     onClick = onOpenBrain,
                 )
             }
