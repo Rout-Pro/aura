@@ -68,7 +68,7 @@ class BootReceiver : BroadcastReceiver() {
 
         // AuraApplication has restored the last gate verdict by now.
         if (com.aura.aura_ui.remote.RemoteGateManager.isBlocked()) {
-            Log.i(TAG, "Remote gate blocks AURA — not starting services")
+            Log.i(TAG, "Remote gate blocks Iris — not starting services")
             return
         }
 
