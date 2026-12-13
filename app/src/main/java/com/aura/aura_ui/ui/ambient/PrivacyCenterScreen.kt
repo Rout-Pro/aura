@@ -132,7 +132,7 @@ fun PrivacyCenterScreen(
 
     AuraScreenScaffold(
         title = "Privacy Center",
-        subtitle = "What AURA can reach, and how to take it back.",
+        subtitle = "What Iris can reach, and how to take it back.",
         onBack = onBack,
         modifier = modifier,
     ) {
@@ -318,7 +318,7 @@ fun PrivacyCenterScreen(
                     AmbientEmptyState(
                         icon = Icons.Outlined.Visibility,
                         title = "Nothing is being shared",
-                        message = "Context AURA may use — location, activity, " +
+                        message = "Context Iris may use — location, activity, " +
                             "calendar — will each get their own switch here.",
                     )
                 } else {
@@ -477,7 +477,7 @@ fun PrivacyCenterScreen(
             onDismiss = { pending = null },
         ) {
             AmbientBody(
-                "AURA will stop sharing context with this device. " +
+                "Iris will stop sharing context with this device. " +
                     "You can pair it again later.",
             )
         }
@@ -492,7 +492,7 @@ fun PrivacyCenterScreen(
             onDismiss = { pending = null },
         ) {
             AmbientBody(
-                "AURA will lose access to this service until you connect it again.",
+                "Iris will lose access to this service until you connect it again.",
             )
         }
         is PendingPrivacyAction.RevokePermission -> GlassDialog(
@@ -525,7 +525,7 @@ fun PrivacyCenterScreen(
             )
         }
         PendingPrivacyAction.DeleteData -> GlassDialog(
-            title = "Delete all AURA data?",
+            title = "Delete all Iris data?",
             confirmText = "Delete everything",
             confirmDanger = true,
             onConfirm = {
@@ -552,7 +552,7 @@ fun PrivacyCenterScreen(
             onDismiss = { pending = null },
         ) {
             AmbientBody(
-                "Every task AURA is currently running will be cancelled. " +
+                "Every task Iris is currently running will be cancelled. " +
                     "Work already finished is kept.",
             )
         }
@@ -566,7 +566,7 @@ fun PrivacyCenterScreen(
             onDismiss = { pending = null },
         ) {
             AmbientBody(
-                "AURA will stop suggesting, reminding and briefing on its own. " +
+                "Iris will stop suggesting, reminding and briefing on its own. " +
                     "It will still answer whenever you ask.",
             )
         }
@@ -746,7 +746,7 @@ fun PrivacyCenterRoute(onBack: () -> Unit) {
                 if (enabled) {
                     "Proactive help enabled (quiet hours still apply)."
                 } else {
-                    "Proactive help disabled. AURA still answers when you ask."
+                    "Proactive help disabled. Iris still answers when you ask."
                 },
             ) { ctx ->
                 IntelligenceStore.updateSettings(ctx) { it.copy(masterEnabled = enabled) }
@@ -778,7 +778,7 @@ private fun loadPrivacyState(context: Context): PrivacyCenterState {
                         .filter { it.isNotBlank() }.joinToString(" ")
                         .ifBlank { "This phone" },
                 kind = DeviceKind.PHONE,
-                statusLabel = "This phone — AURA runs here",
+                statusLabel = "This phone — Iris runs here",
                 connected = true,
                 isThisDevice = true,
             ),
@@ -853,7 +853,7 @@ private fun loadPrivacyState(context: Context): PrivacyCenterState {
         ContextSharingToggle(
             id = "memory",
             label = "Save conversation memory",
-            detail = "Facts, preferences and episode summaries AURA remembers.",
+            detail = "Facts, preferences and episode summaries Iris remembers.",
             enabled = memoryPrefs.memoryEnabled,
         ),
         ContextSharingToggle(
@@ -865,7 +865,7 @@ private fun loadPrivacyState(context: Context): PrivacyCenterState {
         ContextSharingToggle(
             id = "memory_permission",
             label = "Intelligence may read memory",
-            detail = "Lets suggestions use what AURA remembers.",
+            detail = "Lets suggestions use what Iris remembers.",
             enabled = settings.memoryPermission,
         ),
         ContextSharingToggle(
