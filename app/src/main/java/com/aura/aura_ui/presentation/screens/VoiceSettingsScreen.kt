@@ -1,6 +1,5 @@
 package com.aura.aura_ui.presentation.screens
 
-import com.aura.aura_ui.presentation.components.ambientGlow
 import com.aura.aura_ui.presentation.components.dockBottomClearance
 
 import android.app.StatusBarManager
@@ -52,7 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -151,8 +150,7 @@ fun VoiceSettingsScreen(modifier: Modifier = Modifier) {
 
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .ambientGlow(),
+            .fillMaxSize(), // shell paints the ambient backdrop; no double glow
     ) {
         MonoTopBar(
             title = "Voice",
@@ -162,7 +160,7 @@ fun VoiceSettingsScreen(modifier: Modifier = Modifier) {
         // One scroll for everything: language/persona/hands-free are shared by both
         // engines, so they sit above the engine tabs instead of being duplicated in each.
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = Mono.ScreenH),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 bottom = dockBottomClearance(),
             ),
@@ -197,7 +195,7 @@ private fun OnDeviceTab(scheme: MonoScheme) {
     var selectedId by remember { mutableStateOf(LocalVoices.byId(prefs.getString(KEY_SELECTED_VOICE, null)).id) }
     var playingId by remember { mutableStateOf<String?>(null) }
     val selected = LocalVoices.byId(selectedId)
-    val selectedState by remember(selectedId) { LocalVoiceModels.state(context, selected.model) }.collectAsState()
+    val selectedState by remember(selectedId) { LocalVoiceModels.state(context, selected.model) }.collectAsStateWithLifecycle()
     // This preview is for one specific Piper voice, so it plays that voice directly —
     // never ElevenLabs and never the system voice. (Reply previews follow the full
     // voice order instead; see LanguagePersonaSection.)
@@ -265,7 +263,7 @@ private fun ColumnScopeMarker.VoiceRow(
     onPlayToggle: () -> Unit,
 ) {
     val context = LocalContext.current
-    val state by remember(voice.id) { LocalVoiceModels.state(context, voice.model) }.collectAsState()
+    val state by remember(voice.id) { LocalVoiceModels.state(context, voice.model) }.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
     val base = "${voice.accent} · ${voice.gender}"
 
@@ -319,7 +317,7 @@ private fun ColumnScopeMarker.ModelRow(
 ) {
     val context = LocalContext.current
     val scheme = rememberMonoScheme()
-    val state by remember(model) { LocalVoiceModels.state(context, model) }.collectAsState()
+    val state by remember(model) { LocalVoiceModels.state(context, model) }.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
 
     MonoRow(
@@ -985,7 +983,7 @@ private fun OrderLine(number: String, title: String, subtitle: String, scheme: M
 @Composable
 private fun HandsFreeSection(scheme: MonoScheme) {
     val context = LocalContext.current
-    val wakeWordEnabled by ThemeManager.enableWakeWord.collectAsState()
+    val wakeWordEnabled by ThemeManager.enableWakeWord.collectAsStateWithLifecycle()
     var continuous by remember { mutableStateOf(VoicePreferences.continuousMode(context)) }
 
     Column {
