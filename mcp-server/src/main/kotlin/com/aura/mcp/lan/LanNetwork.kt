@@ -108,7 +108,7 @@ internal class LanNetwork(context: Context, private val log: (String) -> Unit = 
     @Synchronized fun advertise(port: Int, deviceId: String) {
         stopAdvertising()
         val info = NsdServiceInfo().apply {
-            serviceName = "AURA-${deviceId.take(8)}"
+            serviceName = "Iris-${deviceId.take(8)}"
             serviceType = SERVICE_TYPE
             setPort(port)
             setAttribute("id", deviceId)
