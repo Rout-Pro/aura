@@ -37,6 +37,14 @@ data class UIElementData(
      */
     val paint: Long? = null,
     val paintEnd: Long? = null,
+    /**
+     * True for a password field. Its [text] is ALWAYS null (masked in
+     * [UITreeExtractor] at read time — the value never enters this object,
+     * the wire payload, a log or a summary). The flag exists so consumers
+     * can name the field, refuse screenshots of the screen, and never type
+     * a secret into it. Screen Vision System, 2026-12-13.
+     */
+    val isPassword: Boolean = false,
 )
 
 /**
@@ -72,6 +80,7 @@ private fun UIElementData.baseTreeMap(): Map<String, Any> = mapOf(
     "isLongClickable" to isLongClickable,
     "isEnabled" to isEnabled,
     "isFocused" to isFocused,
+    "isPassword" to isPassword,
     "actions" to actions,
     "viewId" to (viewId ?: ""),
 )
