@@ -26,15 +26,23 @@ fun toggleUiState(p: AuraPermission, granted: Boolean): ToggleUiState {
     val special = p.kind == PermissionKind.SPECIAL
     return ToggleUiState(
         checked = granted,
-        routesToSystem = special,
-        caption = if (special) SYSTEM_CAPTION else null,
+        routesToSystem = special || p.kind == PermissionKind.INSTALL_TIME,
+        caption = when (p.kind) {
+            PermissionKind.SPECIAL -> SYSTEM_CAPTION
+            PermissionKind.INSTALL_TIME -> "Granted by Android automatically"
+            PermissionKind.RUNTIME -> null
+        },
     )
 }
 
 /** What to do when the user flips [p]'s switch toward [desired] from [granted]. */
 fun toggleAction(p: AuraPermission, granted: Boolean, desired: Boolean): ToggleAction = when {
     p.kind == PermissionKind.SPECIAL -> ToggleAction.OPEN_SYSTEM
+    p.kind == PermissionKind.INSTALL_TIME -> ToggleAction.OPEN_SYSTEM
     !granted && desired -> ToggleAction.REQUEST_RUNTIME
+    // Turning a granted runtime permission OFF cannot be done in-app; Android
+    // only allows it from App Info. Route there instead of a dead switch.
+    granted && !desired -> ToggleAction.OPEN_SYSTEM
     else -> ToggleAction.NONE
 }
 
@@ -60,7 +68,7 @@ fun permissionStatus(
     permanentlyDenied: Boolean = false,
 ): PermissionStatus = when {
     granted -> PermissionStatus.GRANTED
-    p.kind == PermissionKind.SPECIAL -> PermissionStatus.OPENS_SETTINGS
+    p.kind != PermissionKind.RUNTIME -> PermissionStatus.OPENS_SETTINGS
     permanentlyDenied -> PermissionStatus.PERMANENTLY_DENIED
     else -> PermissionStatus.NOT_GRANTED
 }
