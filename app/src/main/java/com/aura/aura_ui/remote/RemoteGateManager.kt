@@ -155,8 +155,8 @@ class RemoteGateManager @Inject constructor(
     companion object {
         private const val TAG = "RemoteGateManager"
         private const val FETCH_INTERVAL_SECONDS = 900L
-        private const val DEFAULT_KILL_SWITCH_MESSAGE = "AURA is temporarily unavailable. Please check back soon."
-        private const val DEFAULT_VERSION_GATE_MESSAGE = "This version of AURA is no longer supported. Please update to continue."
+        private const val DEFAULT_KILL_SWITCH_MESSAGE = "Iris is temporarily unavailable. Please check back soon."
+        private const val DEFAULT_VERSION_GATE_MESSAGE = "This version of Iris is no longer supported. Please update to continue."
 
         private const val PREFS = "aura_gate_cache"
 
