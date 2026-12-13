@@ -117,7 +117,7 @@ class QualityIntelligence {
         else outcomes.count { it.countsAsComplete }.toDouble() / outcomes.size
 
     fun qualityReport(outcomes: List<TaskOutcome>): String = buildString {
-        appendLine("AURA Quality Report")
+        appendLine("Iris Quality Report")
         appendLine("Signals: ${signals.size} (${signals.count { it.ok }} ok, ${signals.count { !it.ok }} failed)")
         appendLine("Workflow verified-completion rate: " +
             "${(workflowCompletionRate(outcomes) * 100).toInt()}% of ${outcomes.size} outcomes")
