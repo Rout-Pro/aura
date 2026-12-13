@@ -47,6 +47,7 @@ object McpHealthNotifier {
         try {
             when (val decision = HealthAlertPolicy.decide(health)) {
                 is HealthAlertPolicy.Decision.Alert -> {
+                    if (!com.aura.aura_ui.data.preferences.ThemeManager.notificationsEnabled(context)) return
                     ensureChannel(manager)
                     manager.notify(NOTIFICATION_ID, build(context, decision.reason))
                 }
