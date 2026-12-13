@@ -70,50 +70,71 @@ import kotlin.math.sin
 
 enum class AuraOrbState { IDLE, LISTENING, PROCESSING, SPEAKING, ERROR }
 
-/** Internal flowing-light blobs: (colour, orbit radius factor, phase). */
-private val orbBlobs = listOf(
-    Triple(Color(0xFF2E7CF6), 0.54f, 0f),
-    Triple(Color(0xFF8B5CF6), 0.46f, 1.6f),
-    Triple(Color(0xFFFF5CA8), 0.42f, 3.1f),
-    Triple(Color(0xFF37E0C8), 0.36f, 4.7f),
+/**
+ * Internal flowing-light blobs: (colour, orbit radius factor, phase).
+ * The Siri family — cyan, violet, pink, teal — present in EVERY state.
+ * Orbits stay well inside the sphere so the colours pool within the glass
+ * instead of sliding off its edge (v17 screenshot: the idle orb read as a
+ * plain blue ball because the body gradient dominated and these blobs
+ * were drawn too faint to see).
+ */
+internal val orbBlobs = listOf(
+    Triple(Color(0xFF22D3EE), 0.44f, 0f),   // cyan
+    Triple(Color(0xFF8B5CF6), 0.40f, 1.6f), // violet
+    Triple(Color(0xFFFF5CA8), 0.38f, 3.1f), // pink
+    Triple(Color(0xFF2EE6C8), 0.34f, 4.7f), // teal
 )
 
-/** Palette per state: core (bright centre), mid, edge, and glow tint. */
-private data class OrbPalette(
+/**
+ * Palette per state: core (bright centre), accent (the second hue the
+ * body gradient passes through), mid, edge, and glow tint. EVERY state —
+ * idle and attention included — is the same cyan→violet→pink→teal family;
+ * states shift which hue leads and how bright/fast the light flows, never
+ * the identity. There is deliberately no single-colour palette here: the
+ * v17 idle orb was a plain blue ball and the attention orb before it a
+ * plain amber one, both rejected. [orbPaletteFor] is internal so the
+ * multi-hue invariant is unit-tested for every state.
+ */
+internal data class OrbPalette(
     val core: Color,
+    val accent: Color,
     val mid: Color,
     val edge: Color,
     val glow: Color,
 )
 
-private fun paletteFor(state: AuraOrbState): OrbPalette = when (state) {
-    // Siri-like flowing colour in EVERY state (blue → violet → pink);
-    // states change brightness/speed, not identity. Idle is the same orb
-    // at rest — calmer and dimmer, never grey.
+internal fun orbPaletteFor(state: AuraOrbState): OrbPalette = when (state) {
+    // At rest: violet body lit by cyan, pink/teal blobs drifting inside.
     AuraOrbState.IDLE -> OrbPalette(
-        core = Color(0xFFB9C8FF), mid = Color(0xFF5B6FE0),
-        edge = Color(0xFF241B4D), glow = Color(0xFF7A5CFF),
+        core = Color(0xFFE6F4FF), accent = Color(0xFF38BDF8),
+        mid = Color(0xFF7C5CFF), edge = Color(0xFF241047),
+        glow = Color(0xFF8B5CF6),
     )
+    // Listening leads with cyan-blue; pink and teal still flow inside.
     AuraOrbState.LISTENING -> OrbPalette(
-        core = Color(0xFFE3F2FF), mid = Color(0xFF2E7CF6),
-        edge = Color(0xFF2A1B63), glow = Color(0xFF4D7CFE),
+        core = Color(0xFFEAFBFF), accent = Color(0xFF22D3EE),
+        mid = Color(0xFF4F6CF5), edge = Color(0xFF2A1660),
+        glow = Color(0xFF38BDF8),
     )
+    // Thinking leads violet, accent pink.
     AuraOrbState.PROCESSING -> OrbPalette(
-        core = Color(0xFFF0E4FF), mid = Color(0xFF8B5CF6),
-        edge = Color(0xFF33155E), glow = Color(0xFFA855F7),
+        core = Color(0xFFF3E8FF), accent = Color(0xFFFF7AC3),
+        mid = Color(0xFF8B5CF6), edge = Color(0xFF33155E),
+        glow = Color(0xFFA855F7),
     )
+    // Speaking leads pink, accent violet, teal blob still present.
     AuraOrbState.SPEAKING -> OrbPalette(
-        core = Color(0xFFFFE9F4), mid = Color(0xFFEC4899),
-        edge = Color(0xFF3B1450), glow = Color(0xFFF472B6),
+        core = Color(0xFFFFE9F4), accent = Color(0xFFF472B6),
+        mid = Color(0xFFA855F7), edge = Color(0xFF3B1450),
+        glow = Color(0xFFF472B6),
     )
-    // Attention/setup state keeps the SAME Siri-like colour family —
-    // the orb never turns into a plain amber ball (v12 video verdict).
-    // It is the idle orb, slightly deeper violet-pink and calmer; the
-    // "needs attention" signal is the small badge + status text the
-    // caller shows, not a colour change.
+    // Attention keeps the SAME family, a shade deeper — never amber,
+    // never plain blue. The "needs attention" signal is the badge +
+    // status text the caller shows, not a colour change.
     AuraOrbState.ERROR -> OrbPalette(
-        core = Color(0xFFF3E8FF), mid = Color(0xFF7C4DFF),
-        edge = Color(0xFF2A1454), glow = Color(0xFFB45CFF),
+        core = Color(0xFFF0E6FF), accent = Color(0xFF38BDF8),
+        mid = Color(0xFF7C4DFF), edge = Color(0xFF2A1454),
+        glow = Color(0xFFB45CFF),
     )
 }
 
@@ -126,11 +147,12 @@ fun AuraOrb(
     size: Dp = 196.dp,
 ) {
     val reducedMotion = rememberReducedMotion()
-    val palette = paletteFor(state)
+    val palette = orbPaletteFor(state)
     // Colour cross-fade on state change. Read in composition so the cached
     // brushes below rebuild during the 600ms fade (a tiny subtree); at rest
     // nothing recomposes and frames are draw-only.
     val core by animateColorAsState(palette.core, tween(600), label = "orbCore")
+    val accent by animateColorAsState(palette.accent, tween(600), label = "orbAccent")
     val mid by animateColorAsState(palette.mid, tween(600), label = "orbMid")
     val edge by animateColorAsState(palette.edge, tween(600), label = "orbEdge")
     val glow by animateColorAsState(palette.glow, tween(600), label = "orbGlow")
@@ -184,7 +206,7 @@ fun AuraOrb(
     // scale around their own centres. Colours are the remember keys, so
     // the state cross-fade rebuilds them; size changes do too.
     val sizePx = with(LocalDensity.current) { size.toPx() }
-    val brushes = remember(core, mid, edge, glow, sizePx) {
+    val brushes = remember(core, accent, mid, edge, glow, sizePx) {
         val c = Offset(sizePx / 2f, sizePx / 2f)
         val r = sizePx * 0.335f
         OrbBrushes(
@@ -199,19 +221,29 @@ fun AuraOrb(
                 center = Offset(c.x + r * 0.55f, c.y + r * 0.45f),
                 radius = r * 1.5f,
             ),
+            bloomTeal = Brush.radialGradient(
+                colors = listOf(Color(0xFF2EE6C8), Color.Transparent),
+                center = Offset(c.x - r * 0.60f, c.y + r * 0.30f),
+                radius = r * 1.45f,
+            ),
             glow = Brush.radialGradient(
                 colors = listOf(glow, Color.Transparent),
                 center = c, radius = r * 1.55f,
             ),
+            // Four stops so the body itself travels cyan/accent → mid →
+            // edge across the sphere; a two-hue body is what read as a
+            // plain blue ball in the v17 screenshot.
             body = Brush.radialGradient(
-                colors = listOf(core, mid, edge),
+                colorStops = arrayOf(
+                    0f to core, 0.36f to accent, 0.68f to mid, 1f to edge,
+                ),
                 center = Offset(c.x - r * 0.38f, c.y - r * 0.42f),
                 radius = r * 1.65f,
             ),
             blobs = orbBlobs.map { (colour, _, _) ->
                 Brush.radialGradient(
                     colors = listOf(colour, Color.Transparent),
-                    center = c, radius = r * 0.62f,
+                    center = c, radius = r * 0.78f,
                 )
             },
             heart = Brush.radialGradient(
@@ -219,7 +251,7 @@ fun AuraOrb(
                 center = c, radius = r * 0.42f,
             ),
             shadow = Brush.radialGradient(
-                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.34f)),
+                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)),
                 center = Offset(c.x, c.y - r * 0.25f),
                 radius = r * 1.35f,
             ),
@@ -315,7 +347,7 @@ fun AuraOrb(
                 AuraOrbState.ERROR -> 1f + breath * 0.008f
             }
             val glowAlpha = when (state) {
-                AuraOrbState.IDLE -> 0.30f + breath * 0.05f
+                AuraOrbState.IDLE -> 0.38f + breath * 0.05f
                 AuraOrbState.LISTENING -> 0.45f + energy * 0.35f
                 AuraOrbState.PROCESSING -> 0.40f + breath * 0.08f
                 AuraOrbState.SPEAKING -> 0.42f + energy * 0.33f
@@ -339,6 +371,11 @@ fun AuraOrb(
                 drawCircle(
                     brush = brushes.bloomPink, radius = r * 1.5f,
                     center = Offset(c.x + r * 0.55f, c.y + r * 0.45f),
+                    alpha = glowAlpha * 0.30f,
+                )
+                drawCircle(
+                    brush = brushes.bloomTeal, radius = r * 1.45f,
+                    center = Offset(c.x - r * 0.60f, c.y + r * 0.30f),
                     alpha = glowAlpha * 0.26f,
                 )
                 drawCircle(
@@ -401,18 +438,21 @@ fun AuraOrb(
                         AuraOrbState.LISTENING, AuraOrbState.SPEAKING -> 3f
                         else -> 1f
                     }
+                    // Strong in every state — idle included. At the old
+                    // 0.30 idle alpha the flowing colour was invisible
+                    // and only the blue body showed (v17 screenshot).
                     val blobAlpha = when (state) {
-                        AuraOrbState.IDLE -> 0.30f
-                        AuraOrbState.LISTENING -> 0.52f + energy * 0.30f
-                        AuraOrbState.SPEAKING -> 0.50f + energy * 0.30f
-                        AuraOrbState.PROCESSING -> 0.55f
-                        AuraOrbState.ERROR -> 0.46f
+                        AuraOrbState.IDLE -> 0.58f
+                        AuraOrbState.LISTENING -> 0.62f + energy * 0.28f
+                        AuraOrbState.SPEAKING -> 0.60f + energy * 0.28f
+                        AuraOrbState.PROCESSING -> 0.66f
+                        AuraOrbState.ERROR -> 0.56f
                     }.coerceIn(0f, 0.9f)
                     // The Siri-like colour family: blue, violet, pink, cyan
                     // light flowing inside one glass sphere. Each cached
                     // blob brush is translated to its orbit position and
                     // scaled for the energy swell.
-                    val blobScale = (0.62f + energy * 0.18f) / 0.62f
+                    val blobScale = (0.78f + energy * 0.16f) / 0.78f
                     orbBlobs.forEachIndexed { index, (_, orbit, phase) ->
                         val angle = t * 2f * PI.toFloat() * spinCycles *
                             (if (index % 2 == 1) -1f else 1f) + phase
@@ -424,7 +464,7 @@ fun AuraOrb(
                         }) {
                             drawCircle(
                                 brush = brushes.blobs[index],
-                                radius = r * 0.62f,
+                                radius = r * 0.78f,
                                 center = c,
                                 alpha = blobAlpha,
                                 blendMode = BlendMode.Screen,
@@ -439,7 +479,7 @@ fun AuraOrb(
                             brush = brushes.heart,
                             radius = r * 0.42f,
                             center = c,
-                            alpha = 0.55f + energy * 0.3f,
+                            alpha = 0.38f + energy * 0.3f,
                             blendMode = BlendMode.Screen,
                         )
                     }
@@ -487,6 +527,7 @@ private class OrbBrushes(
     val baseRadius: Float,
     val bloom: Brush,
     val bloomPink: Brush,
+    val bloomTeal: Brush,
     val glow: Brush,
     val body: Brush,
     val blobs: List<Brush>,
