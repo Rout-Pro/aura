@@ -43,7 +43,7 @@ fun ModelManagerScreen(
         refreshKey = refresh,
     ) { EcosystemAi.providerStatuses(context) }
     val brains by produceStateOnResume(
-        initial = emptyList<EcosystemAi.Brain>(),
+        initial = emptyList<com.aura.aura_ui.agent.conversation.Brain>(),
         refreshKey = refresh,
     ) { EcosystemAi.textBrains(context) }
     var testResults by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
