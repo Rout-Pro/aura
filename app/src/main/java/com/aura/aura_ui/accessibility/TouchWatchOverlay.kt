@@ -12,6 +12,13 @@ import com.aura.aura_ui.utils.AgentLogger
  * A real "somebody touched the screen" signal — the thing the pause design was built
  * without.
  *
+ * Since v16 the signal no longer pauses a local task: [onTouch] stamps a touch
+ * disturbance in `ControlLockStore`, the agent loop re-observes and verifies, and work
+ * continues. Only a remote-only MCP client is still paused by it. The mechanism below
+ * is unchanged — a trustworthy touch signal matters just as much for "verify now" as it
+ * did for "stop now", because a false disturbance costs a wasted look and a missed one
+ * lets the agent act on a screen that no longer exists.
+ *
  * ### Why (device evidence, 2026-08-05)
  *
  * [com.aura.aura_ui.services.SelfActionWindow]'s KDoc opens with *"Android exposes no clean
@@ -93,8 +100,9 @@ internal class TouchWatchOverlay(
             AgentLogger.UI.i("Touch-watch overlay attached — real touch signal active")
             true
         }.getOrElse {
-            // Degrade, do not die: without this the accessibility-event path still pauses
-            // on a real CLICKED, it just cannot see scrolls or drags.
+            // Degrade, do not die: without this the accessibility-event path still flags
+            // a disturbance (local) / pauses (remote-only) on a real CLICKED, it just
+            // cannot see scrolls or drags.
             AgentLogger.UI.w("Touch-watch overlay failed (${it.message}) — falling back to event signals")
             false
         }
