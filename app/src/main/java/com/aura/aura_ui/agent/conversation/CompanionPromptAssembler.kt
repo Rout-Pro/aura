@@ -28,11 +28,19 @@ class CompanionPromptAssembler(
     private val voiceInstruction: String = "",
     /** Conversation mode; only switches the style-dependent fences inside [Persona.text]. */
     private val personaStyle: PersonaStyle = PersonaStyle.STANDARD,
+    /**
+     * The accessibility service's real on/off state, read at assemble time; null (the default)
+     * means unknown and the prompt says nothing about it. When known, the feature section states
+     * it plainly — and, when off, what still works — so the model stops guessing "setup adhura"
+     * and refusing tasks that never needed accessibility (v16 audit).
+     */
+    private val accessibilityOn: () -> Boolean? = { null },
 ) {
     /**
      * @param pendingResume Build 3: the [ResumeOffer.voicePrompt] for an interrupted run, if one
      * is worth offering. When present it becomes an "# Unfinished task" section so the model can
-     * proactively ask to continue and route to `drive_phone(resume=true)` — never auto-resumes.
+     * proactively ask to continue and route the user's agreement through `ask_aura` — never
+     * auto-resumes.
      */
     suspend fun assemble(nowEpochMs: Long, pendingResume: String? = null, briefing: String? = null): String {
         // Relevant context only, never the whole history: buildSessionContext ranks and
@@ -61,7 +69,9 @@ class CompanionPromptAssembler(
         return buildString {
             append(Persona.text(ownerName, style, languages, style = personaStyle))
             append("\n\n").append(
-                com.aura.aura_ui.agent.features.AuraFeatureCatalog.promptSection(),
+                com.aura.aura_ui.agent.features.AuraFeatureCatalog.promptSection(
+                    accessibilityOn = runCatching { accessibilityOn() }.getOrNull(),
+                ),
             )
             if (voiceInstruction.isNotBlank()) append("\n\n").append(voiceInstruction)
             if (tail.isNotBlank()) append("\n\n# Context I remember\n").append(tail)
@@ -69,8 +79,9 @@ class CompanionPromptAssembler(
             if (!pendingResume.isNullOrBlank()) {
                 append("\n\n# Unfinished task\n").append(pendingResume)
                 append(
-                    "\nIf it still makes sense, offer to continue it; if the user agrees, call " +
-                        "drive_phone with resume=true (no task).",
+                    "\nIf it still makes sense, offer to continue it; if the user agrees, route " +
+                        "their agreement through ask_aura in their own words so the unfinished " +
+                        "task resumes — do not start it again as a new task.",
                 )
             }
         }
