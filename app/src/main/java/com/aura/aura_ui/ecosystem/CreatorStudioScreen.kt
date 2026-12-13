@@ -1,6 +1,5 @@
 package com.aura.aura_ui.ecosystem
 
-import android.content.Intent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.aura.aura_ui.creatorpost.CreationSharer
+import com.aura.aura_ui.creatorpost.PostGate
+import com.aura.aura_ui.presentation.components.GlassDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private enum class CreatorMode(val label: String, val kind: EcoCreativeKind) {
@@ -58,6 +62,8 @@ fun CreatorStudioScreen(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var shareItem by remember { mutableStateOf<EcoCreative?>(null) }
+    // v18 post flow: target choice first, then PostGate confirmation.
+    var shareTarget by remember { mutableStateOf(PostGate.Target.INSTAGRAM) }
     var deleteId by remember { mutableStateOf<String?>(null) }
     val now = System.currentTimeMillis()
 
@@ -232,18 +238,69 @@ fun CreatorStudioScreen(onBack: () -> Unit) {
     }
 
     shareItem?.let { item ->
-        EcoConfirmDialog(
-            title = "Share this creation?",
-            message = "Iris never posts automatically. This opens the system share sheet " +
-                "so you choose the app and press post yourself.",
-            confirmText = "Open share sheet",
+        // Caption pairing: a Post pack saves caption + image as siblings in
+        // the same project; share them together instead of photo-only.
+        val caption = item.output.ifBlank {
+            creative.firstOrNull {
+                it.kind == EcoCreativeKind.CAPTION.name &&
+                    item.projectId.isNotBlank() && it.projectId == item.projectId
+            }?.output.orEmpty()
+        }
+        val draft = CreationSharer.draft(context, item.filePath, caption, shareTarget)
+        val verdict = PostGate.evaluate(draft, userConfirmed = false)
+        GlassDialog(
+            title = "Post / share this creation?",
+            confirmText = when (verdict) {
+                is PostGate.Verdict.Blocked -> "Use ${verdict.fallback.label}"
+                else -> "Yes, continue"
+            },
             onConfirm = {
-                shareCreation(context, item)
-                EcosystemStore.audit(context, "Creator Studio", "Share sheet opened", item.prompt.take(60))
-                shareItem = null
+                // Blocked target (e.g. app not installed): switch to the
+                // working fallback and let the user confirm that instead —
+                // never silently reroute a post.
+                if (verdict is PostGate.Verdict.Blocked) {
+                    shareTarget = verdict.fallback
+                } else {
+                    scope.launch {
+                        val outcome = withContext(Dispatchers.IO) {
+                            CreationSharer.execute(context, draft, userConfirmed = true)
+                        }
+                        status = outcome.message
+                        EcosystemStore.audit(
+                            context, "Creator Studio",
+                            "Share to ${shareTarget.label}",
+                            item.prompt.take(60),
+                            outcome = if (outcome.ok) "ok" else "failed",
+                        )
+                    }
+                    shareItem = null
+                }
             },
             onDismiss = { shareItem = null },
-        )
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                EcoBody(
+                    "Iris never posts automatically. Choose where it goes — " +
+                        "the final Post/Send tap inside that app stays yours.",
+                    dim = true,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PostGate.Target.entries.forEach { target ->
+                        EcoChip(target.label, shareTarget == target) {
+                            shareTarget = target
+                        }
+                    }
+                }
+                when (verdict) {
+                    is PostGate.Verdict.NeedsConfirmation -> EcoBody(verdict.question)
+                    is PostGate.Verdict.Blocked -> EcoBody(verdict.reason)
+                    PostGate.Verdict.Ready -> EcoBody("Ready.")
+                }
+            }
+        }
     }
     deleteId?.let { id ->
         EcoConfirmDialog(
@@ -384,16 +441,3 @@ private suspend fun create(
     }
 }
 
-private fun shareCreation(context: android.content.Context, item: EcoCreative) {
-    runCatching {
-        val text = item.output.ifBlank { item.prompt }
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
-        }
-        context.startActivity(
-            Intent.createChooser(intent, "Share creation")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
-}
