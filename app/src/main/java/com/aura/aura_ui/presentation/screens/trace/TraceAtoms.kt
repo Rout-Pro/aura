@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
@@ -291,7 +292,12 @@ private fun PayloadBlockView(block: PayloadBlock, scheme: MonoScheme, accent: Co
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("🖼", fontSize = 13.sp)
+            Icon(
+                imageVector = Icons.Outlined.Image,
+                contentDescription = null,
+                tint = scheme.textSecondary,
+                modifier = Modifier.size(16.dp),
+            )
             Text(
                 block.label,
                 style = MaterialTheme.typography.labelMedium,
