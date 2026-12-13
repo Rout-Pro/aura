@@ -25,9 +25,14 @@ class PartialGrantTest {
     }
 
     @Test fun `multi permission groups exist for sms files location`() {
-        listOf("sms", "files", "location").forEach { id ->
+        // sms/location are multi-permission on every API level. files is a
+        // 3-permission group on API 33+ but a single legacy permission
+        // below that (and SDK_INT is 0 in JVM unit tests), so only its
+        // presence is asserted here.
+        listOf("sms", "location").forEach { id ->
             val perm = PermissionRegistry.byId(id)!!
             assertTrue("$id should be a runtime group", perm.runtimePermissions.size > 1)
         }
+        assertTrue(PermissionRegistry.byId("files")!!.runtimePermissions.isNotEmpty())
     }
 }
