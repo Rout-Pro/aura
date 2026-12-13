@@ -145,7 +145,7 @@ class ScreenCaptureManager(
             
             // Create VirtualDisplay
             virtualDisplay = mediaProjection?.createVirtualDisplay(
-                "AURA_Screenshot",
+                "Iris_Screenshot",
                 screenWidth,
                 screenHeight,
                 ScreenGeometry.densityDpi(service),
