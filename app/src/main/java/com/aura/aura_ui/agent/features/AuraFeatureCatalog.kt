@@ -584,6 +584,16 @@ object AuraFeatureCatalog {
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
+            "neural_tts", "Neural TTS Voice",
+            listOf(
+                "neural tts", "pyari female", "pyaari awaaz", "pyari awaaz",
+                "voice engine", "offline voice", "hindi voice", "awaaz badlo",
+            ),
+            "Meri awaaz ek neural TTS engine se aati hai. Default awaaz Pyari Female hai — sabse pyaari, garam female awaaz: online ElevenLabs ki soft female voice (tumhari key se) aur offline Hindi female Priyamvada, jo download karke bina internet bolti hai. Teen mode hain: Auto, Online, Offline. Hindi, Hinglish aur English teeno bolti hoon; number, date aur mushkil shabd sahi uchchaaran se padhti hoon, code ya link raw nahi padhti. Bolne ka andaaz bhi chun sakte ho — Calm, Friendly, Professional jaise. Phone ki robotic awaaz sirf aakhri fallback hai, woh bhi tum band kar sakte ho. Ek sach baat: kisi aur assistant ki awaaz copy nahi hai, aur online-offline awaaz ek jaisi nahi sunti.",
+            "Settings → Voice → Neural TTS. Wahan mode, awaaz, style, volume aur preview sab hai. Offline Hindi awaaz ke liye Priyamvada download karna hoga, online ke liye apni ElevenLabs key Settings mein daalni hogi.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
             "background_jobs", "Background Jobs",
             listOf(
                 "background jobs", "background job", "scheduled research",
