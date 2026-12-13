@@ -22,7 +22,7 @@ enum class PresenceState(val label: String, val blurb: String) {
     FOCUS("Focus", "Nothing proactive interrupts"),
     DND("Do Not Disturb", "Nothing proactive interrupts"),
     AWAY("Away", "Only urgent reminders interrupt; the rest wait"),
-    OFFLINE("Offline", "AURA stays silent until you return"),
+    OFFLINE("Offline", "Iris stays silent until you return"),
 }
 
 /** Where the currently effective presence came from — shown in the UI. */
