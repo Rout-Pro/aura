@@ -33,4 +33,21 @@ class AppNameMatchTest {
         assertEquals(2, AppNameMatch.wordsCovered(goal, maps.first, maps.second))
         assertEquals(1, AppNameMatch.wordsCovered(goal, google.first, google.second))
     }
+
+    @Test fun `spoken near misses still find the app`() {
+        assertTrue(score("whats app", "WhatsApp" to "com.whatsapp") > 0)
+        assertTrue(score("watsapp", "WhatsApp" to "com.whatsapp") > 0)
+        assertTrue(score("instgram", "Instagram" to "com.instagram.android") > 0)
+        assertTrue(score("you tube", "YouTube" to "com.google.android.youtube") > 0)
+        assertTrue(score("spotfy", "Spotify" to "com.spotify.music") > 0)
+    }
+
+    @Test fun `fuzzy never beats exact and short names do not fuzzy match`() {
+        assertTrue(
+            score("whatsapp", "WhatsApp" to "com.whatsapp") >
+                score("watsapp", "WhatsApp" to "com.whatsapp"),
+        )
+        assertEquals(0, score("ola", "Olaa" to "com.example.olaa"))
+        assertEquals(0, score("telegram", "WhatsApp" to "com.whatsapp"))
+    }
 }
