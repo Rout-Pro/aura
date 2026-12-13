@@ -50,6 +50,9 @@ fun openPermissionSystemPage(
         // Opens Languages & input → On-screen keyboards, where the user enables AURA Keyboard.
         "aura_keyboard" -> Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
         "battery" -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
+        "usage_access" -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+        "modify_settings" -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, pkg)
+        "dnd_access" -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
         "exact_alarms" ->
             if (Build.VERSION.SDK_INT >= 31) {
                 Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg)
