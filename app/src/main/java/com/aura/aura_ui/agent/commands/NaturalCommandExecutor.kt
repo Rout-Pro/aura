@@ -154,6 +154,7 @@ object NaturalCommandExecutor {
         is CommandStep.SetTimer -> setTimer(context, step.seconds)
         is CommandStep.CallContact -> callContact(context, step.name)
         CommandStep.SetupPermissions -> setupPermissions(context)
+        CommandStep.LatestNews -> latestNews()
     }
 
     // --- open app ----------------------------------------------------------
@@ -163,7 +164,7 @@ object NaturalCommandExecutor {
         // the task), so "AURA Assistant kholo" is answered, not resolved.
         if (query in SELF_QUERIES) {
             status(AgentStatusRegistry.Kind.DONE, "Already here")
-            return StepOutcome(true, "Main yahi hoon — AURA Assistant tumhare saamne hi hai.")
+            return StepOutcome(true, "Main yahi hoon — Iris tumhare saamne hi hai.")
         }
         if (query == "lock") {
             // Exact app match wins ("Lock kholo" opens the Lock app); only
@@ -174,7 +175,7 @@ object NaturalCommandExecutor {
         return resolveAndLaunch(context, query).second
     }
 
-    private val SELF_QUERIES = setOf("aura assistant", "aura", "aura app")
+    private val SELF_QUERIES = setOf("aura assistant", "aura", "aura app", "iris", "iris assistant", "iris app")
 
     /** Spoken filler that must never be part of an app-name lookup. */
     private val QUERY_FILLER = setOf(
@@ -321,7 +322,7 @@ object NaturalCommandExecutor {
                 "${app.label} khol diya. Accessibility off hai, isliye screen par " +
                     "verify nahi kar payi. In-app commands ke liye service ON karni " +
                     "padegi — bolo \"permission theek karo\", main settings page khol " +
-                    "dungi (Installed apps → AURA → ON karo).",
+                    "dungi (Installed apps → Iris → ON karo).",
             )
         }
         var verified = waitForForeground(app.packageName, LAUNCH_VERIFY_TIMEOUT_MS)
@@ -1316,7 +1317,7 @@ object NaturalCommandExecutor {
             return StepOutcome(
                 false,
                 "Brightness badalne ke liye \"modify system settings\" permission chahiye — " +
-                    "settings khol di hai, wahan AURA ko allow kar do, phir dobara bolo.",
+                    "settings khol di hai, wahan Iris ko allow kar do, phir dobara bolo.",
             )
         }
         val resolver = context.contentResolver
@@ -1752,7 +1753,7 @@ object NaturalCommandExecutor {
     // --- helpers -------------------------------------------------------------
 
     private val ACCESSIBILITY_STEPS =
-        "Installed apps → AURA → ON karo, phir dobara bolo"
+        "Installed apps → Iris → ON karo, phir dobara bolo"
 
     /**
      * Accessibility-off is guidance, not a dead end: open the exact system
@@ -1768,10 +1769,10 @@ object NaturalCommandExecutor {
         return StepOutcome(
             false,
             if (opened) {
-                "$what ke liye AURA ki accessibility service ON karni padegi — abhi " +
+                "$what ke liye Iris ki accessibility service ON karni padegi — abhi " +
                     "OFF hai. Settings page khol diya hai: $ACCESSIBILITY_STEPS."
             } else {
-                "$what ke liye AURA ki accessibility service ON karni padegi — abhi " +
+                "$what ke liye Iris ki accessibility service ON karni padegi — abhi " +
                     "OFF hai, aur settings page khul nahi paya. Khud jao: Settings → " +
                     "Accessibility → $ACCESSIBILITY_STEPS."
             },
@@ -1787,6 +1788,38 @@ object NaturalCommandExecutor {
         "$what ke liye accessibility service chahiye — abhi OFF hai. Bolo " +
             "\"permission theek karo\", main settings page khol dungi " +
             "($ACCESSIBILITY_STEPS)."
+
+    /**
+     * "Aaj ki taaza khabar batao": fetch fresh headlines in the background
+     * (Google News RSS Hindi edition via [LatestNewsFetcher], no key) and
+     * read the top few with publisher + publish time. The fetch runs on
+     * IO — the UI/voice thread never waits on the network. Failure is
+     * said plainly; stale or invented news is never spoken as fresh.
+     * The Tavily/browser research paths are untouched by this fast-path.
+     */
+    private suspend fun latestNews(): StepOutcome {
+        status(AgentStatusRegistry.Kind.SEARCH, "Background mein taaza khabar dhoondh rahi hoon…")
+        val result = withContext(Dispatchers.IO) {
+            LatestNewsFetcher().fetchTop(LatestNews.DEFAULT_LIMIT)
+        }
+        return when (result) {
+            is NewsResult.Success -> {
+                status(
+                    AgentStatusRegistry.Kind.DONE,
+                    "Taaza khabar mil gayi — ${result.headlines.size} headlines",
+                )
+                StepOutcome(
+                    true,
+                    LatestNews.formatForVoice(result.headlines, result.fetchedAtEpochMs),
+                )
+            }
+            is NewsResult.Failure -> {
+                AgentLogger.Auto.d("$TAG latest news fetch failed: ${result.reason}")
+                status(AgentStatusRegistry.Kind.HOLD, "Taaza khabar nahi mil payi")
+                StepOutcome(false, LatestNews.UNAVAILABLE_REPLY)
+            }
+        }
+    }
 
     /**
      * "Setup poora karo": read the live Tier-1 registry, name what is
