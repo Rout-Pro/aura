@@ -240,6 +240,8 @@ fun AgentHubScreen(
     onOpenHooks: () -> Unit,
     onOpenSkills: () -> Unit,
     onOpenMemory: () -> Unit,
+    onOpenMemoryGraph: () -> Unit = {},
+    onOpenCharacter: () -> Unit = {},
     onOpenIntelligence: () -> Unit,
     onOpenCommandCenter: () -> Unit,
     onOpenMcpServers: () -> Unit,
@@ -512,6 +514,20 @@ fun AgentHubScreen(
                 title = "Memory",
                 subtitle = "Memories, commitments & learnings",
                 onClick = onOpenMemory,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.AutoAwesome,
+                title = "Memory Graph",
+                subtitle = "Memories as a network — confirmed vs Iris-linked",
+                onClick = onOpenMemoryGraph,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.RecordVoiceOver,
+                title = "Character & Wallpaper",
+                subtitle = "Companion sprite, personas, live wallpaper",
+                onClick = onOpenCharacter,
             )
             MonoDivider()
             MonoRow(
