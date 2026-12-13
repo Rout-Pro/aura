@@ -22,7 +22,7 @@ import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -62,13 +62,15 @@ fun CommandCenterScreen(
 ) {
     val context = LocalContext.current
     val scheme = rememberMonoScheme()
-    val projects by EcosystemStore.projects.collectAsState()
-    val documents by EcosystemStore.documents.collectAsState()
-    val workflows by EcosystemStore.workflows.collectAsState()
-    val creative by EcosystemStore.creative.collectAsState()
-    val working by AgentNetwork.working.collectAsState()
-    val mcpHealth by McpHealthRegistry.health.collectAsState()
-    val hasText = remember { EcosystemAi.hasTextProvider(context) }
+    val projects by EcosystemStore.projects.collectAsStateWithLifecycle()
+    val documents by EcosystemStore.documents.collectAsStateWithLifecycle()
+    val workflows by EcosystemStore.workflows.collectAsStateWithLifecycle()
+    val creative by EcosystemStore.creative.collectAsStateWithLifecycle()
+    val working by AgentNetwork.working.collectAsStateWithLifecycle()
+    val mcpHealth by McpHealthRegistry.health.collectAsStateWithLifecycle()
+    val hasText by produceStateOnResume(initial = false) {
+        EcosystemAi.hasTextProvider(context)
+    }
 
     val mcpLabel = when (mcpHealth) {
         is McpServerHealth.Listening -> "MCP server listening on your local network"
