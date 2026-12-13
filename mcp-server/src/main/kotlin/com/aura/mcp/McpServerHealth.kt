@@ -15,7 +15,10 @@ sealed interface McpServerHealth {
     /** Server has never been started in this process, or was stopped cleanly. */
     data object Stopped : McpServerHealth
 
-    /** Reserved for a start that is still binding its port; the current start is synchronous. */
+    /**
+     * A start is in flight: published by [McpServerController.startWebRtc] before the
+     * signaling port is bound, then replaced by [Listening] or [Crashed].
+     */
     data object Starting : McpServerHealth
 
     /**
