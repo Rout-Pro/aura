@@ -101,7 +101,7 @@ fun CommandCenterSixSection(
                     AmbientEmptyState(
                         icon = Icons.Outlined.TaskAlt,
                         title = "No running tasks",
-                        message = "When AURA starts a task, it will show here " +
+                        message = "When Iris starts a task, it will show here " +
                             "with real progress and a stop option.",
                     )
                 } else {
@@ -187,7 +187,7 @@ fun CommandCenterSixSection(
                     AmbientEmptyState(
                         icon = Icons.Outlined.Folder,
                         title = "No projects yet",
-                        message = "Projects you start with AURA will show their " +
+                        message = "Projects you start with Iris will show their " +
                             "real progress here.",
                     )
                 } else {
@@ -394,7 +394,7 @@ fun CommandCenterSixSection(
                     AmbientEmptyState(
                         icon = Icons.Outlined.FactCheck,
                         title = "Nothing verified yet",
-                        message = "Checks AURA runs on its own work — before " +
+                        message = "Checks Iris runs on its own work — before " +
                             "and after acting — will show their results here.",
                     )
                 } else {
