@@ -2,6 +2,13 @@ package com.aura.aura_ui.agent.mcpbridge.client
 
 sealed interface McpConnectionState {
     data object Disabled : McpConnectionState
+
+    /**
+     * Enabled in settings but not connected right now — connections only
+     * exist for the duration of an agent run, so between runs this (not
+     * Disabled, not Connected) is the honest status of an enabled server.
+     */
+    data object EnabledIdle : McpConnectionState
     data object Connecting : McpConnectionState
     data class Connected(val toolCount: Int, val serverInstructions: String?) : McpConnectionState
     data class NeedsAuth(val reason: String) : McpConnectionState
