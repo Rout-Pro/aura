@@ -12,7 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 fun KnowledgeHubScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val documents by EcosystemStore.documents.collectAsState()
+    val documents by EcosystemStore.documents.collectAsStateWithLifecycle()
 
     var status by remember { mutableStateOf("") }
     var importing by remember { mutableStateOf(false) }
