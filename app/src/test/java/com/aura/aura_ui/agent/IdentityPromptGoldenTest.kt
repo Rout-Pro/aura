@@ -60,7 +60,13 @@ class IdentityPromptGoldenTest {
     }
 
     private companion object {
-        /** 2026-09-23 rewrite: ~1,190 tok (was 2,868 incl. the capabilities paragraph). */
-        const val CEILING_TOKENS = 1_300
+        /**
+         * 2026-09-23 rewrite: ~1,190 tok (was 2,868 incl. the capabilities paragraph).
+         * v16 audit: +~110 tok for Doctrine's <opening_apps> section — launch/deeplink/intent/
+         * media need no accessibility or readable screen, and launch_app success is the goal
+         * done. Without it the agent refused app-opening as "setup incomplete"; the rule is
+         * every-turn, so it belongs here, not in a tool description.
+         */
+        const val CEILING_TOKENS = 1_400
     }
 }
