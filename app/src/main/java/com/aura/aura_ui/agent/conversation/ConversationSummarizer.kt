@@ -31,7 +31,7 @@ interface ConversationSummarizer {
 object SummaryPromptBuilder {
     fun prompt(transcript: String): String =
         """
-        Summarize this voice conversation between a user and their assistant AURA.
+        Summarize this voice conversation between a user and their assistant Iris.
         Reply ONLY with JSON: {"summary": string, "facts": string[], "style": string[]}.
         - "summary": <=120 words, second person ("You asked about..."), what was discussed.
           Keep any upcoming event they mentioned with its day (an interview Thursday, a trip
