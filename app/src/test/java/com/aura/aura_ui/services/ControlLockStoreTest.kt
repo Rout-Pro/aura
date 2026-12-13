@@ -11,12 +11,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Spec 2026-07-31 — *one lock, three holders*, app-side state.
- *
- * This holds one bit: does the human have the wheel? The decision logic lives in
- * [SelfActionWindow] (is this event ours?) and `ControlLock` (what does a holder mean?);
- * this class only remembers, so that the accessibility thread and the MCP dispatch
- * threads are looking at the same answer.
+ * Spec 2026-07-31 — *one lock, three holders*, app-side state. Revised v16: an inferred
+ * touch no longer pauses a **local** run — it stamps a touch disturbance the agent loop
+ * consumes to verify-and-continue. The inferred-touch pause survives only for a
+ * **remote-only** MCP client, and an explicit [ControlLockStore.pause] (Pause pill /
+ * voice stop / cancel) still pauses either holder and never auto-expires.
  *
  * The clock is injected so windows can be exercised without sleeping. A test that sleeps
  * 30 s to prove a timeout is a test nobody runs.
@@ -29,12 +28,11 @@ class ControlLockStoreTest {
     }
 
     /**
-     * A store with a driver already holding the wheel.
+     * A store with a LOCAL run already holding the wheel.
      *
-     * Most of these tests are about *what happens when the human interrupts*, which
-     * presupposes something to interrupt. Since 2026-08-03 the trigger is only armed while
-     * somebody is driving, so a bare store ignores events entirely — see
-     * [an idle phone cannot be paused by ordinary use].
+     * Since 2026-08-03 the trigger is only armed while somebody is driving, so a bare
+     * store ignores events entirely — see [an idle phone cannot be paused by ordinary use].
+     * Since v16 a human signal here must disturb, never pause.
      */
     private fun drivingStore(clock: FakeClock, scope: TestScope? = null): ControlLockStore {
         val store = if (scope == null) ControlLockStore(clock) else ControlLockStore(clock, scope)
@@ -42,24 +40,44 @@ class ControlLockStoreTest {
         return store
     }
 
-    @Test
-    fun `nobody holds the lock to begin with`() {
-        assertFalse(ControlLockStore(FakeClock()).isPausedByHuman)
+    /**
+     * A store where only a REMOTE MCP client is driving — the one holder an inferred
+     * touch still pauses, because there is no local loop to hand a verify-note to.
+     */
+    private fun remoteDrivingStore(clock: FakeClock, scope: TestScope? = null): ControlLockStore {
+        val store = if (scope == null) ControlLockStore(clock) else ControlLockStore(clock, scope)
+        store.noteRemoteToolCall()
+        return store
     }
 
     @Test
-    fun `an unexplained event during a run hands the lock to the human`() {
-        val store = drivingStore(FakeClock())
+    fun `nobody holds the lock to begin with`() {
+        val store = ControlLockStore(FakeClock())
+        assertFalse(store.isPausedByHuman)
+        assertNull(store.consumeTouchDisturbance())
+    }
+
+    // ── v16: touch during a local run disturbs, never pauses ─────────────────
+
+    @Test
+    fun `an unexplained event during a local run disturbs but does not pause`() {
+        val clock = FakeClock()
+        val store = drivingStore(clock)
 
         store.onObservedEvent()
 
-        assertTrue(store.isPausedByHuman)
+        assertFalse("touch paused a local run", store.isPausedByHuman)
+        assertFalse(store.pausedByHuman.value)
+        assertEquals(clock.now, store.consumeTouchDisturbance())
+        assertNull("disturbance must be consumed exactly once", store.consumeTouchDisturbance())
     }
 
     @Test
-    fun `AURA's own gesture does not pause AURA`() {
+    fun `AURA's own gesture neither pauses nor disturbs`() {
         // The single most important case. Get this wrong and the agent pauses itself on
-        // every action it takes, and the product does nothing at all.
+        // every action it takes, and the product does nothing at all. Since v16 the
+        // lesser failure matters too: a self-caused disturbance would make every turn
+        // pay for a verify look at its own echo.
         val clock = FakeClock()
         val store = drivingStore(clock)
 
@@ -69,10 +87,11 @@ class ControlLockStoreTest {
         store.onObservedEvent()
 
         assertFalse("AURA paused on its own tap", store.isPausedByHuman)
+        assertNull("AURA flagged its own tap as a user touch", store.consumeTouchDisturbance())
     }
 
     @Test
-    fun `AURA's own scroll does not pause AURA while the fling settles`() {
+    fun `AURA's own scroll does not disturb while the fling settles`() {
         // The reported bug. A scroll's echo outlives a tap's by seconds, so attributing it
         // with a tap-sized window let AURA's own fling read as a human flicking the screen.
         val clock = FakeClock()
@@ -84,10 +103,11 @@ class ControlLockStoreTest {
         store.onObservedEvent()
 
         assertFalse("AURA paused on its own scrolling", store.isPausedByHuman)
+        assertNull(store.consumeTouchDisturbance())
     }
 
     @Test
-    fun `a touch after AURA's gesture has settled does pause`() {
+    fun `a touch after AURA's gesture has settled disturbs but does not pause`() {
         val clock = FakeClock()
         val store = drivingStore(clock)
         store.noteDispatch()
@@ -95,13 +115,46 @@ class ControlLockStoreTest {
         clock.now += SelfActionWindow.ActionKind.TAP.settleMs + 1
         store.onObservedEvent()
 
-        assertTrue(store.isPausedByHuman)
+        assertFalse(store.isPausedByHuman)
+        assertEquals(clock.now, store.consumeTouchDisturbance())
     }
+
+    @Test
+    fun `repeated touches consume as one disturbance at the latest time`() {
+        val clock = FakeClock()
+        val store = drivingStore(clock)
+
+        store.onHumanTouch()
+        clock.now += 2_000
+        store.onHumanTouch()
+        clock.now += 2_000
+        store.onObservedEvent()
+
+        assertFalse(store.isPausedByHuman)
+        assertEquals(clock.now, store.consumeTouchDisturbance())
+        assertNull(store.consumeTouchDisturbance())
+    }
+
+    @Test
+    fun `a disturbance does not leak into the next run`() {
+        // The run ended (or finished on end_session) before its loop consumed the flag.
+        // The next run must not open with a phantom "user touched the screen".
+        val store = drivingStore(FakeClock())
+        store.onHumanTouch()
+
+        store.noteLocalRunFinished()
+        store.noteLocalRunStarted()
+
+        assertNull(store.consumeTouchDisturbance())
+    }
+
+    // ── Explicit pause: unchanged, either holder, never auto-expires ─────────
 
     @Test
     fun `resuming gives the lock back`() {
         val store = drivingStore(FakeClock())
-        store.onObservedEvent()
+        store.pause()
+        assertTrue(store.isPausedByHuman)
 
         store.resume()
 
@@ -115,63 +168,33 @@ class ControlLockStoreTest {
         // the user was still typing.
         val clock = FakeClock()
         val store = drivingStore(clock)
-        store.onObservedEvent()
+        store.pause()
 
         store.noteDispatch()
         clock.now += 10
         store.onObservedEvent()
 
         assertTrue(store.isPausedByHuman)
-    }
-
-    // ── Arming: the lock only means something while somebody drives ──────────
-
-    @Test
-    fun `an idle phone cannot be paused by ordinary use`() {
-        // THE headline bug: "I open the overlay and it says paused." A person using their
-        // phone emits VIEW_CLICKED every few seconds; each one re-armed the idle countdown,
-        // so the lock engaged during ordinary use and the 30 s release could never fire.
-        // By the time the user opened AURA to ask for something, AURA was already paused —
-        // on nothing at all.
-        val store = ControlLockStore(FakeClock())
-
-        repeat(10) { store.onObservedEvent() }
-
-        assertFalse("an idle AURA paused itself on the user living their life", store.isPausedByHuman)
+        assertNull(store.consumeTouchDisturbance())
     }
 
     @Test
-    fun `a finished run disarms the trigger`() {
-        val store = drivingStore(FakeClock())
-        store.noteLocalRunFinished()
-
-        store.onObservedEvent()
-
-        assertFalse(store.isPausedByHuman)
-    }
-
-    @Test
-    fun `a remote MCP client counts as driving`() {
-        // The case the spec cared about most: the user's PC keeps firing tool calls into a
-        // phone they just picked up. There is no local run here at all.
-        val store = ControlLockStore(FakeClock())
-        store.noteRemoteToolCall()
-
-        store.onObservedEvent()
-
-        assertTrue(store.isPausedByHuman)
-    }
-
-    @Test
-    fun `a remote client that stopped calling stops counting as driving`() {
+    fun `touching during an explicit pause neither clears it nor loses the disturbance`() {
+        // Pause pill pressed, then the user pokes the screen, then resumes: the pause
+        // must hold throughout, and on resume the loop still gets told the screen may
+        // have changed under it — that verify is exactly what the disturbance is for.
         val clock = FakeClock()
-        val store = ControlLockStore(clock)
-        store.noteRemoteToolCall()
+        val store = drivingStore(clock)
+        store.pause()
 
-        clock.now += ControlLockStore.REMOTE_DRIVING_WINDOW_MS
-        store.onObservedEvent()
+        clock.now += 5_000
+        store.onHumanTouch()
+        assertTrue("a touch cleared an explicit pause", store.isPausedByHuman)
+        assertTrue(store.isPausedExplicitly)
 
+        store.resume()
         assertFalse(store.isPausedByHuman)
+        assertEquals(clock.now, store.consumeTouchDisturbance())
     }
 
     @Test
@@ -184,20 +207,7 @@ class ControlLockStoreTest {
         store.pause()
 
         assertTrue(store.isPausedByHuman)
-    }
-
-    // ── Releasing ────────────────────────────────────────────────────────────
-
-    @Test
-    fun `a pause releases itself once the human has clearly stopped`() {
-        val clock = FakeClock()
-        val store = drivingStore(clock)
-        store.onObservedEvent()
-        assertTrue(store.isPausedByHuman)
-
-        clock.now += ControlLockStore.AUTO_RESUME_AFTER_MS
-
-        assertFalse("the lock latched with no way back", store.isPausedByHuman)
+        assertTrue(store.isPausedExplicitly)
     }
 
     @Test
@@ -220,22 +230,216 @@ class ControlLockStoreTest {
         assertTrue("the Pause button would have flipped back on its own", store.pausedByHuman.value)
     }
 
+    // ── Arming: the trigger only means something while somebody drives ───────
+
+    @Test
+    fun `an idle phone cannot be paused by ordinary use`() {
+        // THE headline bug: "I open the overlay and it says paused." A person using their
+        // phone emits VIEW_CLICKED every few seconds; each one re-armed the idle countdown,
+        // so the lock engaged during ordinary use and the 30 s release could never fire.
+        // By the time the user opened AURA to ask for something, AURA was already paused —
+        // on nothing at all.
+        val store = ControlLockStore(FakeClock())
+
+        repeat(10) { store.onObservedEvent() }
+        store.onHumanTouch()
+
+        assertFalse("an idle AURA paused itself on the user living their life", store.isPausedByHuman)
+        assertNull(store.consumeTouchDisturbance())
+    }
+
+    @Test
+    fun `a finished run disarms the trigger`() {
+        val store = drivingStore(FakeClock())
+        store.noteLocalRunFinished()
+
+        store.onObservedEvent()
+        store.onHumanTouch()
+
+        assertFalse(store.isPausedByHuman)
+        assertNull(store.consumeTouchDisturbance())
+    }
+
+    // ── Remote-only: inferred touch still pauses ─────────────────────────────
+
+    @Test
+    fun `a remote MCP client counts as driving and touch still pauses it`() {
+        // The case the spec cared about most: the user's PC keeps firing tool calls into a
+        // phone they just picked up. There is no local run here at all, and no local loop
+        // to verify-and-continue — so the original pause stands.
+        val store = remoteDrivingStore(FakeClock())
+
+        store.onObservedEvent()
+
+        assertTrue(store.isPausedByHuman)
+        assertNull("remote pause must not also queue a local disturbance", store.consumeTouchDisturbance())
+    }
+
+    @Test
+    fun `a real finger pauses a remote-only client too`() {
+        val store = remoteDrivingStore(FakeClock())
+
+        store.onHumanTouch()
+
+        assertTrue(store.isPausedByHuman)
+        assertNull(store.consumeTouchDisturbance())
+    }
+
+    @Test
+    fun `a remote client that stopped calling stops counting as driving`() {
+        val clock = FakeClock()
+        val store = remoteDrivingStore(clock)
+
+        clock.now += ControlLockStore.REMOTE_DRIVING_WINDOW_MS
+        store.onObservedEvent()
+        store.onHumanTouch()
+
+        assertFalse(store.isPausedByHuman)
+        assertNull(store.consumeTouchDisturbance())
+    }
+
+    @Test
+    fun `when local and remote drive at once the local run wins and touch does not pause`() {
+        // The holders are separable, but a single touch cannot both pause and not pause.
+        // The owner can see the local task and explicitly pause it; the remote client
+        // riding along is refused only by that explicit pause, not by the touch.
+        val store = drivingStore(FakeClock())
+        store.noteRemoteToolCall()
+
+        store.onHumanTouch()
+
+        assertFalse(store.isPausedByHuman)
+        assertTrue(store.consumeTouchDisturbance() != null)
+    }
+
+    @Test
+    fun `an inferred remote pause releases itself once the human has clearly stopped`() {
+        val clock = FakeClock()
+        val store = remoteDrivingStore(clock)
+        store.onObservedEvent()
+        assertTrue(store.isPausedByHuman)
+
+        clock.now += ControlLockStore.AUTO_RESUME_AFTER_MS
+
+        assertFalse("the lock latched with no way back", store.isPausedByHuman)
+    }
+
     @Test
     fun `resuming after an explicit pause re-arms the ordinary idle release`() {
         // The explicit flag must not be sticky: once the user resumes, a LATER pause
-        // inferred from a touch has to expire normally again.
+        // inferred from a touch (remote-only) has to expire normally again.
         val clock = FakeClock()
-        val store = drivingStore(clock)
+        val store = remoteDrivingStore(clock)
         store.pause()
         store.resume()
 
         clock.now += ControlLockStore.RESUME_GRACE_MS
+        store.noteRemoteToolCall()
         store.onObservedEvent()
         assertTrue(store.isPausedByHuman)
 
         clock.now += ControlLockStore.AUTO_RESUME_AFTER_MS
 
         assertFalse("an explicit pause permanently disabled the idle release", store.isPausedByHuman)
+    }
+
+    @Test
+    fun `a remote pause holds while the human is still active`() {
+        val clock = FakeClock()
+        val store = remoteDrivingStore(clock)
+        store.onObservedEvent()
+
+        clock.now += ControlLockStore.AUTO_RESUME_AFTER_MS - 1
+
+        assertTrue(store.isPausedByHuman)
+    }
+
+    @Test
+    fun `each fresh human signal extends a remote pause`() {
+        // Someone using their phone for two minutes must not have a PC resume driving
+        // underneath them at the thirty-second mark. The countdown restarts on every touch.
+        // The client keeps calling (and being refused), which keeps it "driving".
+        val clock = FakeClock()
+        val store = remoteDrivingStore(clock)
+        store.onObservedEvent()
+
+        repeat(5) {
+            clock.now += ControlLockStore.AUTO_RESUME_AFTER_MS - 1
+            assertTrue(store.isPausedByHuman)
+            store.noteRemoteToolCall()
+            store.onObservedEvent()
+        }
+
+        assertTrue(store.isPausedByHuman)
+    }
+
+    @Test
+    fun `a remote pause expires on its own, with nobody reading the getter`() {
+        // The other half of "it says paused". The Pause pill's visibility comes from the
+        // StateFlow, but the release used to live ONLY inside the isPausedByHuman getter —
+        // and while paused every tool call is refused, so the agent stops calling tools and
+        // nothing reads it. The pill therefore stayed on screen indefinitely after the user
+        // put the phone down: an expiry that structurally could not run when it was needed.
+        //
+        // Note this test never touches isPausedByHuman. That is the point.
+        val clock = FakeClock()
+        val scope = TestScope()
+        val store = remoteDrivingStore(clock, scope)
+        store.onObservedEvent()
+        assertTrue(store.pausedByHuman.value)
+
+        clock.now += ControlLockStore.AUTO_RESUME_AFTER_MS
+        scope.advanceTimeBy(ControlLockStore.AUTO_RESUME_AFTER_MS + 1)
+        scope.runCurrent()
+
+        assertFalse("the Pause pill would still be on screen", store.pausedByHuman.value)
+    }
+
+    @Test
+    fun `an expired remote pause is released for observers too and not just readers`() {
+        val clock = FakeClock()
+        val store = remoteDrivingStore(clock)
+        store.onObservedEvent()
+
+        clock.now += ControlLockStore.AUTO_RESUME_AFTER_MS
+        store.isPausedByHuman
+
+        assertFalse(store.pausedByHuman.value)
+    }
+
+    @Test
+    fun `the pause is observable so the UI can react`() {
+        // The spec requires the status pill to HIDE and the Pause pill to appear the
+        // moment this flips. Polling a boolean would make that lag visibly.
+        val store = drivingStore(FakeClock())
+
+        store.pause()
+
+        assertTrue(store.pausedByHuman.value)
+    }
+
+    @Test
+    fun `an explicit resume survives a screen that keeps emitting events`() {
+        // Without a grace period an auto-advancing carousel re-flags a disturbance the
+        // instant the user taps Resume (and re-pauses a remote client, with no way out:
+        // every tool call refused, so it cannot even leave the screen causing it). The
+        // Resume tap itself is also a real touch the overlay reports.
+        val clock = FakeClock()
+        val store = drivingStore(clock)
+        store.pause()
+
+        store.resume()
+        clock.now += ControlLockStore.RESUME_GRACE_MS - 1
+        store.onObservedEvent()
+        store.onHumanTouch()
+
+        assertFalse(store.isPausedByHuman)
+        assertNull("the Resume tap flagged itself as a disturbance", store.consumeTouchDisturbance())
+
+        // …and a genuine touch after the grace still registers.
+        clock.now += 1
+        store.onHumanTouch()
+        assertEquals(clock.now, store.consumeTouchDisturbance())
     }
 
     @Test
@@ -251,95 +455,6 @@ class ControlLockStoreTest {
 
         store.noteLocalRunFinished()
         assertFalse("the controls would outlive the run", store.localRunning.value)
-    }
-
-    @Test
-    fun `a pause holds while the human is still active`() {
-        val clock = FakeClock()
-        val store = drivingStore(clock)
-        store.onObservedEvent()
-
-        clock.now += ControlLockStore.AUTO_RESUME_AFTER_MS - 1
-
-        assertTrue(store.isPausedByHuman)
-    }
-
-    @Test
-    fun `each fresh human signal extends the pause`() {
-        // Someone using their phone for two minutes must not have AURA resume underneath
-        // them at the thirty-second mark. The countdown restarts on every touch.
-        val clock = FakeClock()
-        val store = drivingStore(clock)
-        store.onObservedEvent()
-
-        repeat(5) {
-            clock.now += ControlLockStore.AUTO_RESUME_AFTER_MS - 1
-            assertTrue(store.isPausedByHuman)
-            store.onObservedEvent()
-        }
-
-        assertTrue(store.isPausedByHuman)
-    }
-
-    @Test
-    fun `the pause expires on its own, with nobody reading the getter`() {
-        // The other half of "it says paused". The Pause pill's visibility comes from the
-        // StateFlow, but the release used to live ONLY inside the isPausedByHuman getter —
-        // and while paused every tool call is refused, so the agent stops calling tools and
-        // nothing reads it. The pill therefore stayed on screen indefinitely after the user
-        // put the phone down: an expiry that structurally could not run when it was needed.
-        //
-        // Note this test never touches isPausedByHuman. That is the point.
-        val clock = FakeClock()
-        val scope = TestScope()
-        val store = drivingStore(clock, scope)
-        store.onObservedEvent()
-        assertTrue(store.pausedByHuman.value)
-
-        clock.now += ControlLockStore.AUTO_RESUME_AFTER_MS
-        scope.advanceTimeBy(ControlLockStore.AUTO_RESUME_AFTER_MS + 1)
-        scope.runCurrent()
-
-        assertFalse("the Pause pill would still be on screen", store.pausedByHuman.value)
-    }
-
-    @Test
-    fun `an expired pause is released for observers too and not just readers`() {
-        val clock = FakeClock()
-        val store = drivingStore(clock)
-        store.onObservedEvent()
-
-        clock.now += ControlLockStore.AUTO_RESUME_AFTER_MS
-        store.isPausedByHuman
-
-        assertFalse(store.pausedByHuman.value)
-    }
-
-    @Test
-    fun `the pause is observable so the UI can react`() {
-        // The spec requires the status pill to HIDE and the Pause pill to appear the
-        // moment this flips. Polling a boolean would make that lag visibly.
-        val store = drivingStore(FakeClock())
-
-        store.onObservedEvent()
-
-        assertTrue(store.pausedByHuman.value)
-    }
-
-    @Test
-    fun `an explicit resume survives a screen that keeps emitting events`() {
-        // Without a grace period an auto-advancing carousel re-pauses the instant the user
-        // taps Resume, and there is no way out at all: every tool call is refused, so the
-        // agent cannot even leave the screen causing it.
-        val clock = FakeClock()
-        val store = drivingStore(clock)
-        store.onObservedEvent()
-
-        store.resume()
-        clock.now += ControlLockStore.RESUME_GRACE_MS - 1
-        store.onObservedEvent()
-
-        assertFalse(store.isPausedByHuman)
     }
 
     // ── The paused task ──────────────────────────────────────────────────────
@@ -367,7 +482,7 @@ class ControlLockStoreTest {
     // ── Chained attribution at store level (2026-08-05) ──────────────────────
 
     @Test
-    fun `a tap whose screen keeps repainting does not pause the agent`() {
+    fun `a tap whose screen keeps repainting does not disturb the agent`() {
         // The 2026-08-05 device regression. Tap Save at t=1000; the new screen paints for
         // ~2.5s emitting events every 300ms. Every one of those was read as a human, so
         // the three end_session calls that followed were all refused.
@@ -381,10 +496,11 @@ class ControlLockStoreTest {
         }
 
         assertFalse("AURA paused itself on its own tap's repaint", store.isPausedByHuman)
+        assertNull("AURA flagged its own repaint as a user touch", store.consumeTouchDisturbance())
     }
 
     @Test
-    fun `a real touch after the screen settles still pauses the agent`() {
+    fun `a real touch after the screen settles still registers as a disturbance`() {
         // The invariant that must survive the fix: ties break toward the human. The gap
         // has to clear TAP's own 800ms grace as well as the quiet window, or the grace is
         // what is being tested rather than the chain.
@@ -399,11 +515,12 @@ class ControlLockStoreTest {
         clock.now = 1_600 + SelfActionWindow.QUIET_GAP_MS + 1
         store.onObservedEvent()              // device went quiet, then something happened
 
-        assertTrue("a genuine touch was swallowed", store.isPausedByHuman)
+        assertFalse(store.isPausedByHuman)
+        assertEquals("a genuine touch was swallowed", clock.now, store.consumeTouchDisturbance())
     }
 
     @Test
-    fun `the real WhatsApp new-group tap, replayed from device timings, does not pause`() {
+    fun `the real WhatsApp new-group tap, replayed from device timings, does not disturb`() {
         // Not a synthetic sequence — these are the sinceDispatch values ControlLockDiagnostics
         // recorded on CPH2661 (2026-08-05) after AURA tapped WhatsApp's new-group button, up
         // to and including the SCROLLED event that paused the agent.
@@ -431,10 +548,11 @@ class ControlLockStoreTest {
         store.onObservedEvent(isHumanSignal = true)
 
         assertFalse("AURA paused on its own new-group tap", store.isPausedByHuman)
+        assertNull(store.consumeTouchDisturbance())
     }
 
     @Test
-    fun `ambient churn alone can never pause the agent`() {
+    fun `ambient churn alone can never disturb or pause the agent`() {
         // The other direction: a non-human event that is ALSO not AURA's echo — a background
         // app repainting long after the last action — must do nothing at all. Without this,
         // widening the call site to every event would turn ordinary system noise into pauses.
@@ -446,25 +564,28 @@ class ControlLockStoreTest {
         store.onObservedEvent(isHumanSignal = false)
 
         assertFalse("ambient churn paused the agent", store.isPausedByHuman)
+        assertNull(store.consumeTouchDisturbance())
     }
 
     // ── Real touch signal (2026-08-05) ───────────────────────────────────────
 
     @Test
-    fun `a real finger on the glass pauses the agent`() {
+    fun `a real finger on the glass disturbs a local run but does not pause it`() {
         // The whole point of the touch overlay: this is an actual hardware touch reported
         // by FLAG_WATCH_OUTSIDE_TOUCH, not an accessibility event we have to guess about.
-        // No inference, no timing window, no "is a settling list a person?".
+        // No inference, no timing window, no "is a settling list a person?". Since v16 it
+        // flags a disturbance for the loop to verify against instead of pausing the task.
         val clock = FakeClock()
         val store = drivingStore(clock)
 
         store.onHumanTouch()
 
-        assertTrue(store.isPausedByHuman)
+        assertFalse("touch paused a local run", store.isPausedByHuman)
+        assertEquals(clock.now, store.consumeTouchDisturbance())
     }
 
     @Test
-    fun `a touch AURA itself injected does not pause it`() {
+    fun `a touch AURA itself injected does not disturb it`() {
         // dispatchGesture injects at the input layer, so AURA's own taps reach the overlay
         // as touches too. Unlike the accessibility-event path this is easy to attribute:
         // an injected touch lands AT dispatch time, not 1400ms later during a repaint.
@@ -476,6 +597,7 @@ class ControlLockStoreTest {
         store.onHumanTouch()
 
         assertFalse("AURA paused on its own injected tap", store.isPausedByHuman)
+        assertNull(store.consumeTouchDisturbance())
     }
 
     @Test
@@ -486,13 +608,14 @@ class ControlLockStoreTest {
         store.onHumanTouch()
 
         assertFalse(store.isPausedByHuman)
+        assertNull(store.consumeTouchDisturbance())
     }
 
     @Test
     fun `a touch well after AURA's action is a person, however long the screen churns`() {
         // The contrast with the event path that caused 13 false pauses: a genuine touch
-        // 3 seconds after a tap pauses immediately. There is no repaint to confuse it with,
-        // because a repaint does not produce a touch.
+        // 3 seconds after a tap registers immediately. There is no repaint to confuse it
+        // with, because a repaint does not produce a touch.
         val clock = FakeClock()
         val store = drivingStore(clock)
         store.noteDispatch(SelfActionWindow.ActionKind.TAP)
@@ -500,7 +623,8 @@ class ControlLockStoreTest {
         clock.now += 3_000
         store.onHumanTouch()
 
-        assertTrue(store.isPausedByHuman)
+        assertFalse(store.isPausedByHuman)
+        assertEquals(clock.now, store.consumeTouchDisturbance())
     }
 
     @Test
