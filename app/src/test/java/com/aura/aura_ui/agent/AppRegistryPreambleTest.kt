@@ -46,9 +46,18 @@ class AppRegistryPreambleTest {
     }
 
     @Test
-    fun `long inventories are capped and the cap is stated`() {
-        val apps = (1..80).map { app("App$it", "com.example.app$it") }
+    fun `a 64 app phone is listed in full`() {
+        // Cap is 90: the user's whole inventory fits, nothing hidden.
+        val apps = (1..64).map { app("App$it", "com.example.app$it") }
         val note = AppRegistryPreamble.forApps(apps)!!
-        assertTrue("more apps not listed" in note)
+        assertTrue("App64" in note)
+        assertTrue("more apps not listed" !in note)
+    }
+
+    @Test
+    fun `long inventories are capped and the cap is stated`() {
+        val apps = (1..120).map { app("App$it", "com.example.app$it") }
+        val note = AppRegistryPreamble.forApps(apps)!!
+        assertTrue("30 more apps not listed" in note)
     }
 }
