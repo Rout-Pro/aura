@@ -278,13 +278,28 @@ object AiNewsDigest {
         "आज की ai खबर बताओ", "ai खबर बताओ",
     )
 
+    /** Devanagari words appearing in [COMMAND_PHRASES], folded to Roman. */
+    private val DEVANAGARI_FOLD = mapOf(
+        "आज" to "aaj", "की" to "ki", "एआई" to "ai", "खबर" to "khabar",
+        "खबरें" to "khabrein", "ताज़ा" to "taaza", "ताजा" to "taaza",
+        "बताओ" to "batao", "सुनाओ" to "sunao", "दिखाओ" to "dikhao",
+        "मुझे" to "mujhe",
+    )
+
     /**
      * True when [rawUtterance] is an AI-news request. Normalisation is
      * deliberately small (case, punctuation, common fillers) so the
      * parser team can also call it on already-normalised text.
      */
     fun matchesAiNewsCommand(rawUtterance: String): Boolean {
-        var text = rawUtterance.lowercase()
+        // Fold the Devanagari words of these phrases to Roman first: the
+        // command parser half-folds before calling here ("आज की एआई खबर
+        // बताओ" arrives as "aaj ki ai खबर batao"), and a direct call may
+        // carry full Devanagari. Both must land on the Roman phrases.
+        val folded = rawUtterance.split(' ').joinToString(" ") { token ->
+            DEVANAGARI_FOLD[token] ?: token
+        }
+        var text = folded.lowercase()
             .replace(Regex("[.,!?।]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()

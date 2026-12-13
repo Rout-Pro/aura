@@ -154,8 +154,6 @@ object ElevenLabsSpeaker {
     private const val TAG = "ElevenLabsSpeaker"
     private const val MODEL = "eleven_multilingual_v2"
     private const val MAX_CHUNK_CHARS = 1500
-    /** First chunk cap: one short sentence downloads fast, so speech starts sooner. */
-    private const val FIRST_CHUNK_CHARS = 280
     /** Prefetched sentence downloads kept warm; beyond this, prefetch is skipped. */
     private const val MAX_PREFETCH = 4
     private const val MAX_AUDIO_BYTES = 25 * 1024 * 1024
@@ -479,24 +477,23 @@ object ElevenLabsSpeaker {
 
     /**
      * Sentence-packed chunks under the API's per-request limit; markdown stripped.
-     * The first chunk is capped small ([FIRST_CHUNK_CHARS]) so the first
-     * sentence starts speaking after a short download while [speak] prefetches
-     * the rest behind playback — a long reply no longer waits for one giant
-     * download before making a sound.
+     * The first chunk is the first sentence alone, so speech starts after
+     * one short download while [speak] prefetches the rest behind playback
+     * — a long reply no longer waits for one giant download before making
+     * a sound.
      */
     internal fun chunk(text: String): List<String> {
         val sentences = SentenceSplitter.splitAll(text)
         if (sentences.isEmpty()) return emptyList()
         val out = mutableListOf<String>()
         var current = StringBuilder()
-        fun cap() = if (out.isEmpty()) FIRST_CHUNK_CHARS else MAX_CHUNK_CHARS
         fun flushCurrent() {
             if (current.isNotEmpty()) {
                 out += current.toString()
                 current = StringBuilder()
             }
         }
-        for (sentence in sentences) {
+        for ((index, sentence) in sentences.withIndex()) {
             // A single sentence over the hard cap is cut at clause/word breaks.
             var rest = sentence
             while (rest.length > MAX_CHUNK_CHARS) {
@@ -510,11 +507,15 @@ object ElevenLabsSpeaker {
                 out += rest.substring(0, cut).trim()
                 rest = rest.substring(cut).trim()
             }
-            if (current.isNotEmpty() && current.length + 1 + rest.length > cap()) {
+            if (current.isNotEmpty() && current.length + 1 + rest.length > MAX_CHUNK_CHARS) {
                 flushCurrent()
             }
             if (current.isNotEmpty()) current.append(' ')
             current.append(rest)
+            // The first chunk is the first sentence alone, so speech
+            // starts after one short download; packing more sentences
+            // into it only delays the start.
+            if (index == 0 && sentences.size > 1) flushCurrent()
         }
         flushCurrent()
         if (out.size > MAX_CHUNKS) {

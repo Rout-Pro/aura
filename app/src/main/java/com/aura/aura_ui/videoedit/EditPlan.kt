@@ -304,18 +304,27 @@ object TitleSuggester {
         "par", "kya", "nahi", "mera", "meri", "hum", "tum", "main", "kar", "karo",
     )
 
+    /** Camera/app default names: a known prefix plus only digits/spaces. */
+    private val GENERIC_FILENAME = Regex(
+        "(?i)(vid|img|dsc|mov|pxl|photo|image|video|screenshot|screenrecording)[\\s_\\-]*\\d*",
+    )
+
     fun suggest(sourceName: String, captionText: String, vertical: Boolean): Suggestion {
         val fromName = sourceName.substringBeforeLast('.')
             .replace(Regex("[_\\-]+"), " ")
             .replace(Regex("\\s+"), " ").trim()
-        val words = (captionText.lowercase().split(Regex("[^a-z0-9]+")) +
-            fromName.lowercase().split(Regex("[^a-z0-9]+")))
+        // A generic camera filename ("VID 2026", "IMG 0042") carries no
+        // subject — neither its title nor its words may be suggested.
+        val genericName = GENERIC_FILENAME.matches(fromName)
+        val nameWords = if (genericName) emptyList()
+            else fromName.lowercase().split(Regex("[^a-z0-9]+"))
+        val words = (captionText.lowercase().split(Regex("[^a-z0-9]+")) + nameWords)
             .filter { it.length >= 3 && it !in STOP && it.any { c -> c.isLetter() } }
         val keywords = words.groupingBy { it }.eachCount().entries
             .sortedByDescending { it.value }.map { it.key }.distinct().take(6)
 
         val titles = mutableListOf<String>()
-        if (fromName.length in 4..70 && fromName.any { it.isLetter() }) {
+        if (!genericName && fromName.length in 4..70 && fromName.any { it.isLetter() }) {
             titles += fromName.replaceFirstChar { it.uppercase() }
         }
         if (keywords.size >= 2) {

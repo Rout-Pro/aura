@@ -14,8 +14,10 @@ object LogRedactor {
         """(?i)\b(api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|password|passphrase|secret|authorization|otp|pin)\b(\s*[:=]\s*"?)([^\s"',}\]]+)""",
     )
     private val BEARER = Regex("""(?i)\bBearer\s+[A-Za-z0-9._\-+/=]{8,}""")
-    // Telegram bot tokens: <digits>:<35-ish url-safe chars>.
-    private val TELEGRAM_TOKEN = Regex("""\b\d{6,}:[A-Za-z0-9_\-]{30,}\b""")
+    // Telegram bot tokens: <digits>:<35-ish url-safe chars>. No \b before
+    // the digits: in api.telegram.org/bot<token>/... the digits follow
+    // "bot" directly, so there is no word boundary to anchor on.
+    private val TELEGRAM_TOKEN = Regex("""(?<!\d)\d{6,}:[A-Za-z0-9_\-]{30,}\b""")
     // Well-known provider key shapes (OpenAI/Groq/Google-style prefixes).
     private val PROVIDER_KEY = Regex("""\b(sk|gsk|AIza)[A-Za-z0-9_\-]{16,}\b""")
     // URL query values that commonly carry credentials.

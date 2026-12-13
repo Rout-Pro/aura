@@ -199,8 +199,10 @@ object EcosystemLogic {
                 run.copy(
                     status = WorkflowRunStatus.FAILED.name,
                     finishedAtEpochMs = nowEpochMs,
-                    log = run.log + "Interrupted: the app process ended during this run, " +
-                        "so it did not finish. Retry the workflow to run it again.",
+                    // Parentheses matter: List + String + String would
+                    // append two separate log entries.
+                    log = run.log + ("Interrupted: the app process ended during this run, " +
+                        "so it did not finish. Retry the workflow to run it again."),
                 )
             } else {
                 run

@@ -103,8 +103,16 @@ class GateStateTest {
 
     /** The case hydrate exists for: the saved floor still applies to this old build. */
     @Test fun `a saved version floor blocks this build`() {
-        val inputs = GateInputs(minSupportedVersionCode = 200L, versionGateMessage = "update", updateUrl = "u")
-        assertEquals(GateState.VersionBlocked("update", "u"), evaluateGate(inputs, notBlocked, currentVersionCode = 150L))
+        // https URL: evaluateGate sanitises update links and drops
+        // anything that is not https, so a bare "u" would not survive.
+        val inputs = GateInputs(
+            minSupportedVersionCode = 200L, versionGateMessage = "update",
+            updateUrl = "https://example.com/release",
+        )
+        assertEquals(
+            GateState.VersionBlocked("update", "https://example.com/release"),
+            evaluateGate(inputs, notBlocked, currentVersionCode = 150L),
+        )
     }
 
     /** ...and stops applying the moment the user installs the update, before any fetch. */

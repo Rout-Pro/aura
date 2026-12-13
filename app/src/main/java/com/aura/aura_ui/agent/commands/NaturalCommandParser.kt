@@ -403,6 +403,13 @@ object NaturalCommandParser {
         if (segment in GAME_DUB_OFF_PHRASES) {
             return SegmentResult.Step(CommandStep.Commentary(on = false))
         }
+        // Bare "dubbing chalu karo" names no game/Hindi mode — it could
+        // mean dubbing a video, so it stays with the agent. Without this
+        // guard the generic open-app suffix ("<app> chalu karo") claims
+        // it as launching an app called "dubbing".
+        if (segment in BARE_DUBBING_PHRASES) {
+            return SegmentResult.Unknown
+        }
         if (segment in VIDEO_EDIT_PHRASES) {
             return SegmentResult.Step(CommandStep.VideoEdit)
         }
@@ -794,6 +801,12 @@ object NaturalCommandParser {
         "hindi dubbing band karo", "hindi dubbing band kar do",
         "game commentary band karo", "game commentary band kar do",
         "stop game dubbing", "stop hindi dubbing",
+    )
+
+    // Bare dubbing with a start verb: deliberately unclaimed (see above).
+    private val BARE_DUBBING_PHRASES = setOf(
+        "dubbing chalu karo", "dubbing chalu kar do", "dubbing shuru karo",
+        "dubbing on karo", "dubbing start karo", "start dubbing",
     )
 
     private val VIDEO_EDIT_PHRASES = setOf(
