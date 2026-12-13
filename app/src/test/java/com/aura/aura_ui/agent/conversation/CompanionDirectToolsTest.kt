@@ -14,11 +14,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The fast lane after the cutover: four instant device calls and nothing else.
+ * The fast lane after the cutover: open_app plus four instant device calls and nothing else.
  *
  * Web search, notifications and system intents used to be tested here. They moved behind
  * `ask_aura` — see [CompanionToolsTest] — because none of them is a sub-100 ms deterministic
- * device call. Their bridges are unchanged and still reached from the action plane.
+ * device call. Their bridges are unchanged and still reached from the action plane. open_app
+ * came back in v16: a registry lookup plus launch intent IS deterministic, needs no screen or
+ * accessibility, and the ask_aura route kept ending in "setup adhura" refusals.
  */
 class CompanionDirectToolsTest {
 
@@ -54,11 +56,22 @@ class CompanionDirectToolsTest {
         }
     }
 
+    private class FakeLauncher(
+        private val outcome: AppOpenOutcome,
+        var lastAppName: String? = null,
+    ) : AppLauncher {
+        override suspend fun open(appName: String): AppOpenOutcome {
+            lastAppName = appName
+            return outcome
+        }
+    }
+
     private fun tools(
         media: MediaBridge = FakeMedia(),
         ctx: DeviceContextProvider = FakeDeviceContext(sampleSnapshot()),
         controls: DeviceControls = FakeControls(),
-    ) = CompanionDirectTools(media, ctx, controls)
+        launcher: AppLauncher? = FakeLauncher(AppOpenOutcome.Opened("WhatsApp")),
+    ) = CompanionDirectTools(media, ctx, controls, launcher)
 
     private fun sampleSnapshot() = DeviceContextSnapshot(
         "3:00 PM", 50, false, null, null, true, false, false,
@@ -73,10 +86,60 @@ class CompanionDirectToolsTest {
     // ── ownership ─────────────────────────────────────────────────────────────
 
     @Test
-    fun `owns exactly the four instant device tools`() {
+    fun `owns open_app and exactly the four instant device tools`() {
         val t = tools()
-        listOf("device_context", "media_control", "device_settings", "device_action")
+        listOf("open_app", "device_context", "media_control", "device_settings", "device_action")
             .forEach { assertTrue("$it must be in the fast lane", t.handles(it)) }
+    }
+
+    // ── open_app ──────────────────────────────────────────────────────────────
+
+    @Test
+    fun `open_app launches by spoken name and reports the app open without a screen check`() = runTest {
+        val launcher = FakeLauncher(AppOpenOutcome.Opened("WhatsApp"))
+        val r = tools(launcher = launcher).call("open_app", args("app_name" to "whatsapp"))
+        assertFalse(r.isError)
+        assertEquals("whatsapp", launcher.lastAppName)
+        assertTrue(r.text.contains("Opened WhatsApp"))
+        assertTrue(r.text.contains("No screen check is needed"))
+    }
+
+    @Test
+    fun `open_app ambiguity asks which one instead of guessing`() = runTest {
+        val launcher = FakeLauncher(AppOpenOutcome.Ambiguous(listOf("Gallery", "Google Photos")))
+        val r = tools(launcher = launcher).call("open_app", args("app_name" to "photos"))
+        assertFalse("ambiguity is an answer, not a tool error", r.isError)
+        assertTrue(r.text.contains("Gallery"))
+        assertTrue(r.text.contains("Ask the user which one"))
+    }
+
+    @Test
+    fun `open_app not-installed is stated plainly and never blamed on setup`() = runTest {
+        val launcher = FakeLauncher(AppOpenOutcome.NotInstalled("Fakegram"))
+        val r = tools(launcher = launcher).call("open_app", args("app_name" to "Fakegram"))
+        assertFalse(r.isError)
+        assertTrue(r.text.contains("does not seem to be installed"))
+        assertTrue(r.text.contains("do not blame the screen or setup"))
+    }
+
+    @Test
+    fun `open_app launch failure surfaces as an error the model can speak`() = runTest {
+        val launcher = FakeLauncher(AppOpenOutcome.Failed("WhatsApp"))
+        val r = tools(launcher = launcher).call("open_app", args("app_name" to "WhatsApp"))
+        assertTrue(r.isError)
+        assertTrue(r.text.contains("did not open"))
+    }
+
+    @Test
+    fun `open_app without an app name is a model-readable error`() = runTest {
+        assertTrue(tools().call("open_app").isError)
+    }
+
+    @Test
+    fun `open_app unwired routes back through ask_aura instead of pretending`() = runTest {
+        val r = tools(launcher = null).call("open_app", args("app_name" to "WhatsApp"))
+        assertTrue(r.isError)
+        assertTrue(r.text.contains("ask_aura"))
     }
 
     /** Everything requiring judgment belongs to ask_aura now, not here. */
