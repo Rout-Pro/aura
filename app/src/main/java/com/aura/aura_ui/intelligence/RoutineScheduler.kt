@@ -218,6 +218,7 @@ object RoutineRunner {
 
     @SuppressLint("MissingPermission") // checked: areNotificationsEnabled()
     private fun notifyRoutine(context: Context, routine: SmartRoutine, detail: String) {
+        if (!com.aura.aura_ui.data.preferences.ThemeManager.notificationsEnabled(context)) return
         val nm = NotificationManagerCompat.from(context)
         if (!nm.areNotificationsEnabled()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
