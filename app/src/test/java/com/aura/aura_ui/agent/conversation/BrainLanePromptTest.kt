@@ -140,7 +140,7 @@ class BrainLanePromptTest {
         assertFalse(p.contains("You cannot see the screen yourself"))
         assertTrue(p.contains("Opening an app needs no screen and no accessibility"))
         assertTrue(p.contains("always PHONE"))
-        assertTrue(p.contains("that is normal"))
+        assertTrue(p.contains("installed-app list"))
         assertTrue(p.contains("never claim an app is not installed or the setup is incomplete"))
     }
 
