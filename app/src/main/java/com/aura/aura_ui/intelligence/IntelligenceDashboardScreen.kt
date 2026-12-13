@@ -161,7 +161,7 @@ fun IntelligenceDashboardScreen(
                 subtitle = if (settings.masterEnabled) {
                     "At most ${settings.frequency.maxPerDay} notification(s) a day, outside quiet hours."
                 } else {
-                    "AURA will not notify you proactively. Suggestions below are pull-only."
+                    "Iris will not notify you proactively. Suggestions below are pull-only."
                 },
                 trailing = {
                     MonoSwitch(
@@ -199,7 +199,7 @@ fun IntelligenceDashboardScreen(
         item {
             EmptyCard(
                 scheme,
-                "No suggestions right now. AURA only suggests from your own " +
+                "No suggestions right now. Iris only suggests from your own " +
                     "reminders, unfinished tasks, routines and projects — " +
                     "when there is nothing real to base one on, this stays empty.",
             )
@@ -1038,7 +1038,7 @@ private fun ProactiveSettingsSection(
         MonoDivider()
         CategoryToggle(
             scheme, "Memory permission", settings.memoryPermission,
-            "Let Intelligence read AURA's own memory and reminders.",
+            "Let Intelligence read Iris's own memory and reminders.",
         ) { on -> onUpdate { it.copy(memoryPermission = on) } }
         MonoDivider()
         CategoryToggle(
@@ -1156,7 +1156,7 @@ private fun PrivacySection(
     MonoCardGroup(scheme) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Text(
-                "Suggestions use only AURA's own reminders, tasks, history and " +
+                "Suggestions use only Iris's own reminders, tasks, history and " +
                     "routines. Other apps' notifications are never read. Screen or " +
                     "web content can never authorize an action — execution always " +
                     "needs your approval.",
@@ -1227,7 +1227,7 @@ private fun PrivacySection(
         ) {
             Text(
                 "Suggestions feedback, routines, projects, outcomes and proactive " +
-                    "settings will be removed from this device. AURA's main memory " +
+                    "settings will be removed from this device. Iris's main memory " +
                     "and reminders are not touched.",
                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                 color = LiquidGlass.InkDim,
