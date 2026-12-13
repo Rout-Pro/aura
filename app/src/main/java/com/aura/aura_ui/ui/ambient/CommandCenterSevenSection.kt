@@ -413,7 +413,7 @@ fun CommandCenterSevenSection(
                         AmbientEmptyState(
                             icon = Icons.Outlined.History,
                             title = "No recent activity",
-                            message = "What AURA does will be recorded here.",
+                            message = "What Iris does will be recorded here.",
                         )
                     } else {
                         activity.forEachIndexed { index, entry ->
@@ -520,7 +520,7 @@ fun CommandCenterSevenScreen(
 ) {
     AuraScreenScaffold(
         title = "Command Center 7.0",
-        subtitle = "Everything AURA runs, searchable in one place.",
+        subtitle = "Everything Iris runs, searchable in one place.",
         onBack = onBack,
         modifier = modifier,
     ) {
