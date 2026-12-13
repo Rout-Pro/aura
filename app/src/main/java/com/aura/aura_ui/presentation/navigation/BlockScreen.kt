@@ -69,7 +69,7 @@ fun BlockScreen(title: String, message: String, updateUrl: String?, scheme: Mono
                     }
                 } else {
                     Text(
-                        text = "Install the latest version from wherever you got AURA.",
+                        text = "Install the latest version from wherever you got Iris.",
                         color = scheme.textPrimary,
                     )
                 }
