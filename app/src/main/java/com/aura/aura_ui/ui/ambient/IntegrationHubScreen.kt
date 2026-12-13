@@ -127,7 +127,7 @@ fun IntegrationHubScreen(
             onDismiss = { disconnectToConfirm = null },
         ) {
             AmbientBody(
-                "AURA will lose access to this integration until you connect " +
+                "Iris will lose access to this integration until you connect " +
                     "it again. Nothing already saved on this phone is deleted.",
             )
         }
@@ -163,7 +163,7 @@ private fun IntegrationCard(
         AmbientBody(
             when {
                 integration.status == IntegrationStatus.UNTESTED ->
-                    "Not tested yet — AURA cannot say this works until a test runs."
+                    "Not tested yet — Iris cannot say this works until a test runs."
                 integration.lastTestedLabel != null ->
                     "Last tested ${integration.lastTestedLabel}."
                 integration.status == IntegrationStatus.CONNECTED ->
