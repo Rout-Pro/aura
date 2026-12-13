@@ -16,7 +16,12 @@ class ReconnectPolicyTest {
         assertEquals(2_000L, ReconnectPolicy.delayForMs(3))
         assertEquals(4_000L, ReconnectPolicy.delayForMs(4))
         assertEquals(8_000L, ReconnectPolicy.delayForMs(5))
-        assertEquals(8_000L, ReconnectPolicy.delayForMs(20))   // capped, never overflows
+        assertEquals(8_000L, ReconnectPolicy.delayForMs(7))    // capped, never overflows
+    }
+
+    @Test fun `after the max consecutive drops the interval stretches instead of storming`() {
+        assertEquals(30_000L, ReconnectPolicy.delayForMs(ReconnectPolicy.MAX_CONSECUTIVE_DROPS))
+        assertEquals(30_000L, ReconnectPolicy.delayForMs(20))
     }
 
     @Test fun `gives up after the max consecutive drops, not before`() {
