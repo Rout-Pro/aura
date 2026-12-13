@@ -454,7 +454,9 @@ object FeatureQueryParser {
 
         val feature = AuraFeatureCatalog.matchIn(n)
         val wantsEnable = ENABLE_WORDS.any { it in n }
-        if (wantsEnable && NEGATIONS.any { it in n }) {
+        // "Edge Light on mat karo" has no enable word ("on kar" is broken by
+        // "mat"), so negation is checked on its own when a feature is named.
+        if (NEGATIONS.any { it in n } && (wantsEnable || feature != null)) {
             // "don't turn on Edge Light" / "Edge Light on mat karo": the
             // enable words are present but negated — acknowledge, don't flip.
             return FeatureQuery.DeclinedEnable(feature)
