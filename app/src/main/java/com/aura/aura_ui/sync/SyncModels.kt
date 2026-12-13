@@ -23,7 +23,7 @@ import kotlinx.serialization.Serializable
 /** Cloud sync truth label. Shown verbatim wherever a UI mentions cloud sync. */
 object CloudSyncStatus {
     const val LABEL =
-        "NOT CONFIGURED — AURA has no cloud server or account yet. " +
+        "NOT CONFIGURED — Iris has no cloud server or account yet. " +
             "Devices exchange data only through an encrypted export file you move yourself."
     const val IS_CONFIGURED = false
 }
