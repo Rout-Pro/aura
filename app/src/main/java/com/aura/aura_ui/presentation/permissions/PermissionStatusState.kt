@@ -42,9 +42,12 @@ import kotlinx.coroutines.withContext
 data class PermissionStatuses(
     val granted: Map<String, Boolean>,
     val permanentlyDenied: Set<String>,
+    /** Ids where only some of a runtime group is granted — "Partially allowed", never ON. */
+    val partiallyGranted: Set<String> = emptySet(),
 ) {
     fun isGranted(id: String): Boolean = granted[id] == true
     fun isPermanentlyDenied(id: String): Boolean = id in permanentlyDenied
+    fun isPartiallyGranted(id: String): Boolean = id in partiallyGranted
 }
 
 @Composable
@@ -88,9 +91,20 @@ fun readPermissionStatuses(
             .filter { it.id in onlyIds }
             .associate { it.id to PermissionRegistry.isGrantedSafe(it, context) }
     }
+    val partial = PermissionRegistry.all
+        // Only multi-permission runtime groups can be partial; don't pay
+        // extra IPC re-checking binary/special permissions here.
+        .filter { it.runtimePermissions.size > 1 }
+        .filter { onlyIds == null || it.id in onlyIds }
+        .filter {
+            PermissionRegistry.grantState(it, context) == PermissionGrantState.PARTIAL
+        }
+        .map { it.id }
+        .toSet()
     return PermissionStatuses(
         granted = granted,
         permanentlyDenied = permanentlyDeniedIds(context, granted, onlyIds),
+        partiallyGranted = partial,
     )
 }
 
