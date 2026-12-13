@@ -2,6 +2,11 @@ package com.aura.aura_ui.presentation.components
 
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aura.aura_ui.personal.AssistantIdentity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -31,15 +36,18 @@ fun auraWordmarkStyle(fontSize: TextUnit = 22.sp): TextStyle = TextStyle(
     letterSpacing = fontSize * 0.09f,
 )
 
-/** The "Aura" wordmark. Colour is the caller's (canvas ink vs on-glass). */
+/** The assistant wordmark — the user-chosen name (v18), "Iris" by default. */
 @Composable
 fun AuraWordmark(
     color: Color,
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 22.sp,
 ) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { AssistantIdentity.hydrate(context) }
+    val assistantName by AssistantIdentity.name.collectAsStateWithLifecycle()
     Text(
-        text = "Iris",
+        text = assistantName,
         style = auraWordmarkStyle(fontSize),
         color = color,
         maxLines = 1,
