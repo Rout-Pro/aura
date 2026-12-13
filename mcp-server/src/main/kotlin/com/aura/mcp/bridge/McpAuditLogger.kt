@@ -42,7 +42,7 @@ interface McpAuditLogger {
      * Default no-op so existing implementations compile unchanged.
      *
      * @param event   what happened — see [ConnectionEventType]
-     * @param tokenId short client-token prefix (matches [TokenPrincipal.tokenId])
+     * @param tokenId short hash-derived client id (matches [TokenPrincipal.tokenId])
      * @param label   self-declared client name (display only)
      * @param host    self-declared PC host name (display only)
      * @param platform self-declared OS (display only)

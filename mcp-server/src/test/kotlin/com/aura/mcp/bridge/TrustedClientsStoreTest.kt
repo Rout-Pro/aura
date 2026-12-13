@@ -109,10 +109,14 @@ class TrustedClientsStoreTest {
     }
 
     @Test
-    fun `tokenId is a short prefix, never the full secret`() {
+    fun `tokenId is hash-derived, never any part of the secret`() {
         val s = store()
         s.approve("abcdefgh-full-secret-token", "Bridge", null, null, nowMillis = 1L)
-        assertEquals("abcdefgh", s.clients.value.single().tokenId)
+        val id = s.clients.value.single().tokenId
+        // First 8 hex of sha256(token) — stable for display/audit matching, but
+        // contains no token bytes (it used to be the token's own first 8 chars).
+        assertEquals("363dc4c5", id)
+        assertTrue(id !in "abcdefgh-full-secret-token")
     }
 
     @Test
@@ -126,5 +130,20 @@ class TrustedClientsStoreTest {
 
         persisted = """[{"token":"t1","toolsets":["CORE","FUTURE_GROUP"]}]"""
         assertEquals(setOf(Toolset.CORE), store().clients.value.single().enabledToolsets)
+    }
+
+    @Test
+    fun `re-approving a known token keeps its tool groups and first approval`() {
+        val s = store()
+        s.approve("t1", "PC", null, null, nowMillis = 10L)
+        s.setToolsets("t1", setOf(Toolset.CORE))
+        // Same token pairs again (PC reinstalled the bridge, user re-approves):
+        // the CORE-only restriction the user chose must not widen back to default.
+        s.approve("t1", "PC renamed", "host", "linux", nowMillis = 99L)
+        val client = s.clients.value.single()
+        assertEquals(setOf(Toolset.CORE), client.enabledToolsets)
+        assertEquals(10L, client.firstApprovedAt)
+        assertEquals(99L, client.lastConnectedAt)
+        assertEquals("PC renamed", client.label)
     }
 }

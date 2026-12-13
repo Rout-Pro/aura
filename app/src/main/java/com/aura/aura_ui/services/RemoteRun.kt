@@ -82,11 +82,11 @@ class RemoteRun internal constructor(
         // A card left up would sit over the screen the client is about to tap.
         _report.value = null
         val started = live == null
-        val run = live ?: Live(client?.takeIf { it.isNotBlank() } ?: "MCP client", clock()).also {
+        val run = live ?: Live(client?.trim()?.take(60)?.takeIf { it.isNotBlank() } ?: "MCP client", clock()).also {
             _active.value = true
             startIdleWatch()
         }
-        live = run.copy(pendingArgs = argsJson)
+        live = run.copy(pendingArgs = argsJson?.take(MAX_ARGS_CHARS))
         return started
     }
 
@@ -95,7 +95,7 @@ class RemoteRun internal constructor(
         val run = live ?: return
         lastCallMs = clock()
         if (toolName == END_SESSION) return
-        val result = CallToolResult(content = listOf(TextContent(outputSummary)), isError = !success)
+        val result = CallToolResult(content = listOf(TextContent(outputSummary.take(MAX_SUMMARY_CHARS))), isError = !success)
         val beat = runCatching {
             if (success) narrator.narrate(toolName, args(run.pendingArgs), result) else narrator.narrateFailure(result)
         }.getOrElse { Beat(AgentStatusRegistry.Kind.WORK, "Working…") }
@@ -103,7 +103,7 @@ class RemoteRun internal constructor(
         publish(beat.copy(headline = "${run.client} · step $steps"))
         live = run.copy(
             steps = steps,
-            recent = (run.recent + beat.text).distinct().takeLast(MAX_RECENT),
+            recent = (run.recent + beat.text.take(200)).distinct().takeLast(MAX_RECENT),
             pendingArgs = null,
         )
     }
@@ -180,10 +180,12 @@ class RemoteRun internal constructor(
     private fun reportOf(run: Live, outcome: Outcome, summary: String?, markdown: String?) = Report(
         outcome = outcome,
         client = run.client,
-        durationMs = clock() - run.startedAtMs,
+        // Clock changes must not produce a negative duration; client
+        // report text is untrusted and capped before it reaches the card.
+        durationMs = (clock() - run.startedAtMs).coerceAtLeast(0L),
         steps = run.steps,
-        summary = summary,
-        markdown = markdown,
+        summary = summary?.take(MAX_SUMMARY_CHARS),
+        markdown = markdown?.take(MAX_MARKDOWN_CHARS),
         recent = run.recent,
     )
 
@@ -232,6 +234,9 @@ class RemoteRun internal constructor(
 
     companion object {
         private const val END_SESSION = "end_session"
+        private const val MAX_ARGS_CHARS = 16_384
+        private const val MAX_SUMMARY_CHARS = 2_000
+        private const val MAX_MARKDOWN_CHARS = 20_000
         private const val MAX_RECENT = 6
 
         /** Matches `ControlLockStore.REMOTE_DRIVING_WINDOW_MS`: a minute without calls is gone. */

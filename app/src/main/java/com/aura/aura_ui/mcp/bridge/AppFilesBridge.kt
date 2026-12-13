@@ -53,7 +53,7 @@ class AppFilesBridge(context: Context) : FilesBridge {
                 .map { FileSearchResult(FileSearchResult.STATUS_OK, it, MEDIA_ONLY_NOTE) }
                 .getOrElse {
                     Log.w(TAG, "find_files query failed: ${it.message}")
-                    FileSearchResult(FileSearchResult.STATUS_OK, emptyList(), "query failed: ${it.message}")
+                    FileSearchResult(FileSearchResult.STATUS_QUERY_FAILED, emptyList(), "query failed: ${it.message}")
                 }
         }
 

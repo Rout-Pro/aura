@@ -166,15 +166,22 @@ object MacroCommands {
         return "\"${routine.name}\" routine mita diya, Boss. Uska schedule bhi band kar diya."
     }
 
-    /** Exact name first, then contains either way; ambiguous → first exact-ish. */
+    /**
+     * Exact name first, then a UNIQUE prefix, then a UNIQUE contains.
+     * Ambiguous or blank names return null: running or deleting the wrong
+     * routine because two names share a word is worse than asking again.
+     */
     internal fun findRoutine(context: Context, name: String): SmartRoutine? {
         IntelligenceStore.hydrate(context)
         val routines = IntelligenceStore.routines.value
         val needle = name.lowercase().trim()
-        return routines.firstOrNull { it.name.lowercase() == needle }
-            ?: routines.firstOrNull { it.name.lowercase().startsWith(needle) }
-            ?: routines.firstOrNull { needle in it.name.lowercase() }
-            ?: routines.firstOrNull { it.name.lowercase() in needle }
+        if (needle.length < 2) return null
+        routines.firstOrNull { it.name.lowercase() == needle }?.let { return it }
+        val prefix = routines.filter { it.name.lowercase().startsWith(needle) }
+        if (prefix.size == 1) return prefix.single()
+        if (prefix.size > 1) return null
+        val contains = routines.filter { needle in it.name.lowercase() }
+        return contains.singleOrNull()
     }
 
     // ── Tool proposals ───────────────────────────────────────────────────
@@ -213,8 +220,14 @@ object MacroCommands {
 
     /** The one approval path, shared by voice and the review screen. */
     fun approve(context: Context, proposal: ToolProposal): String {
+        // Re-read from the store: a stale UI copy of an already-decided
+        // proposal must not approve twice and create a duplicate routine.
+        MacroStore.hydrate(context)
+        val current = MacroStore.proposals.value.firstOrNull { it.id == proposal.id }
+            ?: return "\"${proposal.title}\" prastaav ab list mein nahi hai, Boss — " +
+                "kuch approve nahi kiya."
         val routine = ProposalGate.routineFor(
-            proposal,
+            current,
             routineId = UUID.randomUUID().toString(),
             nowEpochMs = System.currentTimeMillis(),
         ) ?: return "\"${proposal.title}\" prastaav approve nahi ho sakta — " +
@@ -223,7 +236,7 @@ object MacroCommands {
         RoutineScheduler.schedule(context, saved)
         MacroStore.save(
             context,
-            proposal.copy(
+            current.copy(
                 status = ProposalStatus.APPROVED.name,
                 routineId = saved.id,
             ),
@@ -246,12 +259,15 @@ object MacroCommands {
     }
 
     fun reject(context: Context, proposal: ToolProposal): String {
-        if (!ProposalGate.canReject(proposal)) {
+        MacroStore.hydrate(context)
+        val current = MacroStore.proposals.value.firstOrNull { it.id == proposal.id }
+            ?: return "\"${proposal.title}\" prastaav ab list mein nahi hai, Boss."
+        if (!ProposalGate.canReject(current)) {
             return "\"${proposal.title}\" prastaav pehle se decide ho chuka hai, Boss."
         }
         MacroStore.save(
             context,
-            proposal.copy(status = ProposalStatus.REJECTED.name),
+            current.copy(status = ProposalStatus.REJECTED.name),
         )
         status("Tool proposal rejected: ${proposal.title}")
         return "Theek hai Boss, \"${proposal.title}\" prastaav reject kar diya. " +

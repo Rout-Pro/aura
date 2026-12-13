@@ -253,12 +253,12 @@ class VisualFeedbackOverlayService : Service() {
     }
     
     private fun removeOverlays() {
-        try {
-            tapRippleOverlay?.let { windowManager?.removeView(it) }
-            hitlDialogOverlay?.let { windowManager?.removeView(it) }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error removing overlays", e)
-        }
+        // Independent removals: one failing removeView must not strand the
+        // other window while its field is nulled (leaked overlay).
+        runCatching { tapRippleOverlay?.let { windowManager?.removeView(it) } }
+            .onFailure { Log.e(TAG, "Error removing ripple overlay", it) }
+        runCatching { hitlDialogOverlay?.let { windowManager?.removeView(it) } }
+            .onFailure { Log.e(TAG, "Error removing HITL overlay", it) }
         tapRippleOverlay = null
         hitlDialogOverlay = null
         isOverlayAdded = false

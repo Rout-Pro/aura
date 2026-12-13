@@ -25,8 +25,12 @@ import kotlin.concurrent.withLock
  * inspectable; uncontended acquires on Android cost <100ns.
  */
 class RingBufferAuditLogger(
-    private val capacity: Int = DEFAULT_CAPACITY,
+    capacity: Int = DEFAULT_CAPACITY,
 ) : McpAuditLogger {
+
+    // A non-positive capacity used to crash on the first log() (modulo by zero /
+    // empty array); clamp instead of trusting every caller.
+    private val capacity: Int = capacity.coerceAtLeast(1)
 
     private val lock = ReentrantLock()
     private val buffer = arrayOfNulls<AuditEntry>(capacity)
@@ -46,12 +50,15 @@ class RingBufferAuditLogger(
     ) {
         val entry = AuditEntry(
             timestampMillis = System.currentTimeMillis(),
-            toolName = toolName,
-            tokenId = tokenId,
+            // Caps (v19): the ring is bounded by count, so each entry must be bounded
+            // by size too — an unbounded error string or label would let one call pin
+            // arbitrarily large text in memory and in the Activity Log UI.
+            toolName = toolName.take(MAX_TOOL_NAME_CHARS),
+            tokenId = tokenId?.take(MAX_TOKEN_ID_CHARS),
             success = success,
             scopeDenied = scopeDenied,
             durationMs = durationMs,
-            errorSummary = errorSummary,
+            errorSummary = errorSummary?.take(MAX_ERROR_CHARS),
         )
         lock.withLock {
             buffer[writeIndex] = entry
@@ -79,17 +86,20 @@ class RingBufferAuditLogger(
             ConnectionEventType.DENIED -> "client_denied"
             ConnectionEventType.DISCONNECTED -> "client_disconnected"
         }
-        when (event) {
-            ConnectionEventType.APPROVED -> com.aura.aura_ui.telemetry.AuraAnalytics.mcpPairing(approved = true)
-            ConnectionEventType.DENIED -> com.aura.aura_ui.telemetry.AuraAnalytics.mcpPairing(approved = false)
-            else -> Unit
+        // Analytics must never break the audit path (it runs inside approve/deny).
+        runCatching {
+            when (event) {
+                ConnectionEventType.APPROVED -> com.aura.aura_ui.telemetry.AuraAnalytics.mcpPairing(approved = true)
+                ConnectionEventType.DENIED -> com.aura.aura_ui.telemetry.AuraAnalytics.mcpPairing(approved = false)
+                else -> Unit
+            }
         }
         val who = label?.takeIf { it.isNotBlank() } ?: "client"
         val detail = if (origin.isNotBlank()) "$who ($origin)" else who
         val entry = AuditEntry(
             timestampMillis = System.currentTimeMillis(),
-            toolName = "$verb: $detail",
-            tokenId = tokenId,
+            toolName = "$verb: $detail".take(MAX_TOOL_NAME_CHARS),
+            tokenId = tokenId?.take(MAX_TOKEN_ID_CHARS),
             success = event != ConnectionEventType.DENIED,
             scopeDenied = event == ConnectionEventType.DENIED,
             durationMs = 0,
@@ -142,6 +152,9 @@ class RingBufferAuditLogger(
 
     companion object {
         private const val DEFAULT_CAPACITY = 500
+        private const val MAX_TOOL_NAME_CHARS = 160
+        private const val MAX_TOKEN_ID_CHARS = 64
+        private const val MAX_ERROR_CHARS = 500
     }
 }
 

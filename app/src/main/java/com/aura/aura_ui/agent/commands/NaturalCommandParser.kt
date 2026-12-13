@@ -172,6 +172,45 @@ sealed interface CommandStep {
      * refused above.
      */
     data class CameraVision(val question: String) : CommandStep
+
+    /**
+     * v19 AI khabar: "aaj ki AI khabar batao" — the AI/tech digest
+     * (newsroom.AiNewsDigest), claimed BEFORE the generic [LatestNews]
+     * phrases so "AI khabar" never falls into general headlines. The
+     * executor speaks the digest with its pakki/reported/hype labels, or
+     * the honest unavailable reply — never stale news as today's.
+     */
+    data object AiNews : CommandStep
+
+    /**
+     * v19 Video Auto-Edit: "video edit karo" opens Iris's own editor
+     * screen (videoedit.VideoEditActivity); the user picks the video
+     * there, and export/share stay behind their confirmation.
+     */
+    data object VideoEdit : CommandStep
+
+    /**
+     * v19 Game Hindi Dub: "game dubbing chalu karo" / "hindi dubbing" /
+     * "game commentary" — Screen Commentary in GAME_DUB_HINDI mode with
+     * game-audio ducking requested. Stopping is the existing
+     * "commentary band karo" phrase ([Commentary] off), same session.
+     */
+    data object GameDub : CommandStep
+
+    /**
+     * v19 internal screens with no activity of their own (World Monitor /
+     * File Tools / Background Jobs live inside the Agent tab): the
+     * executor foregrounds Iris and says plainly that the screen itself
+     * opens from the Agent tab — it never claims the screen opened.
+     */
+    data class OpenInternalScreen(val screen: InternalScreen) : CommandStep
+}
+
+/** Agent-tab screens a voice command can point at but not open directly. */
+enum class InternalScreen(val displayName: String) {
+    WORLD_MONITOR("World Monitor"),
+    FILE_TOOLS("File Tools"),
+    BACKGROUND_JOBS("Background Jobs"),
 }
 
 /** Direction for volume/brightness commands. */
@@ -326,6 +365,17 @@ object NaturalCommandParser {
             return SegmentResult.Step(CommandStep.SetupPermissions)
         }
 
+        // --- v19 AI khabar, BEFORE generic taaza khabar ---
+        // "AI khabar batao" is the AI/tech digest, never general
+        // headlines. matchesAiNewsCommand itself refuses app-opening
+        // phrases ("AI news app kholo" stays a launch).
+        // Half-folded Devanagari: आज/की/बताओ fold to Roman, एआई/खबर do
+        // not — fold एआई here so "आज की एआई खबर बताओ" reaches the digest.
+        val aiNewsSegment = segment.replace("एआई", "ai").replace("ए आई", "ai")
+        if (com.aura.aura_ui.newsroom.AiNewsDigest.matchesAiNewsCommand(aiNewsSegment)) {
+            return SegmentResult.Step(CommandStep.AiNews)
+        }
+
         // --- taaza khabar / latest news (background fetch, no key) ---
         // Before search/open-app: "news dikhao" is a headline request, not
         // an app or an in-app search. Exact phrases only — "news app kholo"
@@ -340,6 +390,25 @@ object NaturalCommandParser {
         // an app or a task. Exact phrases + a guarded locate pattern only;
         // anything richer stays with the agent.
         describeScreenFor(segment)?.let { return SegmentResult.Step(it) }
+
+        // --- v19 game Hindi dub / video edit / Agent-tab screens ---
+        // Before commentary/stop/close/open-app: "hindi dubbing band
+        // karo" stops the dub session (not closing an app called Hindi
+        // Dubbing), "video edit karo" is Iris's editor (not a task for
+        // some video app), and "world monitor kholo" names an Agent-tab
+        // screen (not an installed app to hunt for).
+        if (segment in GAME_DUB_ON_PHRASES) {
+            return SegmentResult.Step(CommandStep.GameDub)
+        }
+        if (segment in GAME_DUB_OFF_PHRASES) {
+            return SegmentResult.Step(CommandStep.Commentary(on = false))
+        }
+        if (segment in VIDEO_EDIT_PHRASES) {
+            return SegmentResult.Step(CommandStep.VideoEdit)
+        }
+        INTERNAL_SCREEN_PHRASES[segment]?.let {
+            return SegmentResult.Step(CommandStep.OpenInternalScreen(it))
+        }
 
         // --- v18 commentary + camera vision ---
         // Before stop/close/open-app: "commentary band karo" is not a
@@ -699,6 +768,71 @@ object NaturalCommandParser {
         "commentary band karo", "commentary band kar do", "commentary roko",
         "commentary stop karo", "commentary off karo", "commentary band",
         "stop commentary", "कमेंट्री बंद करो",
+    )
+
+    // ── v19 Game Hindi Dub / Video Auto-Edit / Agent-tab screens ─────────
+    // Exact phrases only, same rule as commentary. Bare "dubbing chalu
+    // karo" is deliberately NOT claimed — it could mean dubbing a video,
+    // which is a different job; the game/Hindi word must be present.
+    private val GAME_DUB_ON_PHRASES = setOf(
+        "game dubbing chalu karo", "game dubbing chalu kar do",
+        "game dubbing shuru karo", "game dubbing on karo",
+        "game hindi dubbing chalu karo", "game hindi dub chalu karo",
+        "hindi dubbing chalu karo", "hindi dubbing chalu kar do",
+        "hindi dubbing shuru karo", "hindi dubbing on karo",
+        "hindi dubbing", "hindi dub chalu karo",
+        "game commentary chalu karo", "game commentary chalu kar do",
+        "game commentary shuru karo", "game commentary on karo",
+        "game commentary karo", "game commentary",
+        "start game dubbing", "start hindi dubbing",
+    )
+
+    // The dub session stops with the existing commentary phrase; these
+    // name the same stop by the mode the user started.
+    private val GAME_DUB_OFF_PHRASES = setOf(
+        "game dubbing band karo", "game dubbing band kar do",
+        "hindi dubbing band karo", "hindi dubbing band kar do",
+        "game commentary band karo", "game commentary band kar do",
+        "stop game dubbing", "stop hindi dubbing",
+    )
+
+    private val VIDEO_EDIT_PHRASES = setOf(
+        "video edit karo", "video edit kar do", "video edit karna hai",
+        "video edit kholo", "video editing karo", "video editing kar do",
+        "video editor kholo", "video auto edit karo",
+        "video auto edit kholo", "auto video edit karo",
+        "edit video", "open video editor",
+        // Half-folded Devanagari (वीडियो folds to video, एडिट does not).
+        "video एडिट karo", "video एडिट kar do",
+    )
+
+    /**
+     * Agent-tab screens by voice name. There is no activity/intent for
+     * these, so the step only points the user at the Agent tab — the
+     * executor's reply says exactly that.
+     */
+    private val INTERNAL_SCREEN_PHRASES: Map<String, InternalScreen> = mapOf(
+        "world monitor kholo" to InternalScreen.WORLD_MONITOR,
+        "world monitor khol do" to InternalScreen.WORLD_MONITOR,
+        "world monitor dikhao" to InternalScreen.WORLD_MONITOR,
+        "world monitor open karo" to InternalScreen.WORLD_MONITOR,
+        "world monitor" to InternalScreen.WORLD_MONITOR,
+        "khabar naksha kholo" to InternalScreen.WORLD_MONITOR,
+        "khabar naksha khol do" to InternalScreen.WORLD_MONITOR,
+        "khabar naksha dikhao" to InternalScreen.WORLD_MONITOR,
+        "khabar naksha" to InternalScreen.WORLD_MONITOR,
+        "duniya ka naksha kholo" to InternalScreen.WORLD_MONITOR,
+        "file tools kholo" to InternalScreen.FILE_TOOLS,
+        "file tools khol do" to InternalScreen.FILE_TOOLS,
+        "file tools dikhao" to InternalScreen.FILE_TOOLS,
+        "file tools open karo" to InternalScreen.FILE_TOOLS,
+        "file tools" to InternalScreen.FILE_TOOLS,
+        "background jobs kholo" to InternalScreen.BACKGROUND_JOBS,
+        "background jobs khol do" to InternalScreen.BACKGROUND_JOBS,
+        "background jobs dikhao" to InternalScreen.BACKGROUND_JOBS,
+        "background jobs open karo" to InternalScreen.BACKGROUND_JOBS,
+        "background jobs" to InternalScreen.BACKGROUND_JOBS,
+        "background job kholo" to InternalScreen.BACKGROUND_JOBS,
     )
 
     private val CAMERA_VISION_PHRASES = mapOf(

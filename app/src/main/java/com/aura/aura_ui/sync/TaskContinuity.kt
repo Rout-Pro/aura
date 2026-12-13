@@ -63,6 +63,10 @@ data class SyncTask(
 
 object TaskContinuity {
 
+    /** Version bump that cannot wrap a poisoned Long.MAX_VALUE to negative. */
+    internal fun nextVersion(version: Long): Long =
+        if (version >= Long.MAX_VALUE - 1) Long.MAX_VALUE - 1 else version + 1
+
     /**
      * Legal transitions. SYNCHRONIZED means "this copy matches the last
      * export/import" — it is a resting state a task returns to planning
@@ -118,7 +122,7 @@ object TaskContinuity {
         return task.copy(
             state = to.name,
             updatedAtEpochMs = nowEpochMs,
-            version = task.version + 1,
+            version = nextVersion(task.version),
             cancelRequested = task.cancelRequested || to == TaskState.CANCELLED,
             lastTransitionNote = note,
         )
@@ -130,7 +134,7 @@ object TaskContinuity {
         else task.copy(
             cancelRequested = true,
             updatedAtEpochMs = nowEpochMs,
-            version = task.version + 1,
+            version = nextVersion(task.version),
             lastTransitionNote = "Cancellation requested",
         )
 
@@ -140,7 +144,7 @@ object TaskContinuity {
         else task.copy(
             ownerDeviceId = thisDeviceId,
             updatedAtEpochMs = nowEpochMs,
-            version = task.version + 1,
+            version = nextVersion(task.version),
             lastTransitionNote = "Taken over on this device",
         )
 
@@ -156,13 +160,13 @@ object TaskContinuity {
         task.cancelRequested -> task.copy(
             state = TaskState.CANCELLED.name,
             updatedAtEpochMs = nowEpochMs,
-            version = task.version + 1,
+            version = nextVersion(task.version),
             lastTransitionNote = "Cancelled (cancellation arrived while disconnected)",
         )
         task.taskState == TaskState.RUNNING -> task.copy(
             state = TaskState.PAUSED.name,
             updatedAtEpochMs = nowEpochMs,
-            version = task.version + 1,
+            version = nextVersion(task.version),
             lastTransitionNote = "Paused after disconnect — check before resuming",
         )
         else -> task
@@ -225,6 +229,9 @@ object ExecutionGuard {
         stepKey: String = "",
     ): Boolean {
         if (task.ownerDeviceId != thisDeviceId) return false
+        // A corrupt/foreign state string must fail closed, not default to a
+        // runnable state.
+        if (TaskState.entries.none { it.name == task.state }) return false
         if (task.cancelRequested || task.taskState.isTerminal) return false
         if (task.taskState == TaskState.RUNNING && stepKey.isBlank()) return false
         return !alreadyExecuted(ledger, actionId(task.id, stepKey))

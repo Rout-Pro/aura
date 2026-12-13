@@ -10,6 +10,8 @@ import com.aura.aura_ui.data.preferences.VoicePreferences
 import com.aura.aura_ui.data.preferences.VoiceProfile
 import com.aura.aura_ui.voice.ElevenLabsSpeaker
 import com.aura.aura_ui.voice.PiperSpeaker
+import com.aura.aura_ui.voice.SentenceSplitter
+import com.aura.aura_ui.voice.SentenceTtsPipeline
 import com.aura.aura_ui.voice.LocalVoices
 import java.util.Locale
 import java.util.UUID
@@ -48,6 +50,8 @@ class AuraTTSManager(context: Context) {
     /** System-voice utterance waiting for the engine to bind (fresh manager, e.g. SAY). */
     @Volatile private var pendingSystem: (() -> Unit)? = null
     private val pendingCallbacks = ConcurrentHashMap<String, () -> Unit>()
+    /** Streaming-reply sentence queue, when [speakStream] is in use. [stop] cancels it. */
+    @Volatile private var activeStream: SentenceTtsPipeline? = null
     private val pendingErrorCallbacks = ConcurrentHashMap<String, () -> Unit>()
 
     /**
@@ -119,6 +123,38 @@ class AuraTTSManager(context: Context) {
         onComplete: (() -> Unit)? = null,
     ) {
         stop()
+        speakInternal(
+            text, voiceId, cache, loud, elevenLabsVoiceId, rateOverride, pitchOverride,
+            onStart, onOutcome, onComplete,
+        )
+    }
+
+    /**
+     * One utterance through the engine chain, without stopping anything first.
+     * [speak] stops then delegates here; the sentence pipeline delegates per
+     * sentence (stopping between sentences would discard the prefetched next
+     * sentence and cut the queue it is feeding).
+     */
+    private fun speakInternal(
+        text: String,
+        voiceId: String,
+        cache: Boolean = false,
+        loud: Boolean = false,
+        elevenLabsVoiceId: String? = null,
+        rateOverride: Float? = null,
+        pitchOverride: Float? = null,
+        onStart: () -> Unit = {},
+        onOutcome: ((spoken: Boolean, engine: String) -> Unit)? = null,
+        onComplete: (() -> Unit)? = null,
+    ) {
+        if (released) {
+            // Speaking after release parked pendingSystem forever (engine
+            // gone, initFailed false) until the watchdog. Fail honestly now.
+            onStart()
+            onOutcome?.invoke(false, "none")
+            onComplete?.invoke()
+            return
+        }
         val gen = utteranceGen.incrementAndGet()
         val started = AtomicBoolean(false)
         val finished = AtomicBoolean(false)
@@ -155,8 +191,13 @@ class AuraTTSManager(context: Context) {
                             runCatching { ElevenLabsSpeaker.stop() }
                             runCatching { PiperSpeaker.stop() }
                             runCatching { tts?.stop() }
+                            // Capture BEFORE startOnce: it flips started, so
+                            // reading it after reported spoken=true for an
+                            // utterance that never made a sound (fake success
+                            // to the remote SAY outcome).
+                            val wasStarted = started.get()
                             startOnce()
-                            finishOnce(started.get(), "watchdog")
+                            finishOnce(wasStarted, "watchdog")
                         }
                     },
                     deadlineMs,
@@ -299,8 +340,15 @@ class AuraTTSManager(context: Context) {
         )
     }
 
-    /** Stop any ongoing utterance and clear pending callbacks. */
+    /** Stop any ongoing utterance (and any streaming sentence queue) and clear pending callbacks. */
     fun stop() {
+        // Cancel the stream first: its stopCurrent lands in stopEngines(),
+        // and queued sentences must never start after this returns.
+        activeStream?.also { activeStream = null }?.cancel()
+        stopEngines()
+    }
+
+    private fun stopEngines() {
         utteranceGen.incrementAndGet()
         pendingSystem = null
         ElevenLabsSpeaker.stop()
@@ -310,12 +358,74 @@ class AuraTTSManager(context: Context) {
         pendingErrorCallbacks.clear()
     }
 
+    /**
+     * Speak a reply that is still streaming in, sentence by sentence: feed
+     * text deltas as they arrive and the first complete sentence starts
+     * speaking while the rest is still being generated. Sentences queue in
+     * order through the same voice chain as [speak] (ElevenLabs → Piper →
+     * system; Gemini Live never passes through here), the next sentence is
+     * prefetched while the current one plays, and half a sentence is never
+     * spoken. [SentenceStreamSession.finish] ends the stream;
+     * [SentenceStreamSession.cancel] (or [stop]/a new [speak]) cuts the
+     * current sentence and drops the queue with no completion callback.
+     */
+    fun speakStream(
+        voiceId: String,
+        loud: Boolean = false,
+        onStart: () -> Unit = {},
+        onOutcome: ((spoken: Boolean, engine: String) -> Unit)? = null,
+        onComplete: (() -> Unit)? = null,
+    ): SentenceStreamSession {
+        stop()
+        val splitter = SentenceSplitter()
+        val started = AtomicBoolean(false)
+        val spokenAny = AtomicBoolean(false)
+        val firstEngine = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        lateinit var pipeline: SentenceTtsPipeline
+        pipeline = SentenceTtsPipeline(
+            speakOne = { sentence, onDone ->
+                speakInternal(
+                    sentence, voiceId, loud = loud,
+                    onStart = { if (started.compareAndSet(false, true)) onStart() },
+                    onOutcome = { spoken, engine ->
+                        if (spoken) {
+                            spokenAny.set(true)
+                            firstEngine.compareAndSet(null, engine)
+                        }
+                    },
+                    onComplete = onDone,
+                )
+            },
+            stopCurrent = { stopEngines() },
+            prefetch = { sentence ->
+                ElevenLabsSpeaker.prefetch(
+                    appContext, sentence,
+                    speed = VoicePreferences.effectiveRate(appContext),
+                )
+            },
+            onComplete = {
+                if (activeStream === pipeline) activeStream = null
+                if (started.compareAndSet(false, true)) onStart()
+                onOutcome?.invoke(spokenAny.get(), firstEngine.get() ?: "none")
+                onComplete?.invoke()
+            },
+        )
+        activeStream = pipeline
+        return SentenceStreamSession(splitter, pipeline)
+    }
+
+    @Volatile private var released = false
+
     /** Release the TTS engine. Call when the owning component is destroyed. */
     fun release() {
+        released = true
         stop()
         tts?.shutdown()
         tts = null
         isReady = false
+        // The watchdog executor was never shut down: one leaked thread per
+        // manager instance.
+        watchdog.shutdownNow()
     }
 
     // ─── Voice selection ──────────────────────────────────────────────────────
@@ -391,5 +501,30 @@ class AuraTTSManager(context: Context) {
     private fun fireErrorCallback(utteranceId: String) {
         pendingCallbacks.remove(utteranceId)
         pendingErrorCallbacks.remove(utteranceId)?.invoke()
+    }
+}
+
+/**
+ * Handle for one streaming reply being spoken sentence by sentence.
+ * [feed] each generated delta, [finish] at end of stream, [cancel] to cut
+ * speech immediately. Thread-safe via the pipeline; feed from one collector.
+ */
+class SentenceStreamSession internal constructor(
+    private val splitter: SentenceSplitter,
+    private val pipeline: SentenceTtsPipeline,
+) {
+    fun feed(delta: String) = pipeline.enqueueAll(splitter.feed(delta))
+
+    /** Speak a complete reply through the sentence queue (same ordering/cancel rules). */
+    fun feedAll(text: String) = pipeline.enqueueAll(SentenceSplitter.splitAll(text))
+
+    fun finish() {
+        pipeline.enqueueAll(splitter.flush())
+        pipeline.finish()
+    }
+
+    fun cancel() {
+        splitter.reset()
+        pipeline.cancel()
     }
 }

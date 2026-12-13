@@ -47,8 +47,8 @@ object DiagnosticsStore {
         if (hydrated) return
         synchronized(applyLock) {
             if (hydrated) return
+            _enabled.value = prefs(context).safeBoolean(KEY_ENABLED, true)
             hydrated = true
-            _enabled.value = prefs(context).getBoolean(KEY_ENABLED, true)
         }
         // The prefs read above stays synchronous (isEnabled must never be
         // wrong), but touching Firebase does not: first getInstance() on

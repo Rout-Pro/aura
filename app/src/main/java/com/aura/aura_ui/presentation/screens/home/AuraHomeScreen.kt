@@ -21,6 +21,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -48,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -78,6 +83,7 @@ import com.aura.aura_ui.data.preferences.browserLaunchAction
 import com.aura.aura_ui.data.preferences.RecentCommandTime
 import com.aura.aura_ui.data.preferences.RecentCommandsStore
 import com.aura.aura_ui.presentation.components.AiDisclaimer
+import com.aura.aura_ui.presentation.components.rememberTapGuard
 import com.aura.aura_ui.presentation.components.AuraLogoAvatar
 import com.aura.aura_ui.presentation.components.AuraOrb
 import com.aura.aura_ui.presentation.components.AuraOrbState
@@ -244,11 +250,16 @@ fun AuraHomeScreen(
     // VoiceSessionControls. No local/fake state.
     val voiceStatus by VoiceStatusRegistry.status.collectAsStateWithLifecycle()
     // v18 Character mode: companion sprite beside the Orb when enabled.
+    // v19 Orb theme: CLASSIC (default) is the existing look untouched;
+    // HUD_REACTOR only adds the instrument ring behind the same Orb.
     androidx.compose.runtime.LaunchedEffect(context) {
         com.aura.aura_ui.presence.character.CharacterModePrefs.hydrate(context)
+        com.aura.aura_ui.ui.theme.OrbThemePrefs.hydrate(context)
     }
     val characterModeOn by com.aura.aura_ui.presence.character.CharacterModePrefs
         .enabled.collectAsStateWithLifecycle()
+    val orbTheme by com.aura.aura_ui.ui.theme.OrbThemePrefs.theme
+        .collectAsStateWithLifecycle()
     val audioLevelState = VoiceStatusRegistry.audioLevel.collectAsStateWithLifecycle()
     val sessionControls by VoiceSessionControls.state.collectAsStateWithLifecycle()
     val sessionActive = voiceStatus != AuraStatus.Idle || sessionControls.anyEngaged
@@ -270,6 +281,10 @@ fun AuraHomeScreen(
         AuraOrbState.ERROR -> "A setup step needs attention"
     }
     val haptic = rememberHapticFeedback()
+    // Orb start/end is decided from live session status, which lags the
+    // tap: a double-tap used to fire onStartChat twice (or start then
+    // instantly end). One Orb action per guard window.
+    val orbGuard = rememberTapGuard()
     remember(context) { RecentCommandsStore.hydrate(context) }
     val recentCommands by RecentCommandsStore.commands.collectAsStateWithLifecycle()
     // Iris Browser sheet + its Quick Launch toggle. The toggle's only
@@ -278,7 +293,7 @@ fun AuraHomeScreen(
     // opens the sheet, so the toggle can be turned back off.
     remember(context) { BrowserQuickLaunchStore.hydrate(context) }
     val browserQuickLaunch by BrowserQuickLaunchStore.enabled.collectAsStateWithLifecycle()
-    var showBrowserSheet by remember { mutableStateOf(false) }
+    var showBrowserSheet by rememberSaveable { mutableStateOf(false) } // rotation keeps the sheet
     val onBrowserPillTap = {
         when (browserLaunchAction(browserQuickLaunch)) {
             BrowserLaunchAction.OPEN_DIRECTLY -> onOpenBrowser()
@@ -309,7 +324,13 @@ fun AuraHomeScreen(
         // content scrolls behind the header and dims under its translucent
         // glass instead of overlapping the brand text. Top padding clears
         // the header at rest; bottom clearance clears the floating dock.
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Column(
+            modifier = Modifier.fillMaxSize()
+                .windowInsetsPadding(
+                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal),
+                )
+                .padding(horizontal = 18.dp),
+        ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val fit = homeScale(bodyHeightDp = maxHeight.value, widthDp = maxWidth.value)
                 val viewport = (maxHeight - 84.dp).coerceAtLeast(0.dp)
@@ -377,10 +398,24 @@ fun AuraHomeScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
+                                    val orbSize = (152.dp * fit).coerceIn(136.dp, 172.dp)
+                                    // v19 HUD Reactor: ring BEHIND the Orb,
+                                    // only when the user picked that theme.
+                                    // Classic renders exactly as before.
+                                    if (orbTheme ==
+                                        com.aura.aura_ui.ui.theme.OrbTheme.HUD_REACTOR
+                                    ) {
+                                        com.aura.aura_ui.ui.theme.HudReactorRing(
+                                            state = orbState,
+                                            level = audioLevelState,
+                                            size = orbSize * 1.45f,
+                                        )
+                                    }
                                     AuraOrb(
                                         state = orbState,
                                         level = audioLevelState,
                                         onTap = {
+                                            if (!orbGuard.tryAcquire()) return@AuraOrb
                                             haptic(AuraHapticType.LIGHT)
                                             if (sessionActive) {
                                                 VoiceSessionControls.endSession()
@@ -388,7 +423,7 @@ fun AuraHomeScreen(
                                                 onStartChat(null)
                                             }
                                         },
-                                        size = (152.dp * fit).coerceIn(136.dp, 172.dp),
+                                        size = orbSize,
                                     )
                                     if (characterModeOn) {
                                         com.aura.aura_ui.presence.character.IrisCharacter(
@@ -396,6 +431,9 @@ fun AuraHomeScreen(
                                                 .VoicePreferences.personaStyle(context),
                                             state = orbState,
                                             size = 72.dp,
+                                            // Lip-sync: the mouth follows the
+                                            // real live voice level.
+                                            voiceLevel = audioLevelState,
                                             modifier = Modifier
                                                 .align(Alignment.BottomEnd)
                                                 .offset(x = 34.dp, y = 10.dp),
@@ -405,10 +443,19 @@ fun AuraHomeScreen(
                                     // a colour change: the orb keeps its
                                     // Siri-like colours in every state (v13).
                                     if (orbState == AuraOrbState.ERROR) {
+                                        // In HUD mode the Box is the ring, so
+                                        // pull the badge back to the Orb's edge.
+                                        val badgeInset = if (orbTheme ==
+                                            com.aura.aura_ui.ui.theme.OrbTheme.HUD_REACTOR
+                                        ) {
+                                            orbSize * 0.225f + 18.dp
+                                        } else {
+                                            18.dp
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
-                                                .offset(x = (-18).dp, y = 18.dp)
+                                                .offset(x = -badgeInset, y = badgeInset)
                                                 .size(22.dp)
                                                 .clip(CircleShape)
                                                 .background(Color(0xFFF59E0B)),
@@ -537,6 +584,9 @@ fun AuraHomeScreen(
                     )
                 }
                 .statusBarsPadding()
+                .windowInsetsPadding(
+                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal),
+                )
                 .padding(horizontal = 18.dp, vertical = 12.dp),
         ) {
             Row(

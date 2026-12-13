@@ -32,7 +32,6 @@ class ContactResolver @Inject constructor(
 
     companion object {
         private const val TAG = "ContactResolver"
-        private val dm = DoubleMetaphone()
 
         // Score thresholds
         private const val THRESHOLD_AUTO = 0.92f
@@ -48,6 +47,8 @@ class ContactResolver @Inject constructor(
         private const val SCORE_PHONETIC_ALT = 0.70f
         private const val SCORE_TOKEN_MAX = 0.75f
         private const val SCORE_TOKEN_MIN = 0.60f
+        private const val MAX_QUERY_CHARS = 80
+        private const val MAX_CANDIDATES = 10_000
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -71,16 +72,17 @@ class ContactResolver @Inject constructor(
         sttInput: String,
         candidates: List<AuraContactEntity>
     ): ResolveResult {
-        val query = normalize(sttInput)
+        val query = normalize(sttInput).take(MAX_QUERY_CHARS)
         if (query.isBlank()) return ResolveResult.ManualEntry
 
-        val scored = candidates
+        val scored = candidates.take(MAX_CANDIDATES)
             .mapNotNull { score(query, it) }
             .sortedByDescending { it.score }
             .take(4)
 
-        Log.d(TAG, "resolve('$sttInput') → ${scored.size} candidates above threshold")
-        scored.forEach { Log.d(TAG, "  • ${it.displayName} %.2f [${it.matchStage}]".format(it.score)) }
+        // Counts only: the query and contact names are the user's data and
+        // must not land in logcat.
+        Log.d(TAG, "resolve -> ${scored.size} candidates above threshold")
 
         if (scored.isEmpty()) return ResolveResult.ManualEntry
 
@@ -152,11 +154,13 @@ class ContactResolver @Inject constructor(
     private fun scorePrefix(query: String, tokens: List<String>, aliases: List<String>): Float {
         // Full name or alias starts with query
         for (token in tokens) {
-            if (token.startsWith(query) || query.startsWith(token)) return SCORE_PREFIX
+            if (query.length >= 3 && token.startsWith(query)) return SCORE_PREFIX
+            if (token.length >= 3 && query.startsWith(token)) return SCORE_PREFIX
         }
         for (alias in aliases) {
             val an = normalize(alias)
-            if (an.startsWith(query) || query.startsWith(an)) return SCORE_PREFIX
+            if (query.length >= 3 && an.startsWith(query)) return SCORE_PREFIX
+            if (an.length >= 3 && query.startsWith(an)) return SCORE_PREFIX
         }
         // Partial prefix: first 3+ characters match
         if (query.length >= 3) {
@@ -185,6 +189,7 @@ class ContactResolver @Inject constructor(
 
     // Stage 4
     private fun scorePhonetic(query: String, tokens: List<String>, entity: AuraContactEntity): Float {
+        val dm = DoubleMetaphone()
         val qPrimary = dm.doubleMetaphone(query) ?: ""
         val qAlt = dm.doubleMetaphone(query, true) ?: ""
 
@@ -213,7 +218,9 @@ class ContactResolver @Inject constructor(
         val dist = levenshtein(querySort, nameSort)
         val maxLen = max(querySort.length, nameSort.length).coerceAtLeast(1)
         val similarity = 1f - dist.toFloat() / maxLen
-        if (similarity <= 0f) return 0f
+        // Below this the names are simply different; mapping any positive
+        // similarity into [0.60, 0.75] made EVERY contact a candidate.
+        if (similarity < 0.6f) return 0f
         // Map [0, 1] → [SCORE_TOKEN_MIN, SCORE_TOKEN_MAX]
         return SCORE_TOKEN_MIN + similarity * (SCORE_TOKEN_MAX - SCORE_TOKEN_MIN)
     }
@@ -232,14 +239,18 @@ class ContactResolver @Inject constructor(
 
     private fun parseJsonArray(json: String): List<String> = try {
         val arr = JSONArray(json)
-        (0 until arr.length()).map { arr.getString(it) }
+        (0 until minOf(arr.length(), 20)).mapNotNull {
+            arr.optString(it).takeIf { v -> v.isNotBlank() }
+        }
     } catch (e: Exception) { emptyList() }
 
     /**
      * Classic DP Levenshtein distance, O(m*n) time, O(min(m,n)) space.
      * Fast enough for name-length strings (≤ 30 chars).
      */
-    internal fun levenshtein(a: String, b: String): Int {
+    internal fun levenshtein(aRaw: String, bRaw: String): Int {
+        val a = aRaw.take(MAX_QUERY_CHARS)
+        val b = bRaw.take(MAX_QUERY_CHARS)
         if (a == b) return 0
         if (a.isEmpty()) return b.length
         if (b.isEmpty()) return a.length
@@ -265,6 +276,8 @@ class ContactResolver @Inject constructor(
     }
 
     /** Compute Double Metaphone primary code for a name token. */
-    fun computePhoneticKey(token: String): String = dm.doubleMetaphone(token) ?: ""
-    fun computePhoneticKeyAlt(token: String): String = dm.doubleMetaphone(token, true) ?: ""
+    fun computePhoneticKey(token: String): String =
+        DoubleMetaphone().doubleMetaphone(token.take(64)) ?: ""
+    fun computePhoneticKeyAlt(token: String): String =
+        DoubleMetaphone().doubleMetaphone(token.take(64), true) ?: ""
 }

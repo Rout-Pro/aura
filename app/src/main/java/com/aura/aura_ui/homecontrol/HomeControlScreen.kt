@@ -51,7 +51,7 @@ import kotlinx.coroutines.withContext
  *    take. No fake devices, ever.
  */
 @Composable
-fun HomeControlScreen(onBack: () -> Unit, onRunWithAgent: (String) -> Unit = {}) {
+fun HomeControlScreen(onBack: () -> Unit, onRunWithAgent: ((String) -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refreshKey by remember { mutableIntStateOf(0) }
@@ -73,17 +73,23 @@ fun HomeControlScreen(onBack: () -> Unit, onRunWithAgent: (String) -> Unit = {})
         running = true
         runMessage = ""
         scope.launch {
-            val report = SceneRunner.run(
-                context = context,
-                scene = scene,
-                userConfirmed = true,
-                onRunWithAgent = onRunWithAgent,
-            )
-            runMessage = report.summary + report.results
-                .filter { !it.ok }
-                .joinToString("") { "\n• ${it.step.displayLabel}: ${it.message}" }
-            running = false
-            refreshKey++
+            try {
+                val report = SceneRunner.run(
+                    context = context,
+                    scene = scene,
+                    userConfirmed = true,
+                    onRunWithAgent = onRunWithAgent,
+                )
+                runMessage = report.summary + report.results
+                    .filter { !it.ok }
+                    .joinToString("") { "\n• ${it.step.displayLabel}: ${it.message}" }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                runMessage = "Scene failed: ${t.message ?: "unknown error"}"
+            } finally {
+                running = false
+                refreshKey++
+            }
         }
     }
 

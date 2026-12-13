@@ -215,15 +215,22 @@ fun IntelligenceDashboardScreen(
                     suggestion = suggestion,
                     onAccept = {
                         scope.launch {
-                            var seedToRun: String? = null
-                            statusLine = withContext(Dispatchers.IO) {
-                                IntelligenceCoordinator.accept(context, suggestion) { seed ->
-                                    seedToRun = seed
+                            try {
+                                var seedToRun: String? = null
+                                statusLine = withContext(Dispatchers.IO) {
+                                    IntelligenceCoordinator.accept(context, suggestion) { seed ->
+                                        seedToRun = seed
+                                    }
                                 }
+                                // Chat launch belongs on the main thread.
+                                seedToRun?.let { onStartChat(it) }
+                            } catch (t: Throwable) {
+                                if (t is kotlinx.coroutines.CancellationException) throw t
+                                statusLine = "Could not run that suggestion: " +
+                                    (t.message ?: "unknown error")
+                            } finally {
+                                refreshTick++
                             }
-                            // Chat launch belongs on the main thread.
-                            seedToRun?.let { onStartChat(it) }
-                            refreshTick++
                         }
                     },
                     onFeedback = { kind ->
@@ -784,12 +791,20 @@ private fun RoutinesSection(
                             icon = Icons.Outlined.PlayArrow,
                             onClick = {
                                 scope.launch {
-                                    onStatus(
-                                        withContext(Dispatchers.IO) {
-                                            RoutineRunner.runNow(context, routine)
-                                        },
-                                    )
-                                    onChanged()
+                                    try {
+                                        onStatus(
+                                            withContext(Dispatchers.IO) {
+                                                RoutineRunner.runNow(context, routine)
+                                            },
+                                        )
+                                    } catch (t: Throwable) {
+                                        if (t is kotlinx.coroutines.CancellationException) throw t
+                                        onStatus(
+                                            "Routine failed: ${t.message ?: "unknown error"}",
+                                        )
+                                    } finally {
+                                        onChanged()
+                                    }
                                 }
                             },
                         )

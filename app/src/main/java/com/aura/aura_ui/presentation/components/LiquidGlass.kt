@@ -421,7 +421,11 @@ fun GlassDialog(
     confirmDanger: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    // One decision per dialog: a double-tap on Confirm used to fire the
+    // action twice before the dialog window finished dismissing, and a
+    // Confirm+Cancel race could fire both. First tap wins.
+    val decisionGuard = rememberTapGuard()
+    Dialog(onDismissRequest = { if (decisionGuard.tryAcquire()) onDismiss() }) {
         Surface(
             shape = LiquidGlass.ShapeCard,
             color = Color.Transparent,
@@ -453,12 +457,12 @@ fun GlassDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassActionButton(
                         text = dismissText,
-                        onClick = onDismiss,
+                        onClick = { if (decisionGuard.tryAcquire()) onDismiss() },
                         modifier = Modifier.weight(1f),
                     )
                     GlassActionButton(
                         text = confirmText,
-                        onClick = onConfirm,
+                        onClick = { if (decisionGuard.tryAcquire()) onConfirm() },
                         primary = !confirmDanger,
                         danger = confirmDanger,
                         modifier = Modifier.weight(1f),

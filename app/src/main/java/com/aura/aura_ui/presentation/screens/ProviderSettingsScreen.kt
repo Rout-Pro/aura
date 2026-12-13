@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +38,12 @@ import androidx.compose.ui.unit.sp
 import com.aura.aura_ui.agent.llm.AuthScheme
 import com.aura.aura_ui.agent.llm.GenerationConfig
 import com.aura.aura_ui.agent.llm.LlmEndpoint
+import com.aura.aura_ui.agent.llm.LocalAddressValidator
+import com.aura.aura_ui.agent.llm.LocalModelActivator
+import com.aura.aura_ui.agent.llm.LocalModelClient
+import com.aura.aura_ui.agent.llm.LocalModelConfig
+import com.aura.aura_ui.agent.llm.LocalModelKind
+import com.aura.aura_ui.agent.llm.LocalModelStore
 import com.aura.aura_ui.agent.llm.ModelCatalog
 import com.aura.aura_ui.agent.llm.ModelInfo
 import com.aura.aura_ui.agent.llm.ModelListStyle
@@ -115,7 +122,7 @@ fun ProviderSettingsScreen(
     // Model-list filters (D2 truthful picker): vision-only by default, with escape hatches.
     var showAllModels by remember { mutableStateOf(false) }
     var freeOnly by remember { mutableStateOf(false) }
-    var modelQuery by remember { mutableStateOf("") }
+    var modelQuery by rememberSaveable { mutableStateOf("") }
 
     // Switch the active endpoint: reload ITS saved key + model + generation, drop the fetched list
     // (model ids are endpoint-specific), and clear transient banners.
@@ -429,6 +436,27 @@ fun ProviderSettingsScreen(
             }
         }
         item {
+            // v19 local brain: the user's own PC (Ollama / LM Studio) on the
+            // same Wi-Fi. Activation goes through LocalModelActivator, which
+            // writes the same stores this screen reads — so refresh the
+            // provider state above whenever it changes the selection.
+            LocalModelSection(
+                cs = cs,
+                monoScheme = monoScheme,
+                onBrainChanged = {
+                    allEndpoints = customStore.allEndpoints()
+                    val selectedId = keyStore.getSelectedEndpointId()
+                    val selected = allEndpoints.firstOrNull { it.id == selectedId }
+                    if (selected != null && selected.id != endpoint.id) {
+                        switchEndpoint(selected)
+                    } else if (selected != null) {
+                        selectedModel = keyStore.getSelectedModel(selected.id)
+                        savedAt = null
+                    }
+                },
+            )
+        }
+        item {
           Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(
                 text = "Storage: encrypted with the Android Keystore (AES-256 GCM). Keys " +
@@ -496,6 +524,242 @@ fun ProviderSettingsScreen(
                 switchEndpoint(allEndpoints.first { it.id == newEndpoint.id })
             },
         )
+    }
+}
+
+/** Short segmented label for a local-server kind ("Ollama (home PC)" is too long). */
+internal fun localKindShortLabel(kind: LocalModelKind): String = when (kind) {
+    LocalModelKind.OLLAMA -> "Ollama"
+    LocalModelKind.LM_STUDIO -> "LM Studio"
+    LocalModelKind.OPENAI_COMPAT_LOCAL -> "Local server"
+}
+
+/**
+ * When the kind flips and the typed address still ends in the old kind's
+ * default port, swap it for the new default — the user almost certainly
+ * meant the same PC. A custom port is never touched.
+ */
+internal fun swapDefaultPort(address: String, from: LocalModelKind, to: LocalModelKind): String {
+    val trimmed = address.trim()
+    val oldSuffix = ":${from.defaultPort}"
+    return if (trimmed.endsWith(oldSuffix)) {
+        trimmed.removeSuffix(oldSuffix) + ":${to.defaultPort}"
+    } else {
+        address
+    }
+}
+
+/** User-readable local-model failure: what happened + the honest next step. */
+internal fun localModelErrorText(error: Throwable): String =
+    (error as? LocalModelClient.LocalModelError)?.let {
+        "${it.userMessage} ${it.fallbackSuggestion}"
+    } ?: "Could not reach the local server. ${error.message ?: "Try again."}"
+
+/**
+ * Local Model (v19): Iris thinks with a model on the user's own PC —
+ * Ollama or LM Studio on the same Wi-Fi, no API key, no internet.
+ *
+ * Honesty rules: the address is validated by [LocalAddressValidator]
+ * (LAN-only; a public address over http is refused), "Test connection"
+ * really dials the PC and the model dropdown lists only what it answered,
+ * and Activate stays disabled until a test in this session succeeded.
+ * Nothing auto-switches when the PC is off — the error says so and
+ * "Switch back" restores the previous provider at the user's tap.
+ */
+@Composable
+private fun LocalModelSection(
+    cs: CapsuleScheme,
+    monoScheme: MonoScheme,
+    onBrainChanged: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val store = remember { LocalModelStore(context.applicationContext) }
+    var saved by remember { mutableStateOf(store.load()) }
+    // Ollama / LM Studio are the offered kinds; a previously saved generic
+    // local server stays selectable so its config is never silently relabelled.
+    val kinds = remember(saved?.config?.kind) {
+        val base = listOf(LocalModelKind.OLLAMA, LocalModelKind.LM_STUDIO)
+        val savedKind = saved?.config?.kind
+        if (savedKind != null && savedKind !in base) base + savedKind else base
+    }
+    var kind by remember { mutableStateOf(saved?.config?.kind ?: LocalModelKind.OLLAMA) }
+    var address by rememberSaveable {
+        mutableStateOf(saved?.config?.let { "${it.host}:${it.port}" } ?: "")
+    }
+    var models by remember { mutableStateOf<List<ModelInfo>>(emptyList()) }
+    var selectedModel by remember { mutableStateOf(saved?.modelId) }
+    // The exact config a successful test proved. Editing address/kind
+    // clears it, so Activate can never fire on an untested address.
+    var testedConfig by remember { mutableStateOf<LocalModelConfig?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var active by remember { mutableStateOf(LocalModelActivator.isActive(context)) }
+    var hasPrevious by remember { mutableStateOf(store.previousEndpointId != null) }
+
+    fun invalidateTest() {
+        testedConfig = null
+        models = emptyList()
+        status = null
+        error = null
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        EyebrowLabel("LOCAL MODEL — YOUR PC", cs)
+        InfoNote(LocalModelConfig.NO_KEY_NOTE, cs)
+        if (active) {
+            Text(
+                text = "Active now: ${saved?.modelId ?: "local model"} on " +
+                    "${saved?.config?.baseUrl ?: "your PC"}. If the PC is off or " +
+                    "you leave home Wi-Fi, Iris cannot think until you switch back below.",
+                color = cs.ok,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        MonoSegmented(
+            options = kinds.map { localKindShortLabel(it) },
+            selectedIndex = kinds.indexOf(kind).coerceAtLeast(0),
+            onSelect = { index ->
+                val next = kinds[index]
+                if (next != kind) {
+                    address = swapDefaultPort(address, kind, next)
+                    kind = next
+                    invalidateTest()
+                }
+            },
+            scheme = monoScheme,
+        )
+        OutlinedTextField(
+            value = address,
+            onValueChange = { address = it; invalidateTest() },
+            label = { Text("PC address") },
+            placeholder = { Text("192.168.1.5:${kind.defaultPort}") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            colors = capsuleFieldColors(cs),
+            shape = Capsule.ShapeChipWell,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = "Find the PC's Wi-Fi address in its network settings or your " +
+                "router's device list. Only home-network addresses are accepted.",
+            fontSize = 12.sp,
+            color = cs.sub,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SecondaryPill(
+                text = if (testing) "Testing…" else "Test connection",
+                cs = cs,
+                enabled = !testing && address.isNotBlank(),
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    val parsed = LocalAddressValidator.parse(address, kind)
+                    val config = parsed.getOrElse {
+                        error = it.message ?: "That address does not look right."
+                        status = null
+                        return@SecondaryPill
+                    }
+                    scope.launch {
+                        testing = true
+                        error = null
+                        status = null
+                        LocalModelClient().testConnection(config)
+                            .onSuccess { probe ->
+                                testedConfig = probe.config
+                                models = probe.models
+                                if (selectedModel == null ||
+                                    probe.models.none { it.id == selectedModel }
+                                ) {
+                                    selectedModel = probe.models.firstOrNull()?.id
+                                }
+                                status = probe.summary
+                            }
+                            .onFailure { failure ->
+                                testedConfig = null
+                                models = emptyList()
+                                error = localModelErrorText(failure)
+                            }
+                        testing = false
+                    }
+                },
+            )
+            PrimaryPill(
+                text = "Activate",
+                cs = cs,
+                enabled = testedConfig != null && !selectedModel.isNullOrBlank() && !testing,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    val config = testedConfig ?: return@PrimaryPill
+                    val model = selectedModel ?: return@PrimaryPill
+                    runCatching { LocalModelActivator.activate(context, config, model) }
+                        .onSuccess {
+                            saved = store.load()
+                            active = true
+                            hasPrevious = store.previousEndpointId != null
+                            error = null
+                            status = "Active — Iris now thinks with $model on your PC. " +
+                                "Keep the PC on and on the same Wi-Fi."
+                            onBrainChanged()
+                        }
+                        .onFailure { failure ->
+                            error = "Could not activate the local model. " +
+                                (failure.message ?: "Try testing the connection again.")
+                        }
+                },
+            )
+        }
+        if (models.isNotEmpty()) {
+            ModelDropdown(
+                cs = cs,
+                models = models,
+                selectedModel = selectedModel,
+                onSelect = { selectedModel = it },
+            )
+            val picked = models.firstOrNull { it.id == selectedModel }
+            if (picked != null && !picked.visionCapable) {
+                AttentionBanner(
+                    message = "This model has no vision support. Iris can't read the " +
+                        "screen with it — pick a model marked with the eye icon.",
+                    cs = cs,
+                )
+            }
+        }
+        status?.let {
+            Text(it, color = cs.ok, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+        error?.let { AttentionBanner(message = it, cs = cs) }
+        if (active && hasPrevious) {
+            SecondaryPill(
+                text = "Switch back to previous provider",
+                cs = cs,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val restored = LocalModelActivator.restorePrevious(context)
+                    if (restored != null) {
+                        active = false
+                        error = null
+                        status = "Switched back to your previous provider. " +
+                            "The local model stays saved here for next time."
+                        onBrainChanged()
+                    } else {
+                        error = "There is no previous provider to restore. " +
+                            "Pick one under Provider above."
+                    }
+                },
+            )
+        } else if (active) {
+            Text(
+                text = "To stop using the local model, pick another provider above " +
+                    "and tap Save.",
+                fontSize = 12.sp,
+                color = cs.sub,
+            )
+        }
     }
 }
 
@@ -679,10 +943,10 @@ private fun CustomEndpointEditor(
     onSave: (LlmEndpoint) -> Unit,
 ) {
     val scheme = rememberMonoScheme()
-    var name by remember { mutableStateOf("") }
-    var baseUrl by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var baseUrl by rememberSaveable { mutableStateOf("") }
     var chatPath by remember { mutableStateOf("/v1/chat/completions") }
-    var modelsUrl by remember { mutableStateOf("") }
+    var modelsUrl by rememberSaveable { mutableStateOf("") }
     var localNoAuth by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 

@@ -118,7 +118,7 @@ object VoicePreferences {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun language(context: Context): VoiceLanguage =
-        runCatching { VoiceLanguage.valueOf(prefs(context).getString(KEY_LANGUAGE, null) ?: "") }
+        runCatching { VoiceLanguage.valueOf(prefs(context).safeString(KEY_LANGUAGE, null) ?: "") }
             .getOrDefault(VoiceLanguage.ENGLISH)
 
     fun setLanguage(context: Context, language: VoiceLanguage) {
@@ -135,7 +135,7 @@ object VoicePreferences {
     }
 
     fun profile(context: Context): VoiceProfile =
-        runCatching { VoiceProfile.valueOf(prefs(context).getString(KEY_PROFILE, null) ?: "") }
+        runCatching { VoiceProfile.valueOf(prefs(context).safeString(KEY_PROFILE, null) ?: "") }
             .getOrDefault(VoiceProfile.FEMALE)
 
     fun setProfile(context: Context, profile: VoiceProfile) {
@@ -152,26 +152,26 @@ object VoicePreferences {
 
     /** User speed multiplier (slider), on top of the profile's own pace. */
     fun speed(context: Context): Float =
-        prefs(context).getFloat(KEY_SPEED, 1.0f).coerceIn(SPEED_MIN, SPEED_MAX)
+        prefs(context).safeFloat(KEY_SPEED, 1.0f).finiteCoerceIn(SPEED_MIN, SPEED_MAX, 1.0f)
 
     fun setSpeed(context: Context, value: Float) {
-        prefs(context).edit().putFloat(KEY_SPEED, value.coerceIn(SPEED_MIN, SPEED_MAX)).apply()
+        prefs(context).edit().putFloat(KEY_SPEED, value.finiteCoerceIn(SPEED_MIN, SPEED_MAX, 1.0f)).apply()
     }
 
     /** User pitch multiplier (slider), on top of the profile's own pitch. System voice only. */
     fun pitch(context: Context): Float =
-        prefs(context).getFloat(KEY_PITCH, 1.0f).coerceIn(PITCH_MIN, PITCH_MAX)
+        prefs(context).safeFloat(KEY_PITCH, 1.0f).finiteCoerceIn(PITCH_MIN, PITCH_MAX, 1.0f)
 
     fun setPitch(context: Context, value: Float) {
-        prefs(context).edit().putFloat(KEY_PITCH, value.coerceIn(PITCH_MIN, PITCH_MAX)).apply()
+        prefs(context).edit().putFloat(KEY_PITCH, value.finiteCoerceIn(PITCH_MIN, PITCH_MAX, 1.0f)).apply()
     }
 
     /** How strongly the caring/friendly persona shows, 0 (plain) .. 1 (very warm). */
     fun personaIntensity(context: Context): Float =
-        prefs(context).getFloat(KEY_INTENSITY, 0.6f).coerceIn(0f, 1f)
+        prefs(context).safeFloat(KEY_INTENSITY, 0.6f).finiteCoerceIn(0f, 1f, 0.6f)
 
     fun setPersonaIntensity(context: Context, value: Float) {
-        prefs(context).edit().putFloat(KEY_INTENSITY, value.coerceIn(0f, 1f)).apply()
+        prefs(context).edit().putFloat(KEY_INTENSITY, value.finiteCoerceIn(0f, 1f, 0.6f)).apply()
         refreshPersonaPrompt(context)
     }
 
@@ -182,7 +182,7 @@ object VoicePreferences {
      * changed by the mode; only the manner of speaking is.
      */
     fun personaStyle(context: Context): PersonaStyle =
-        runCatching { PersonaStyle.valueOf(prefs(context).getString(KEY_PERSONA_STYLE, null) ?: "") }
+        runCatching { PersonaStyle.valueOf(prefs(context).safeString(KEY_PERSONA_STYLE, null) ?: "") }
             .getOrElse {
                 // No saved choice yet: with the female voice the two active modes are
                 // Professional (the default) and GF Mode; other voices keep Standard.
@@ -197,7 +197,7 @@ object VoicePreferences {
 
     /** Hands-free continuous mode: after each reply the mic re-opens and stays open. */
     fun continuousMode(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_CONTINUOUS, false)
+        prefs(context).safeBoolean(KEY_CONTINUOUS, false)
 
     fun setContinuousMode(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_CONTINUOUS, enabled).apply()
@@ -205,7 +205,7 @@ object VoicePreferences {
 
     /** Voice output routing choice (Settings → Voice → Audio output). Default Auto. */
     fun audioOutputMode(context: Context): AudioOutputMode =
-        runCatching { AudioOutputMode.valueOf(prefs(context).getString(KEY_AUDIO_OUTPUT, null) ?: "") }
+        runCatching { AudioOutputMode.valueOf(prefs(context).safeString(KEY_AUDIO_OUTPUT, null) ?: "") }
             .getOrDefault(AudioOutputMode.AUTO)
 
     fun setAudioOutputMode(context: Context, mode: AudioOutputMode) {
@@ -309,8 +309,8 @@ object VoicePreferences {
 
     /** The saved persona prompt (Settings shows it; the model receives it via [promptInstruction]). */
     fun personaPrompt(context: Context): String {
-        val cached = prefs(context).getString(KEY_PERSONA_PROMPT, null)?.takeIf { it.isNotBlank() }
-        val current = prefs(context).getInt(KEY_PERSONA_PROMPT_VERSION, 0) == PERSONA_PROMPT_VERSION
+        val cached = prefs(context).safeString(KEY_PERSONA_PROMPT, null)?.takeIf { it.isNotBlank() }
+        val current = prefs(context).safeInt(KEY_PERSONA_PROMPT_VERSION, 0) == PERSONA_PROMPT_VERSION
         if (cached != null && current) return cached
         return buildPersonaPrompt(context).also { savePersonaPrompt(context, it) }
     }

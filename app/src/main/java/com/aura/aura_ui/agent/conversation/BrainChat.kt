@@ -9,6 +9,7 @@ import com.aura.aura_ui.mcp.bridge.CustomEndpointStore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -50,6 +51,20 @@ object BrainChat {
         Brain(endpoint, apiKey, modelId)
     }.getOrNull()
 
+    /**
+     * Cleartext guard (v19 local brain, same rule as
+     * OpenAiCompatProvider): http is for the user's own LAN PC only
+     * (Ollama/LM Studio). A public http endpoint — however it got
+     * configured — must never receive prompts or a bearer key in the
+     * clear. Unparseable URLs are not this guard's call; the request
+     * builder below fails them as before.
+     */
+    internal fun isCleartextBlocked(url: String): Boolean {
+        val parsed = url.toHttpUrlOrNull() ?: return false
+        return parsed.scheme == "http" &&
+            !com.aura.aura_ui.agent.llm.LocalAddressValidator.isLocalHost(parsed.host)
+    }
+
     /** One chat/completions turn. Returns the assistant text, or null on any failure. */
     suspend fun complete(
         brain: Brain,
@@ -57,6 +72,16 @@ object BrainChat {
         temperature: Double,
         httpClient: OkHttpClient,
     ): String? = withContext(Dispatchers.IO) {
+        val url = brain.endpoint.baseUrl.trimEnd('/') + brain.endpoint.chatCompletionsPath
+        if (isCleartextBlocked(url)) {
+            Log.w(
+                TAG,
+                "brain call blocked: cleartext http to a non-local address " +
+                    "(${brain.endpoint.id}) — use https, or a home-network " +
+                    "address for a local model",
+            )
+            return@withContext null
+        }
         val body = JSONObject().apply {
             put("model", brain.modelId)
             put(
@@ -79,7 +104,7 @@ object BrainChat {
         Log.i(TAG, "brain call → ${brain.endpoint.id}/${brain.modelId}, prompt ${prompt.length} chars")
         try {
             val builder = Request.Builder()
-                .url(brain.endpoint.baseUrl.trimEnd('/') + brain.endpoint.chatCompletionsPath)
+                .url(url)
                 .post(body.toRequestBody(JSON_MEDIA))
             // Bearer for every endpoint, exactly as [LlmEndpoint.authScheme] says: that field
             // describes the /models fetch, and "the chat leg is always Bearer". Gemini is the

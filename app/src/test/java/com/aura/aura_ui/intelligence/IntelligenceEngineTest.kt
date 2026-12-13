@@ -298,4 +298,26 @@ class IntelligenceEngineTest {
         assertTrue(AdaptiveMemory.isExpired(now - 1, now))
         assertFalse(AdaptiveMemory.isExpired(0L, now))
     }
+
+
+    @Test fun `verified rejects refusals and waiting-on-user replies`() {
+        // Real executor phrasings that are NOT completed work.
+        assertFalse(PredictiveWorkflow.verified(
+            "Ye main nahi kar sakti — camera capture mana hai."))
+        assertFalse(PredictiveWorkflow.verified(
+            "WhatsApp is phone mein installed nahi hai."))
+        assertFalse(PredictiveWorkflow.verified(
+            "Message bhej doon? Confirm karo — bhejne ke baad wapas nahi hoga."))
+        assertFalse(PredictiveWorkflow.verified(
+            "Ye abhi NOT CONFIGURED hai — setup ke bina ye chalega nahi."))
+        assertFalse(PredictiveWorkflow.verified(
+            "Call lagane ke liye call button tumhe dabana hoga."))
+        assertFalse(PredictiveWorkflow.verified(
+            "YouTube khol nahi payi — app launch nahi hua."))
+        assertFalse(PredictiveWorkflow.verified(null))
+        assertFalse(PredictiveWorkflow.verified(""))
+        // Genuine completions still verify.
+        assertTrue(PredictiveWorkflow.verified("YouTube khol diya."))
+        assertTrue(PredictiveWorkflow.verified("Torch on kar diya."))
+    }
 }

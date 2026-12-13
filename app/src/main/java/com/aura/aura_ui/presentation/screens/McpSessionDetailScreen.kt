@@ -78,6 +78,9 @@ private fun McpWebViewDetailScreen(
     val scope = rememberCoroutineScope()
 
     var session by remember(sessionId) { mutableStateOf<SessionLog?>(null) }
+    // Distinguishes "still loading" from "loaded, nothing there": without
+    // it a deleted/unknown session spun the loading indicator forever.
+    var loaded by remember(sessionId) { mutableStateOf(false) }
     var html by remember(sessionId) { mutableStateOf<String?>(null) }
     var baseUrl by remember(sessionId) { mutableStateOf<String?>(null) }
     var exporting by remember { mutableStateOf(false) }
@@ -91,6 +94,7 @@ private fun McpWebViewDetailScreen(
                 html = runCatching { SessionHtmlRenderer.render(s, dir) }.getOrNull()
                 baseUrl = "file://${dir.absolutePath}/"
             }
+            loaded = true
         }
     }
 
@@ -129,7 +133,7 @@ private fun McpWebViewDetailScreen(
     ) { padding ->
         val content = html
         when {
-            session == null && html == null ->
+            !loaded ->
                 Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
                     CircularProgressIndicator()
                 }

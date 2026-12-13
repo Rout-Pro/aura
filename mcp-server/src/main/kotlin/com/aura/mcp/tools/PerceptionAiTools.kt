@@ -4,9 +4,6 @@ import android.util.Base64
 import com.aura.mcp.bridge.CaptureResult
 import com.aura.mcp.bridge.ScreenshotBridge
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
-import io.modelcontextprotocol.kotlin.sdk.types.TextContent
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import com.aura.mcp.server.ResourceRequired
 import com.aura.mcp.server.resourceRequiredResult
 

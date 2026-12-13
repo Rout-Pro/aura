@@ -82,4 +82,23 @@ class MacroParserTest {
         assertEquals(MacroIntent.NotMacro, MacroParser.parse("aaj ki taaza khabar batao"))
         assertEquals(MacroIntent.NotMacro, MacroParser.parse("Instagram kholo aur reels dikhao"))
     }
+
+
+    @Test
+    fun `negated rename and routine commands are not claimed`() {
+        // "naam zoya mat rakho" is a refusal, not a rename to "Zoya Mat".
+        assertEquals(MacroIntent.NotMacro, MacroParser.parse("naam zoya mat rakho"))
+        assertEquals(
+            MacroIntent.NotMacro,
+            MacroParser.parse("tumhara naam zoya mat rakho"),
+        )
+        assertEquals(
+            MacroIntent.NotMacro,
+            MacroParser.parse("subah wala routine mat chalao"),
+        )
+        assertEquals(
+            MacroIntent.NotMacro,
+            MacroParser.parse("prastaav approve mat karo"),
+        )
+    }
 }

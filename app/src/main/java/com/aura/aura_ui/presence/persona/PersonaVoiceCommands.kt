@@ -24,6 +24,9 @@ sealed interface PersonaCommand {
     data class Switch(val style: PersonaStyle) : PersonaCommand
     data class Declined(val style: PersonaStyle) : PersonaCommand
 
+    /** "Butler mode band karo" — switch that persona off (back to Standard). */
+    data class SwitchOff(val style: PersonaStyle) : PersonaCommand
+
     /** The user asked for a dark *theme*, not the Dark persona. */
     data object DarkTheme : PersonaCommand
     data object None : PersonaCommand
@@ -50,8 +53,13 @@ object PersonaVoiceCommands {
         "ban jao", "banjao", "ban ja", "ho jao", "बन जाओ", "हो जाओ",
     )
     private val NEGATIONS = listOf(
-        "mat karo", "mat karna", "mat lagao", "nahi karna", "nahi karo",
-        "on mat", "don't", "dont", "do not", "never", "मत करो", "ऑन मत",
+        "mat karo", "mat karna", "mat lagao", "mat chalu", "chalu mat",
+        "nahi karna", "nahi karo", "nahi chahiye", "on mat", "don't",
+        "dont", "do not", "never", "मत करो", "ऑन मत",
+    )
+    private val OFF_WORDS = listOf(
+        "band karo", "band kar do", "band kardo", "off karo", "off kar do",
+        "turn off", "disable", "बंद करो",
     )
     private val THEME_WORDS = listOf("theme", "थीम")
 
@@ -85,6 +93,11 @@ object PersonaVoiceCommands {
         if (NEGATIONS.any { it in n } && (hasModeWord || becomeOk)) {
             return PersonaCommand.Declined(style)
         }
+        // "butler mode band karo" needs the mode word too, so a stray
+        // "band karo" near a persona name cannot switch anything off.
+        if (hasModeWord && OFF_WORDS.any { it in n }) {
+            return PersonaCommand.SwitchOff(style)
+        }
         if (!becomeOk && !(hasModeWord && wantsEnable)) return PersonaCommand.None
         return PersonaCommand.Switch(style)
     }
@@ -111,6 +124,7 @@ object PersonaVoiceCommands {
                 "Theek hai, ${PersonaCatalog.displayName(command.style)} on nahi karungi."
             }
             is PersonaCommand.Switch -> switchTo(app, command.style)
+            is PersonaCommand.SwitchOff -> switchOff(app, command.style)
         }
     }
 
@@ -143,6 +157,23 @@ object PersonaVoiceCommands {
             ""
         }
         return line + liveNote
+    }
+
+    private fun switchOff(context: Context, style: PersonaStyle): String {
+        val name = PersonaCatalog.displayName(style)
+        val before = VoicePreferences.personaStyle(context)
+        if (before != style) {
+            status("$name was not on")
+            return "$name pehle se OFF hai — abhi ${PersonaCatalog.displayName(before)} chal raha hai."
+        }
+        VoicePreferences.setPersonaStyle(context, PersonaStyle.STANDARD)
+        val applied = VoicePreferences.personaStyle(context) == PersonaStyle.STANDARD
+        if (!applied) {
+            status("Could not switch persona off")
+            return "$name band nahi ho paya — Settings → Voice → Conversation mode se try karo."
+        }
+        status("$name is off")
+        return "$name band kar diya. Ab Standard mode chal raha hai."
     }
 
     private fun status(text: String) {

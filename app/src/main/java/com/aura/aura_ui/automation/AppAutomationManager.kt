@@ -69,6 +69,16 @@ class AppAutomationManager
 
                     AgentLogger.Auto.d("Launch intent sent, verifying...")
 
+                    // Without accessibility there is no foreground read to
+                    // verify with. The launch intent WAS issued via
+                    // PackageManager — report issued-but-unverified, never
+                    // a false "verification failed" for an app that opened.
+                    if (AuraAccessibilityService.instance == null) {
+                        return@withContext AppLaunchResult.success(
+                            packageName, appName, 0L, verified = false,
+                        )
+                    }
+
                     // Verify app launched successfully
                     val verificationResult = verifyAppLaunched(packageName, currentApp)
 
@@ -86,6 +96,8 @@ class AppAutomationManager
                         AgentLogger.Auto.e("App launch verification failed for $packageName: ${verificationResult.failureReason}")
                         AppLaunchResult.failure("Launch verification failed: ${verificationResult.failureReason}")
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     AgentLogger.Auto.e("Exception during app launch", e, mapOf("packageName" to packageName))
                     return@withContext AppLaunchResult.failure("Exception: ${e.message}")
@@ -97,21 +109,19 @@ class AppAutomationManager
          */
         private fun launchAppInternal(packageName: String): Boolean {
             return try {
-                // Try accessibility service first
-                val accessibilityService = AuraAccessibilityService.instance
-                if (accessibilityService != null) {
-                    accessibilityService.launchApp(packageName)
+                // PackageManager launch FIRST: opening an app must not
+                // depend on Accessibility being on. The old order preferred
+                // the accessibility service AND discarded its Boolean, so a
+                // refused launch was reported as issued.
+                val intent = packageManager.getLaunchIntentForPackage(packageName)
+                if (intent != null) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    context.startActivity(intent)
                     true
                 } else {
-                    // Fallback to context launch
-                    val intent = packageManager.getLaunchIntentForPackage(packageName)
-                    if (intent != null) {
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                        context.startActivity(intent)
-                        true
-                    } else {
-                        false
-                    }
+                    // No launcher intent (background-only app): the service
+                    // path gets its honest chance, result honoured.
+                    AuraAccessibilityService.instance?.launchApp(packageName) ?: false
                 }
             } catch (e: Exception) {
                 AgentLogger.Auto.e("Failed to launch app internally", e, mapOf("packageName" to packageName))
@@ -147,13 +157,11 @@ class AppAutomationManager
                             return@withContext VerificationResult.success(elapsed)
                         }
 
-                        currentApp != previousApp && currentApp != targetPackage -> {
-                            // Different app launched (not our target)
-                            return@withContext VerificationResult.failure(
-                                "Different app launched: $currentApp (expected: $targetPackage)",
-                                elapsed,
-                            )
-                        }
+                        // A transient foreground (splash, permission dialog,
+                        // chooser, launcher) is NOT proof the target failed:
+                        // keep polling until the timeout. The old code failed
+                        // on the first foreign package it saw, contradicting
+                        // slow cold starts that landed a moment later.
 
                         elapsed >= LAUNCH_VERIFICATION_TIMEOUT -> {
                             // Timeout
@@ -182,7 +190,10 @@ class AppAutomationManager
                 val accessibilityService = AuraAccessibilityService.instance
                 if (accessibilityService != null) {
                     val rootNode = accessibilityService.rootInActiveWindow
-                    rootNode?.packageName?.toString()
+                    val pkg = rootNode?.packageName?.toString()
+                    @Suppress("DEPRECATION")
+                    rootNode?.recycle()
+                    pkg
                 } else {
                     null
                 }
@@ -249,8 +260,9 @@ class AppAutomationManager
                     }
                 }
 
-                AgentLogger.Auto.d("Found ${launchableApps.size} launchable apps")
-                launchableApps.sortedBy { it.appName }
+                val distinct = launchableApps.distinctBy { it.packageName }
+                AgentLogger.Auto.d("Found ${distinct.size} launchable apps")
+                distinct.sortedBy { it.appName }
             } catch (e: Exception) {
                 AgentLogger.Auto.e("Failed to get launchable apps", e)
                 emptyList<AppInfo>()
@@ -261,20 +273,27 @@ class AppAutomationManager
          * Find app by name (fuzzy search)
          */
         fun findAppByName(appName: String): List<AppInfo> {
-            val launchableApps = getLaunchableApps()
-            val searchTerm = appName.lowercase(Locale.ROOT).trim()
+            // Blank query matched EVERY app via contains("") — a caller
+            // taking first() would launch an arbitrary app.
+            val searchTerm = com.aura.aura_ui.utils.HindiTextNormalizer
+                .toRoman(appName.lowercase(Locale.ROOT).trim())
+            if (searchTerm.isBlank()) return emptyList()
+            fun folded(label: String) = com.aura.aura_ui.utils.HindiTextNormalizer
+                .toRoman(label.lowercase(Locale.ROOT))
 
-            return launchableApps.filter { app ->
-                app.appName.lowercase(Locale.ROOT).contains(searchTerm) ||
-                    app.packageName.lowercase(Locale.ROOT).contains(searchTerm)
-            }.sortedBy { app ->
-                // Prioritize exact matches and shorter names
-                when {
-                    app.appName.lowercase(Locale.ROOT) == searchTerm -> 0
-                    app.appName.lowercase(Locale.ROOT).startsWith(searchTerm) -> 1
-                    else -> 2
+            return getLaunchableApps()
+                .distinctBy { it.packageName }
+                .filter { app ->
+                    folded(app.appName).contains(searchTerm) ||
+                        app.packageName.lowercase(Locale.ROOT).contains(searchTerm)
+                }.sortedBy { app ->
+                    // Prioritize exact matches and shorter names
+                    when {
+                        folded(app.appName) == searchTerm -> 0
+                        folded(app.appName).startsWith(searchTerm) -> 1
+                        else -> 2
+                    }
                 }
-            }
         }
     }
 
@@ -286,6 +305,8 @@ sealed class AppLaunchResult {
         val packageName: String,
         val appName: String,
         val launchTimeMs: Long,
+        /** False = intent issued but foreground could not be verified. */
+        val verified: Boolean = true,
     ) : AppLaunchResult()
 
     data class Failure(
@@ -300,7 +321,8 @@ sealed class AppLaunchResult {
             packageName: String,
             appName: String,
             launchTimeMs: Long,
-        ) = Success(packageName, appName, launchTimeMs)
+            verified: Boolean = true,
+        ) = Success(packageName, appName, launchTimeMs, verified)
 
         fun failure(errorMessage: String) = Failure(errorMessage)
     }

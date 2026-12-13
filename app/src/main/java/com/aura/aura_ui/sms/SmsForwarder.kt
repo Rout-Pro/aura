@@ -34,6 +34,7 @@ object SmsForwarder {
     private const val READ_TIMEOUT_MS = 15_000
     private const val TELEGRAM_MAX_CHARS = 3500
     private const val RETRY_ALARM_REQUEST = 7301
+    private const val MAX_BODY_CHARS = 8_000
 
     private val worker: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "remote-sms-forward").apply { isDaemon = true }
@@ -73,7 +74,7 @@ object SmsForwarder {
         }
         val item = JSONObject()
             .put("from", sender)
-            .put("body", body)
+            .put("body", body.take(MAX_BODY_CHARS))
             .put("ts", timestamp)
             .put("sub", subscriptionId)
             .put("attempts", 0)
@@ -97,6 +98,13 @@ object SmsForwarder {
 
     /** Runs on the caller's thread; used by the retry receiver and boot receiver. */
     fun flushBlocking(context: Context) {
+        SmsConfig.init(context)
+        if (!SmsConfig.forwardingEnabled) {
+            // Turned off after enqueue: queued messages must not leak out
+            // through the retry alarm / network watcher.
+            Log.i(TAG, "forwarding is OFF, queue held")
+            return
+        }
         if (!hasNetwork(context)) {
             Log.i(TAG, "no network, retry later")
             scheduleRetry(context, RETRY_BASE_MS)
@@ -116,6 +124,13 @@ object SmsForwarder {
 
             for (i in 0 until queue.length()) {
                 val item = queue.optJSONObject(i) ?: continue
+                // OTP toggle may have been switched OFF after enqueue.
+                if (SmsKeywords.looksLikeOtp(item.optString("body")) &&
+                    !SmsConfig.forwardOtpMessages
+                ) {
+                    Log.i(TAG, "dropping queued OTP-like SMS (forwardOtpMessages is off)")
+                    continue
+                }
                 val nextAt = item.optLong("nextAt", 0L)
                 if (nextAt > now) {
                     remaining.put(item)
@@ -124,12 +139,12 @@ object SmsForwarder {
                     continue
                 }
                 if (deliver(context, item)) {
-                    Log.i(TAG, "forwarded SMS from ${item.optString("from")}")
+                    Log.i(TAG, "forwarded SMS")
                     continue
                 }
                 val attempts = item.optInt("attempts", 0) + 1
                 if (attempts >= MAX_ATTEMPTS) {
-                    Log.w(TAG, "dropping SMS from ${item.optString("from")} after $attempts attempts")
+                    Log.w(TAG, "dropping SMS after $attempts attempts")
                     SmsNotifier.notify(
                         context,
                         9201,
@@ -140,7 +155,11 @@ object SmsForwarder {
                 }
                 val delay = RETRY_BASE_MS * (1L shl (attempts - 1).coerceIn(0, 5))
                 item.put("attempts", attempts)
-                item.put("nextAt", System.currentTimeMillis() + delay)
+                // Keep a server-provided Retry-After if it is later.
+                val backoffAt = System.currentTimeMillis() + delay
+                if (item.optLong("nextAt", 0L) < backoffAt) {
+                    item.put("nextAt", backoffAt)
+                }
                 remaining.put(item)
                 earliestRetry = minOf(earliestRetry, item.optLong("nextAt"))
                 needRetry = true
@@ -194,7 +213,12 @@ object SmsForwarder {
     private fun deliver(context: Context, item: JSONObject): Boolean {
         val webhook = SmsConfig.webhookUrl
         if (webhook.isNotBlank() && !item.optBoolean("webhookDone", false)) {
-            if (postJson(webhook, buildWebhookPayload(item).toString())) {
+            if (!isHttpsWebhook(webhook)) {
+                // SMS bodies (possibly OTPs, when the user enabled them)
+                // must never travel over cleartext http.
+                Log.w(TAG, "webhook is not https, refusing to forward")
+                item.put("webhookDone", true)
+            } else if (postJson(webhook, buildWebhookPayload(item).toString()).ok) {
                 item.put("webhookDone", true)
             }
         }
@@ -203,14 +227,43 @@ object SmsForwarder {
         val chat = SmsConfig.telegramChatId
         if (token.isNotBlank() && chat.isNotBlank() && !item.optBoolean("telegramDone", false)) {
             val url = "https://api.telegram.org/bot$token/sendMessage"
-            if (postJson(url, buildTelegramPayload(chat, item).toString())) {
-                item.put("telegramDone", true)
+            // Chunk instead of truncating: the tail of a long SMS is data
+            // the owner asked to receive. Progress is stored per item so a
+            // retry resumes instead of duplicating earlier chunks.
+            val chunks = telegramChunks(buildTelegramText(item), TELEGRAM_MAX_CHARS)
+            var sent = item.optInt("telegramChunksDone", 0).coerceIn(0, chunks.size)
+            var allSent = true
+            while (sent < chunks.size) {
+                val payload = JSONObject()
+                    .put("chat_id", chat)
+                    .put("text", chunks[sent])
+                    .put("disable_web_page_preview", true)
+                val result = postJson(url, payload.toString())
+                if (!result.ok) {
+                    item.put("telegramChunksDone", sent)
+                    if (result.retryAfterMs != null) {
+                        item.put("nextAt", System.currentTimeMillis() + result.retryAfterMs)
+                    }
+                    allSent = false
+                    break
+                }
+                sent++
             }
+            if (allSent) item.put("telegramDone", true)
         }
 
         val webhookOk = webhook.isBlank() || item.optBoolean("webhookDone", false)
         val telegramOk = token.isBlank() || chat.isBlank() || item.optBoolean("telegramDone", false)
         return webhookOk && telegramOk
+    }
+
+    /** https only, with a host. Loopback http stays refused: use https. */
+    internal fun isHttpsWebhook(url: String): Boolean {
+        val trimmed = url.trim()
+        if (!trimmed.lowercase().startsWith("https://")) return false
+        val host = trimmed.substring(8).substringBefore('/').substringBefore('?')
+            .substringAfter('@').substringBefore(':')
+        return host.isNotBlank() && host.none { it.isWhitespace() }
     }
 
     private fun buildWebhookPayload(item: JSONObject): JSONObject {
@@ -225,23 +278,15 @@ object SmsForwarder {
             .put("device", Build.MODEL ?: "")
     }
 
-    private fun buildTelegramPayload(chatId: String, item: JSONObject): JSONObject {
+    private fun buildTelegramText(item: JSONObject): String {
         val from = item.optString("from")
         val ts = item.optLong("ts", System.currentTimeMillis())
-        var text = "SMS from $from (${isoTime(ts)})\n\n${item.optString("body")}"
-        if (text.length > TELEGRAM_MAX_CHARS) {
-            // Never split a surrogate pair (emoji) at the cut.
-            var cut = TELEGRAM_MAX_CHARS
-            if (cut > 0 && text[cut - 1].isHighSurrogate()) cut--
-            text = text.take(cut) + "..."
-        }
-        return JSONObject()
-            .put("chat_id", chatId)
-            .put("text", text)
-            .put("disable_web_page_preview", true)
+        return "SMS from $from (${isoTime(ts)})\n\n${item.optString("body")}"
     }
 
-    private fun postJson(url: String, json: String): Boolean {
+    private class PostResult(val ok: Boolean, val retryAfterMs: Long? = null)
+
+    private fun postJson(url: String, json: String): PostResult {
         var connection: HttpURLConnection? = null
         return try {
             val c = URL(url).openConnection() as HttpURLConnection
@@ -257,15 +302,22 @@ object SmsForwarder {
             c.outputStream.use { it.write(bytes) }
             val code = c.responseCode
             if (code in 200..299) {
-                true
+                PostResult(true)
             } else {
                 // Never log the URL: the Telegram form embeds the bot token.
                 Log.w(TAG, "forward POST -> HTTP $code")
-                false
+                val retryAfter = if (code == 429) {
+                    c.getHeaderField("Retry-After")?.toLongOrNull()
+                        ?.let { (it * 1000L).coerceIn(5_000L, 15 * 60_000L) }
+                } else {
+                    null
+                }
+                PostResult(false, retryAfter)
             }
         } catch (t: Throwable) {
-            Log.w(TAG, "forward POST failed: ${t.message}")
-            false
+            // Exception messages can embed the URL (and the bot token in it).
+            Log.w(TAG, "forward POST failed: ${t.javaClass.simpleName}")
+            PostResult(false)
         } finally {
             try {
                 connection?.disconnect()
@@ -297,7 +349,9 @@ object SmsForwarder {
     private fun hasNetwork(context: Context): Boolean {
         return try {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            cm?.activeNetwork != null
+            val network = cm?.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
         } catch (t: Throwable) {
             Log.w(TAG, "network check failed: ${t.message}")
             true

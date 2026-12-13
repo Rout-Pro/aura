@@ -48,7 +48,10 @@ class ManifestIntentFilterReader(context: Context) {
         var current: PendingFilter? = null
 
         var event = parser.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
+        var guard = 0
+        while (event != XmlPullParser.END_DOCUMENT && guard++ < MAX_XML_EVENTS &&
+            out.size < MAX_FILTERS
+        ) {
             when (event) {
                 XmlPullParser.START_TAG -> when (parser.name) {
                     "activity", "activity-alias" -> {
@@ -120,7 +123,7 @@ class ManifestIntentFilterReader(context: Context) {
     }
 
     private fun MutableList<String>.addIfNotNull(value: String?) {
-        if (!value.isNullOrBlank()) add(value)
+        if (!value.isNullOrBlank() && size < 64) add(value.take(512))
     }
 
     private class PendingFilter {
@@ -133,6 +136,8 @@ class ManifestIntentFilterReader(context: Context) {
     }
 
     private companion object {
+        const val MAX_XML_EVENTS = 200_000
+        const val MAX_FILTERS = 2_000
         const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
     }
 }

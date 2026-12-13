@@ -94,8 +94,17 @@ object CallControlManager {
             ?: return "Is phone par Telecom service nahi mili — call nahi utha payi."
         return try {
             telecom.acceptRingingCall()
-            delay(900)
-            when (callState(context)) {
+            // Poll: connect can take >900ms on slow OEM dialers; one early
+            // read reported "connect nahi dikh raha" for a call that
+            // connected a moment later.
+            var stateAfter = callState(context)
+            var waited = 0L
+            while (stateAfter == TelephonyManager.CALL_STATE_RINGING && waited < 2_500L) {
+                delay(250)
+                waited += 250
+                stateAfter = callState(context)
+            }
+            when (stateAfter) {
                 TelephonyManager.CALL_STATE_OFFHOOK -> "Call utha liya, Boss. Baat karo."
                 null -> "Call uthane ka command bhej diya — phone state confirm " +
                     "nahi ho paya (Phone permission band hai)."
@@ -127,8 +136,16 @@ object CallControlManager {
                 return "Call kaatne ka command phone ne accept nahi kiya — " +
                     "screen se kaat do, Boss."
             }
-            delay(900)
-            when (callState(context)) {
+            var stateAfter = callState(context)
+            var waited = 0L
+            while (stateAfter != null &&
+                stateAfter != TelephonyManager.CALL_STATE_IDLE && waited < 2_500L
+            ) {
+                delay(250)
+                waited += 250
+                stateAfter = callState(context)
+            }
+            when (stateAfter) {
                 TelephonyManager.CALL_STATE_IDLE -> "Call kaat diya, Boss."
                 null -> "Call kaatne ka command bhej diya — phone state confirm " +
                     "nahi ho paya (Phone permission band hai)."
@@ -190,16 +207,22 @@ object CallControlManager {
             ?: com.aura.aura_ui.voice.LocalVoices.DEFAULT_ID
         val manager = AuraTTSManager(app)
         val finished = AtomicBoolean(false)
+        val handler = Handler(Looper.getMainLooper())
+        lateinit var timeout: Runnable
         fun finish() {
             if (finished.compareAndSet(false, true)) {
+                handler.removeCallbacks(timeout)
                 runCatching { manager.release() }
                 onDone()
             }
         }
-        Handler(Looper.getMainLooper()).postDelayed({
+        // goAsync() broadcast budget is ~10s: a 20s timeout risked an ANR
+        // and held the receiver (and process) hostage.
+        timeout = Runnable {
             runCatching { manager.stop() }
             finish()
-        }, 20_000L)
+        }
+        handler.postDelayed(timeout, 9_000L)
         runCatching {
             manager.speak(
                 text, voiceId, loud = true,

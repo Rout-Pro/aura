@@ -25,6 +25,7 @@ object SmsStore {
     private const val PREFS = "remote_sms_store"
     private const val KEY_MESSAGES = "messages"
     private const val MAX_KEEP = 200
+    private const val MAX_BODY_CHARS = 4_000
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -47,8 +48,10 @@ object SmsStore {
         val store = p() ?: return
         val arr = readArray(store)
         val o = JSONObject()
-            .put("address", record.address)
-            .put("body", record.body)
+            .put("address", record.address.take(64))
+            // Cap stored bodies: a huge multipart SMS must not bloat the
+            // prefs file that is parsed on every LIST/status read.
+            .put("body", record.body.take(MAX_BODY_CHARS))
             .put("ts", record.timestamp)
             .put("incoming", record.incoming)
             .put("sub", record.subscriptionId)
@@ -60,6 +63,7 @@ object SmsStore {
     /** Newest first. */
     @Synchronized
     fun recent(limit: Int): List<SmsRecord> {
+        if (limit <= 0) return emptyList()
         val store = p() ?: return emptyList()
         val arr = readArray(store)
         val out = ArrayList<SmsRecord>()
@@ -94,7 +98,7 @@ object SmsStore {
     }
 
     private fun readArray(store: SharedPreferences): JSONArray {
-        val raw = store.getString(KEY_MESSAGES, "[]") ?: "[]"
+        val raw = runCatching { store.getString(KEY_MESSAGES, "[]") }.getOrNull() ?: "[]"
         return try {
             JSONArray(raw)
         } catch (t: Throwable) {

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.PendingActions
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +84,7 @@ fun CommandCenterSevenSection(
     onOpenProvider: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var filter by remember { mutableStateOf(SevenFilter.ALL) }
     var approvalToConfirm by remember { mutableStateOf<PendingApprovalItem?>(null) }
 

@@ -11,7 +11,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import com.aura.aura_ui.R
 import com.aura.aura_ui.mcp.bridge.browser.ChromeStyle.dp
 

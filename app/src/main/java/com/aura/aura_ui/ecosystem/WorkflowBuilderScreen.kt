@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,28 @@ fun WorkflowBuilderScreen(onBack: () -> Unit) {
     var deleteId by remember { mutableStateOf<String?>(null) }
     var approvalRequest by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     val now = System.currentTimeMillis()
+
+    // Leaving and re-entering this screen must not strand a run that is
+    // waiting for approval: re-show its dialog from the real run record.
+    LaunchedEffect(runs) {
+        if (approvalRequest == null) {
+            val waiting = runs.firstOrNull {
+                it.status == WorkflowRunStatus.AWAITING_APPROVAL.name &&
+                    WorkflowEngine.isAwaitingApproval(it.id)
+            }
+            if (waiting != null) {
+                val title = waiting.log.lastOrNull {
+                    it.startsWith("Waiting for your approval:")
+                }?.removePrefix("Waiting for your approval:")?.trim()
+                    ?: waiting.workflowName
+                approvalRequest = Triple(
+                    waiting.id,
+                    title,
+                    "This run is paused at an approval step.",
+                )
+            }
+        }
+    }
 
     fun startRun(workflow: EcoWorkflow) {
         WorkflowEngine.start(context, workflow) { runId, title, detail ->

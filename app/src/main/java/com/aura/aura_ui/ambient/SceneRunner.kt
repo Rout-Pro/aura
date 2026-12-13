@@ -8,6 +8,7 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.provider.Settings
 import com.aura.aura_ui.agent.commands.NaturalCommandExecutor
+import com.aura.aura_ui.intelligence.PredictiveWorkflow
 import com.aura.aura_ui.services.startActivityAsAura
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -71,7 +72,7 @@ object SceneRunner {
         context: Context,
         scene: SmartScene,
         userConfirmed: Boolean,
-        onRunWithAgent: (String) -> Unit = {},
+        onRunWithAgent: ((String) -> Unit)? = null,
     ): SceneRunReport {
         val app = context.applicationContext
         val plan = EnvironmentScenes.plan(scene, userConfirmed)
@@ -84,7 +85,7 @@ object SceneRunner {
     private suspend fun executeStep(
         context: Context,
         step: SceneStep,
-        onRunWithAgent: (String) -> Unit,
+        onRunWithAgent: ((String) -> Unit)?,
     ): StepResult = withContext(Dispatchers.Default) {
         when (step.stepKind) {
             SceneStepKind.TORCH_ON -> torch(context, step, on = true)
@@ -112,14 +113,26 @@ object SceneRunner {
         context: Context,
         step: SceneStep,
         goal: String,
-        onRunWithAgent: (String) -> Unit,
+        onRunWithAgent: ((String) -> Unit)?,
     ): StepResult {
         val reply = NaturalCommandExecutor.tryHandle(context, goal)
-        return if (reply != null) {
-            StepResult(step, ok = true, message = reply)
-        } else {
-            onRunWithAgent(goal)
-            StepResult(step, ok = true, message = "Started with Iris: $goal")
+        return when {
+            // A refusal / missing permission / "confirm karo" reply is not
+            // a completed step, however politely it is phrased.
+            reply != null && PredictiveWorkflow.verified(reply) ->
+                StepResult(step, ok = true, message = reply)
+            reply != null -> StepResult(step, ok = false, message = reply)
+            // No agent handoff wired by the caller: say so instead of
+            // claiming the step started when nothing was started.
+            onRunWithAgent == null -> StepResult(
+                step, ok = false,
+                message = "\"$goal\" needs an Iris chat session to run — " +
+                    "it was not started from here.",
+            )
+            else -> {
+                onRunWithAgent(goal)
+                StepResult(step, ok = true, message = "Started with Iris: $goal")
+            }
         }
     }
 
@@ -155,10 +168,27 @@ object SceneRunner {
                 NotificationManager.INTERRUPTION_FILTER_ALL
             },
         )
-        return StepResult(
-            step, ok = true,
-            message = if (on) "Do Not Disturb on." else "Do Not Disturb off.",
-        )
+        // Verify against the OS instead of trusting the setter: some OEM
+        // builds accept the call and keep their own schedule in charge.
+        val filter = nm.currentInterruptionFilter
+        val applied = if (on) {
+            filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
+                filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+        } else {
+            filter == NotificationManager.INTERRUPTION_FILTER_ALL
+        }
+        return if (applied) {
+            StepResult(
+                step, ok = true,
+                message = if (on) "Do Not Disturb on." else "Do Not Disturb off.",
+            )
+        } else {
+            StepResult(
+                step, ok = false,
+                message = "Do Not Disturb did not change — this phone may " +
+                    "have its own schedule controlling it.",
+            )
+        }
     }
 
     private fun volume(
@@ -168,8 +198,23 @@ object SceneRunner {
         message: String,
     ): StepResult = runCatching {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val before = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         am.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
-        StepResult(step, ok = true, message = message)
+        val after = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        // At max/min (or already muted) adjust is a no-op; claiming
+        // "Volume up." then would be a fake success.
+        if (after == before) {
+            StepResult(
+                step, ok = false,
+                message = when (direction) {
+                    AudioManager.ADJUST_RAISE -> "Volume is already at maximum."
+                    AudioManager.ADJUST_LOWER -> "Volume is already at minimum."
+                    else -> "Volume is already muted."
+                },
+            )
+        } else {
+            StepResult(step, ok = true, message = message)
+        }
     }.getOrElse {
         StepResult(step, ok = false, message = "Couldn't change the volume.")
     }
@@ -183,12 +228,26 @@ object SceneRunner {
             )
         }
         return runCatching {
+            // In automatic mode the manual value is ignored by the OS, so
+            // writing it alone would report a change nobody can see.
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
+            )
             Settings.System.putInt(
                 context.contentResolver,
                 Settings.System.SCREEN_BRIGHTNESS,
                 value,
             )
-            StepResult(step, ok = true, message = "Brightness set.")
+            val applied = Settings.System.getInt(
+                context.contentResolver, Settings.System.SCREEN_BRIGHTNESS,
+            )
+            if (applied == value) {
+                StepResult(step, ok = true, message = "Brightness set.")
+            } else {
+                StepResult(step, ok = false, message = "Brightness did not change.")
+            }
         }.getOrElse {
             StepResult(step, ok = false, message = "Couldn't change brightness.")
         }

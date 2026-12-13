@@ -955,6 +955,10 @@ class AssistantForegroundService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        if (!foregroundReady) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         Log.d("AssistantService", "onStartCommand action=${intent?.action}")
 
         when (intent?.action) {

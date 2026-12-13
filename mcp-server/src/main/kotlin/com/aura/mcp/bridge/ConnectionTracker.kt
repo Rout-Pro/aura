@@ -7,7 +7,7 @@ package com.aura.mcp.bridge
  * These fields come from the `init` handshake the `aura-mcp-connect` bridge
  * sends over the DataChannel. They are self-declared and only for display.
  *
- * @param tokenId      stable id for the client (WebRTC: short client-token prefix)
+ * @param tokenId      stable id for the client (WebRTC: short hash-derived token id)
  * @param agentLabel   human name to show ("AURA MCP Bridge", a paired label, …)
  * @param remoteAddr   network origin if known (WebRTC: the PC host name)
  * @param clientVersion bridge/client version string, if reported

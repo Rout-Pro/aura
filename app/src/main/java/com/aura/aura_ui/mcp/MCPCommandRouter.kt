@@ -113,7 +113,7 @@ class MCPCommandRouter(
                     val uri = json.optString("uri", "")
                     val packageName = json.optString("package_name", "").ifEmpty { null }
                     val commandId = json.optString("command_id", "")
-                    Log.i(TAG, "🔗 Launch deep link: uri=$uri, commandId=$commandId")
+                    Log.i(TAG, "🔗 Launch deep link: scheme=${uri.substringBefore(':')}, commandId=$commandId") // never log the full URI: deep links carry tokens
                     handleLaunchDeepLink(uri, packageName, commandId)
                     true
                 }
@@ -121,7 +121,7 @@ class MCPCommandRouter(
                 MCPProtocol.RESOLVE_CONTACT -> {
                     val contactName = json.optString("contact_name", "")
                     val requestId = json.optString("request_id", "")
-                    Log.i(TAG, "📞 Contact resolution: $contactName, requestId=$requestId")
+                    Log.i(TAG, "📞 Contact resolution: requestId=$requestId") // contact name is user data, not log data
                     handleResolveContact(contactName, requestId)
                     true
                 }
@@ -176,7 +176,7 @@ class MCPCommandRouter(
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to dispatch MCP message: $text", e)
+            Log.e(TAG, "Failed to dispatch MCP message (${text.length} chars)", e) // raw text can carry typed content
             false
         }
     }
@@ -246,7 +246,7 @@ class MCPCommandRouter(
                             val focusX = gesture.optInt("focus_x", -1)
                             val focusY = gesture.optInt("focus_y", -1)
                             val success = service.performTextInput(text, focusX, focusY)
-                            Log.i(TAG, "✅ Text input: '$text', success=$success")
+                            Log.i(TAG, "✅ Text input: ${text.length} chars, success=$success") // typed text itself is never logged
                             commandId?.let { send(MCPProtocol.buildGestureAck(it, success, if (success) null else "Text input failed")) }
                         } else {
                             Log.e(TAG, "❌ Empty text for type action")
@@ -487,10 +487,10 @@ class MCPCommandRouter(
 
                 if (phoneNumber != null) {
                     val cleaned = ContactResolver.cleanPhoneNumber(phoneNumber)
-                    Log.i(TAG, "✅ Contact resolved: $contactName → $cleaned")
+                    Log.i(TAG, "✅ Contact resolved") // name and number stay out of Logcat
                     send(MCPProtocol.buildContactResolutionResult(requestId, contactName, cleaned, true))
                 } else {
-                    Log.w(TAG, "⚠️ Contact not found: $contactName")
+                    Log.w(TAG, "⚠️ Contact not found")
                     send(MCPProtocol.buildContactResolutionResult(requestId, contactName, null, false, "Contact not found"))
                 }
             } catch (e: Exception) {

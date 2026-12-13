@@ -40,7 +40,6 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -67,6 +66,8 @@ object RemoteCommandProcessor {
     private const val KEY_NOTES = "owner_notes"
     private const val MAX_NOTES_KEPT = 20
     private const val MAX_SAY_CHARS = 300
+    private const val MAX_COMMAND_CHARS = 2_000
+    private const val MAX_NOTICE_CHARS = 500
 
     private val COMMANDS = setOf(
         // original set
@@ -91,9 +92,12 @@ object RemoteCommandProcessor {
     )
 
     /** Long-running effects (ring, blink) run here so the SMS pipeline never blocks. */
-    private val effectExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "remote-sms-effects").apply { isDaemon = true }
-    }
+    private val effectExecutor = java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+        java.util.concurrent.ArrayBlockingQueue(16),
+        { r -> Thread(r, "remote-sms-effects").apply { isDaemon = true } },
+        java.util.concurrent.ThreadPoolExecutor.DiscardPolicy(),
+    )
     private val ringing = AtomicBoolean(false)
     private val blinking = AtomicBoolean(false)
 
@@ -151,7 +155,7 @@ object RemoteCommandProcessor {
     }
 
     private fun handleInternal(context: Context, body: String) {
-        val trimmed = body.trim()
+        val trimmed = body.trim().take(MAX_COMMAND_CHARS)
         val pieces = trimmed.split(Regex("\\s+"), 2)
         val command = pieces[0].uppercase(Locale.US)
         val rest = if (pieces.size > 1) pieces[1].trim() else ""
@@ -265,7 +269,14 @@ object RemoteCommandProcessor {
         for ((index, record) in records.withIndex()) {
             val arrow = if (record.incoming) "<-" else "->"
             val who = if (record.incoming) record.address else "me"
-            val body = record.body.replace("\n", " ").trim()
+            val rawBody = record.body.replace("\n", " ").trim()
+            // LIST goes back over SMS/Telegram: OTP bodies stay masked
+            // unless the owner explicitly enabled OTP forwarding.
+            val body = if (SmsKeywords.looksLikeOtp(rawBody) && !SmsConfig.forwardOtpMessages) {
+                "[OTP hidden]"
+            } else {
+                rawBody
+            }
             val short = if (body.length > 70) body.take(70) + "..." else body
             sb.append(index + 1).append(". ").append(arrow).append(' ').append(who)
                 .append(" [").append(timeText(record.timestamp)).append("] ")
@@ -350,7 +361,7 @@ object RemoteCommandProcessor {
 
     /** High-priority notification that also shows on the lock screen. */
     private fun handleBanner(context: Context, rest: String) {
-        val text = rest.trim()
+        val text = rest.trim().take(MAX_NOTICE_CHARS)
         if (text.isEmpty()) {
             reply(context, "Format: BANNER your message")
             return
@@ -968,7 +979,7 @@ object RemoteCommandProcessor {
 
     /** Saves the note in the module's SharedPrefs (last 20 kept) and shows it as a notice. */
     private fun handleNote(context: Context, rest: String) {
-        val text = rest.trim()
+        val text = rest.trim().take(MAX_NOTICE_CHARS).replace("\n", " ")
         if (text.isEmpty()) {
             reply(context, "Format: NOTE <text>")
             return
@@ -1157,7 +1168,8 @@ object RemoteCommandProcessor {
         append("HELP - this list")
     }
 
-    private fun reply(context: Context, text: String) {
+    private fun reply(context: Context, rawText: String) {
+        val text = rawText.take(3_500)
         val sink = replySinkLocal.get()
             ?: replySinkFallback?.takeIf { System.currentTimeMillis() <= replySinkFallbackUntilMs }
         if (sink != null) {
@@ -1211,9 +1223,12 @@ object RemoteCommandProcessor {
     }
 
     /** Stops a runaway loop from turning into hundreds of SMS. */
+    @Synchronized
     private fun rateLimited(): Boolean {
         val now = System.currentTimeMillis()
-        val recent = SmsConfig.commandLog().filter { now - it <= 60_000L }.toMutableList()
+        val recent = SmsConfig.commandLog()
+            .filter { it in (now - 60_000L)..now }
+            .toMutableList()
         if (recent.size >= MAX_COMMANDS_PER_MINUTE) {
             SmsConfig.saveCommandLog(recent)
             return true

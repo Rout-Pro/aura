@@ -89,7 +89,8 @@ class StaticShortcutReader(context: Context) {
         var parameterKeys = mutableListOf<String>()
 
         var event = parser.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
+        var guard = 0
+        while (event != XmlPullParser.END_DOCUMENT && guard++ < 100_000 && out.size < 500) {
             when (event) {
                 XmlPullParser.START_TAG -> when (parser.name) {
                     "capability" -> {
@@ -97,8 +98,8 @@ class StaticShortcutReader(context: Context) {
                         urlTemplate = null
                         parameterKeys = mutableListOf()
                     }
-                    "parameter" -> if (name != null) {
-                        stringAttr(parser, res, "key")?.let { parameterKeys.add(it) }
+                    "parameter" -> if (name != null && parameterKeys.size < 32) {
+                        stringAttr(parser, res, "key")?.let { parameterKeys.add(it.take(80)) }
                     }
                     // Multiple <intent>s under one capability: the last template wins,
                     // matching the launch semantics used for <shortcut> intents.
@@ -128,7 +129,8 @@ class StaticShortcutReader(context: Context) {
         var targetClass: String? = null
 
         var event = parser.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
+        var guard = 0
+        while (event != XmlPullParser.END_DOCUMENT && guard++ < 100_000 && out.size < 500) {
             when (event) {
                 XmlPullParser.START_TAG -> when (parser.name) {
                     "shortcut" -> {

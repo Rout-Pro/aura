@@ -110,7 +110,10 @@ object DeviceIntelligence {
         val manager = app.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
             ?: return null
         val now = System.currentTimeMillis()
-        val startOfDay = now - (now % (24 * 60 * 60 * 1_000L))
+        // Local midnight, not UTC: "today" must match the user's day.
+        val startOfDay = java.time.LocalDate.now()
+            .atStartOfDay(java.time.ZoneId.systemDefault())
+            .toInstant().toEpochMilli()
         val stats = runCatching {
             manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startOfDay, now)
         }.getOrNull() ?: return null

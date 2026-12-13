@@ -24,8 +24,9 @@ object CharacterModePrefs {
     @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
-        hydrated = true
         _enabled.value = prefs(context).getBoolean(KEY_CHARACTER_MODE, false)
+        // Latch only after reads succeed (see EcosystemStore.hydrate).
+        hydrated = true
     }
 
     fun isEnabled(context: Context): Boolean {

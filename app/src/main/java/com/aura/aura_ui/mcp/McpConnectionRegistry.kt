@@ -2,7 +2,6 @@ package com.aura.aura_ui.mcp
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import com.aura.aura_ui.services.AssistantForegroundService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

@@ -183,7 +183,7 @@ fun McpCenterScreen(
                 }
             }
 
-            StatusBanner(health, cs)
+            StatusBanner(health, cs, remember(health) { McpHealthRegistry.hasLanAddress(context) })
 
             // v18: one honest "where am I stuck?" diagnosis + checklist.
             McpGuideCard(
@@ -280,11 +280,15 @@ fun McpCenterScreen(
  * crashed.
  */
 @Composable
-private fun StatusBanner(health: McpServerHealth, cs: CapsuleScheme) {
+private fun StatusBanner(health: McpServerHealth, cs: CapsuleScheme, hasLanAddress: Boolean) {
     val (icon, label, sub) = when (health) {
         is McpServerHealth.Listening -> StatusSpec(
             Icons.Filled.Bolt,
-            "Running", "Your AI app can connect now.",
+            "Running",
+            // Honest: listening alone does not mean reachable — without a LAN
+            // address no computer can connect, whatever the socket says.
+            if (hasLanAddress) "Your AI app can connect now."
+            else "Listening, but no Wi-Fi / local network — a computer can't reach this phone yet.",
         )
         McpServerHealth.Starting -> StatusSpec(
             Icons.Filled.Schedule,

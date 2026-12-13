@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -92,6 +93,7 @@ fun LiveVisionScreen(
     val scope = rememberCoroutineScope()
     val commentary by ScreenCommentary.state.collectAsStateWithLifecycle()
     var commentaryMessage by remember { mutableStateOf("") }
+    var duckGameAudio by rememberSaveable { mutableStateOf(true) }
 
     // ── Camera state ──
     var question by rememberSaveable(initialQuestion) {
@@ -212,6 +214,88 @@ fun LiveVisionScreen(
                     } else {
                         EcoPrimaryButton("Start commentary") {
                             commentaryMessage = ScreenCommentary.start(context)
+                        }
+                    }
+                }
+            }
+        }
+
+        item { EcoSectionLabel("Game Hindi dub") }
+        item {
+            EcoCard {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Outlined.RecordVoiceOver,
+                            contentDescription = null,
+                            tint = LiquidGlass.Ink,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        EcoTitle("Game Hindi Dub", modifier = Modifier.weight(1f))
+                        EcoStatusPill(
+                            label = if (
+                                commentary.running &&
+                                commentary.mode ==
+                                ScreenCommentary.Mode.GAME_DUB_HINDI
+                            ) {
+                                "DUB ON"
+                            } else {
+                                "OFF"
+                            },
+                            ready = commentary.running &&
+                                commentary.mode ==
+                                ScreenCommentary.Mode.GAME_DUB_HINDI,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    EcoBody(
+                        "Game khelo, Iris Hindi dubbing andaaz mein bolti " +
+                            "rahegi — sirf jo screen par dikhega wahi, banaya " +
+                            "hua kuch nahi. Banking screen par khud band, " +
+                            "password screen par chup. Battery bachane ke " +
+                            "liye 20 minute ya 20% battery par khud rukti hai. " +
+                            "Band karna ho to bolo \"commentary band karo\" ya " +
+                            "yahan Stop dabao.",
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            EcoTitle("Game ki awaaz halki karo")
+                            Spacer(Modifier.height(2.dp))
+                            EcoBody(
+                                "Bolte waqt Android se game ka volume kam " +
+                                    "karne ko kahegi — kuch games maan lete " +
+                                    "hain, kuch nahi.",
+                                dim = true,
+                            )
+                        }
+                        Switch(
+                            checked = duckGameAudio,
+                            onCheckedChange = { duckGameAudio = it },
+                            enabled = !commentary.running,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    if (commentary.running &&
+                        commentary.mode == ScreenCommentary.Mode.GAME_DUB_HINDI
+                    ) {
+                        EcoPrimaryButton("Stop Hindi dub") {
+                            commentaryMessage = ScreenCommentary.stop()
+                        }
+                    } else {
+                        EcoPrimaryButton(
+                            "Start Hindi dub",
+                            enabled = !commentary.running,
+                        ) {
+                            commentaryMessage = ScreenCommentary.start(
+                                context,
+                                ScreenCommentary.Mode.GAME_DUB_HINDI,
+                                duckGameAudio,
+                            )
                         }
                     }
                 }

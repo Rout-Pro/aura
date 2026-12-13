@@ -54,7 +54,6 @@ object Core6Store {
     @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
-        hydrated = true
         val store = dataStore(context)
         isEncrypted = store.isEncrypted
         val loadedPlans = store.read(KEY_PLANS, serializer<ExecutionPlan>())
@@ -75,6 +74,8 @@ object Core6Store {
             .read(KEY_VERIFICATIONS, serializer<VerificationReport>())
             .sortedByDescending { it.checkedAtEpochMs }
             .take(MAX_VERIFICATIONS)
+        // Latch only after reads succeed (see EcosystemStore.hydrate).
+        hydrated = true
     }
 
     private fun dataStore(context: Context): EncryptedJsonStore =

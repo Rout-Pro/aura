@@ -3,6 +3,9 @@ package com.aura.aura_ui.livevision
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.PowerManager
 import com.aura.aura_ui.accessibility.AuraAccessibilityService
@@ -40,11 +43,17 @@ import kotlinx.coroutines.launch
  */
 object ScreenCommentary {
 
+    /** Standard narration, or Game Hindi Dub andaaz (v19, [GameDubPolicy]). */
+    enum class Mode { STANDARD, GAME_DUB_HINDI }
+
     data class State(
         val running: Boolean = false,
         val lastLine: String = "",
         val statusLine: String = "",
         val startedAtMs: Long = 0L,
+        val mode: Mode = Mode.STANDARD,
+        /** User asked Iris to duck the game's own audio while she speaks. */
+        val duckGameAudio: Boolean = false,
     )
 
     private val _state = MutableStateFlow(State())
@@ -52,8 +61,25 @@ object ScreenCommentary {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var job: Job? = null
+
+    /**
+     * Session generation: a loop iteration suspended in describe/speak
+     * when the user stops (or restarts) must not speak into the new
+     * session. Every start/stop bumps it; the loop captures its own.
+     */
+    @Volatile private var generation: Long = 0L
+    private val lock = Any()
     @Volatile private var tts: AuraTTSManager? = null
     @Volatile private var appContext: Context? = null
+
+    /**
+     * Audio-focus request held while a dub line speaks, when the user
+     * asked for ducking. AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK asks other
+     * apps to lower their volume; whether the game obeys is the game's
+     * choice — Android gives Iris no stronger lever, and the start
+     * message says so instead of promising silence.
+     */
+    @Volatile private var duckRequest: AudioFocusRequest? = null
 
     val isRunning: Boolean get() = _state.value.running
 
@@ -61,7 +87,23 @@ object ScreenCommentary {
      * Start commentary. Returns the honest reply to show/speak: started,
      * already running, or why it cannot start (accessibility off).
      */
-    fun start(context: Context): String {
+    fun start(context: Context): String =
+        start(context, Mode.STANDARD, duckGameAudio = false)
+
+    /**
+     * Start in [mode]. Game Hindi Dub speaks in dubbing andaaz with
+     * tighter battery/session limits ([GameDubPolicy]); [duckGameAudio]
+     * asks Android to lower the game's volume while Iris speaks.
+     * Stopping is the same one phrase/button in both modes.
+     */
+    fun start(context: Context, mode: Mode, duckGameAudio: Boolean): String =
+        synchronized(lock) { startLocked(context, mode, duckGameAudio) }
+
+    private fun startLocked(
+        context: Context,
+        mode: Mode,
+        duckGameAudio: Boolean,
+    ): String {
         if (isRunning) {
             return "Commentary pehle se chalu hai. Band karna ho to bolo " +
                 "\"commentary band karo\"."
@@ -78,29 +120,51 @@ object ScreenCommentary {
         val startedAt = System.currentTimeMillis()
         _state.value = State(
             running = true,
-            statusLine = "Commentary on — screen dekh rahi hoon",
+            statusLine = if (mode == Mode.GAME_DUB_HINDI) {
+                "Game Hindi dub on — screen dekh rahi hoon"
+            } else {
+                "Commentary on — screen dekh rahi hoon"
+            },
             startedAtMs = startedAt,
+            mode = mode,
+            duckGameAudio = duckGameAudio,
         )
         AgentStatusRegistry.setBeat(
             AgentStatusRegistry.Beat(AgentStatusRegistry.Kind.WORK, "Commentary on"),
         )
-        job = scope.launch { loop(app, startedAt) }
-        return "Commentary chalu kar di. Jo screen par badlega, woh bolti " +
-            "rahungi. Band karna ho to bolo \"commentary band karo\" ya Live " +
-            "Vision mein Stop dabao. Banking/password screen par khud band " +
-            "ya chup ho jaungi."
+        val gen = ++generation
+        job = scope.launch { loop(app, startedAt, gen, mode, duckGameAudio) }
+        return if (mode == Mode.GAME_DUB_HINDI) {
+            GameDubPolicy.START_LINE +
+                if (duckGameAudio) " " + GameDubPolicy.DUCK_NOTE else ""
+        } else {
+            "Commentary chalu kar di. Jo screen par badlega, woh bolti " +
+                "rahungi. Band karna ho to bolo \"commentary band karo\" ya Live " +
+                "Vision mein Stop dabao. Banking/password screen par khud band " +
+                "ya chup ho jaungi."
+        }
     }
 
     /** Stop now — voice, button, or the loop's own safety rules. */
-    fun stop(reasonLine: String? = null): String {
+    fun stop(reasonLine: String? = null): String = synchronized(lock) {
+        stopLocked(reasonLine)
+    }
+
+    private fun stopLocked(reasonLine: String?): String {
         val wasRunning = isRunning
+        generation++
         job?.cancel()
         job = null
         runCatching { tts?.stop() }
+        runCatching { tts?.release() }
+        tts = null
+        abandonDuck()
         _state.value = State(
             running = false,
             lastLine = _state.value.lastLine,
             statusLine = reasonLine ?: "Commentary band",
+            mode = _state.value.mode,
+            duckGameAudio = _state.value.duckGameAudio,
         )
         if (wasRunning) {
             AgentStatusRegistry.setBeat(
@@ -114,7 +178,14 @@ object ScreenCommentary {
         }
     }
 
-    private suspend fun loop(app: Context, startedAtMs: Long) {
+    private suspend fun loop(
+        app: Context,
+        startedAtMs: Long,
+        gen: Long,
+        mode: Mode,
+        duckGameAudio: Boolean,
+    ) {
+        val dub = mode == Mode.GAME_DUB_HINDI
         var prev: CommentaryPolicy.Snapshot? = null
         var lastLookAtMs = 0L
         var lastVisionAtMs = 0L
@@ -122,9 +193,12 @@ object ScreenCommentary {
         var lastTreeWasThin = false
         var passwordAnnounced = false
         var pendingLine: String? = null
+        var lineCount = 0
         // currentCoroutineContext, not the `job` field: the body can start
         // before scope.launch returns and the field is assigned.
-        while (kotlinx.coroutines.currentCoroutineContext().isActive && isRunning) {
+        while (kotlinx.coroutines.currentCoroutineContext().isActive &&
+            isRunning && gen == generation
+        ) {
             val now = System.currentTimeMillis()
             val (batteryPct, charging) = battery(app)
             val interactive = runCatching {
@@ -142,20 +216,46 @@ object ScreenCommentary {
                     batteryPct = batteryPct,
                     charging = charging,
                     screenInteractive = interactive,
+                    maxSessionMs = if (dub) GameDubPolicy.MAX_SESSION_MS
+                    else CommentaryPolicy.MAX_SESSION_MS,
+                    lowBatteryPct = if (dub) GameDubPolicy.LOW_BATTERY_PCT
+                    else CommentaryPolicy.LOW_BATTERY_PCT,
+                    treeIntervalMs = if (dub) GameDubPolicy.TREE_INTERVAL_MS
+                    else CommentaryPolicy.TREE_INTERVAL_MS,
+                    visionIntervalMs = if (dub) GameDubPolicy.VISION_INTERVAL_MS
+                    else CommentaryPolicy.VISION_INTERVAL_MS,
                 )
             ) {
                 is CommentaryPolicy.TickDecision.Stop -> {
-                    speak(app, decision.userMessage)
+                    speak(app, decision.userMessage, duckGameAudio)
                     stop(decision.userMessage)
                     return
                 }
                 is CommentaryPolicy.TickDecision.Skip -> {
                     // A queued line may become speakable between looks.
+                    val minGap = if (dub) GameDubPolicy.MIN_SPEAK_GAP_MS
+                    else CommentaryPolicy.MIN_SPEAK_GAP_MS
                     val line = pendingLine
-                    if (line != null && CommentaryPolicy.canSpeak(now, lastSpokenAtMs)) {
-                        speak(app, line)
+                    if (line != null &&
+                        CommentaryPolicy.canSpeak(now, lastSpokenAtMs, minGap)
+                    ) {
+                        speak(app, line, duckGameAudio)
                         lastSpokenAtMs = now
+                        lineCount++
                         pendingLine = null
+                    } else if (dub && line == null && prev != null &&
+                        !prev!!.passwordFieldPresent
+                    ) {
+                        // Quiet stretch: generic filler, never an invented
+                        // event, and never on a password screen.
+                        val filler = GameDubPolicy.fillerLine(
+                            now, lastSpokenAtMs, lineCount,
+                        )
+                        if (filler != null) {
+                            speak(app, filler, duckGameAudio)
+                            lastSpokenAtMs = now
+                            lineCount++
+                        }
                     }
                     delay(500L)
                 }
@@ -164,21 +264,22 @@ object ScreenCommentary {
                     if (service == null) {
                         val msg = "Accessibility band ho gayi, isliye commentary " +
                             "band kar di. On karke phir \"commentary chalu karo\" bolo."
-                        speak(app, msg)
+                        speak(app, msg, duckGameAudio)
                         stop(msg)
                         return
                     }
                     lastLookAtMs = now
                     val visionLook = decision.kind == CommentaryPolicy.LookKind.VISION
                     if (visionLook) lastVisionAtMs = now
-                    when (
-                        val result = service.describeCurrentScreen(
-                            userAskedVision = false,
-                            allowVisionCapture = visionLook,
-                        )
-                    ) {
+                    val result = service.describeCurrentScreen(
+                        userAskedVision = false,
+                        allowVisionCapture = visionLook,
+                    )
+                    // Stopped/restarted while looking: say nothing.
+                    if (gen != generation || !isRunning) return
+                    when (result) {
                         is ScreenVisionResult.Blocked -> {
-                            speak(app, CommentaryPolicy.BLOCKED_STOP_LINE)
+                            speak(app, CommentaryPolicy.BLOCKED_STOP_LINE, duckGameAudio)
                             stop(CommentaryPolicy.BLOCKED_STOP_LINE)
                             return
                         }
@@ -203,19 +304,32 @@ object ScreenCommentary {
                             if (snapshot.passwordFieldPresent) {
                                 if (!passwordAnnounced) {
                                     passwordAnnounced = true
-                                    speak(app, CommentaryPolicy.PASSWORD_PAUSE_LINE)
+                                    speak(app, CommentaryPolicy.PASSWORD_PAUSE_LINE, duckGameAudio)
                                     lastSpokenAtMs = System.currentTimeMillis()
                                 }
                                 // Keep prev untouched so narration resumes
                                 // from the last narrated screen.
                             } else {
                                 passwordAnnounced = false
-                                val line = CommentaryPolicy.lineFor(prev, snapshot)
+                                val line = if (dub) {
+                                    GameDubPolicy.lineFor(prev, snapshot, lineCount)
+                                } else {
+                                    CommentaryPolicy.lineFor(prev, snapshot)
+                                }
                                 prev = snapshot
                                 if (line != null) {
-                                    if (CommentaryPolicy.canSpeak(now, lastSpokenAtMs)) {
-                                        speak(app, line)
+                                    val minGap = if (dub) {
+                                        GameDubPolicy.MIN_SPEAK_GAP_MS
+                                    } else {
+                                        CommentaryPolicy.MIN_SPEAK_GAP_MS
+                                    }
+                                    if (CommentaryPolicy.canSpeak(
+                                            now, lastSpokenAtMs, minGap,
+                                        )
+                                    ) {
+                                        speak(app, line, duckGameAudio)
                                         lastSpokenAtMs = now
+                                        lineCount++
                                         pendingLine = null
                                     } else {
                                         // Latest change wins; stale lines drop.
@@ -231,11 +345,15 @@ object ScreenCommentary {
         }
     }
 
-    private fun speak(app: Context, line: String) {
+    private fun speak(app: Context, line: String, duckGameAudio: Boolean) {
         _state.value = _state.value.copy(
             lastLine = line,
             statusLine = if (_state.value.running) {
-                "Commentary on — screen dekh rahi hoon"
+                if (_state.value.mode == Mode.GAME_DUB_HINDI) {
+                    "Game Hindi dub on — screen dekh rahi hoon"
+                } else {
+                    "Commentary on — screen dekh rahi hoon"
+                }
             } else {
                 _state.value.statusLine
             },
@@ -243,11 +361,55 @@ object ScreenCommentary {
         AgentStatusRegistry.setBeat(
             AgentStatusRegistry.Beat(AgentStatusRegistry.Kind.WORK, "Commentary on"),
         )
+        // Ask Android to duck the game while this line speaks; the focus
+        // is handed back when the utterance completes (and on stop).
+        if (duckGameAudio) requestDuck(app)
         runCatching {
             val manager = tts ?: AuraTTSManager(app).also { tts = it }
-            manager.speak(line, VoicePreferences.profile(app).localVoiceId)
+            manager.speak(
+                line,
+                VoicePreferences.profile(app).localVoiceId,
+                onComplete = { if (duckGameAudio) abandonDuck() },
+            )
         }.onFailure {
+            if (duckGameAudio) abandonDuck()
             AgentLogger.Screen.w("Commentary speak failed: ${it.message}")
+        }
+    }
+
+    private fun requestDuck(app: Context) {
+        runCatching {
+            val audioManager =
+                app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    ?: return
+            val request = duckRequest ?: AudioFocusRequest.Builder(
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
+            ).setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            ).setWillPauseWhenDucked(false)
+                .setOnAudioFocusChangeListener { /* ducking only; nothing to do */ }
+                .build()
+                .also { duckRequest = it }
+            // A denied request is not fatal: Iris still speaks, and the
+            // start message already told the user the game may not obey.
+            audioManager.requestAudioFocus(request)
+        }.onFailure {
+            AgentLogger.Screen.w("Duck request failed: ${it.message}")
+        }
+    }
+
+    private fun abandonDuck() {
+        val request = duckRequest ?: return
+        duckRequest = null
+        runCatching {
+            val app = appContext ?: return
+            val audioManager =
+                app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    ?: return
+            audioManager.abandonAudioFocusRequest(request)
         }
     }
 

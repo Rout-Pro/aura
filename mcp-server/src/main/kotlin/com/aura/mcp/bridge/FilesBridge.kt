@@ -29,8 +29,10 @@ interface FilesBridge {
 /**
  * Outcome of a [FilesBridge.findFiles] call.
  *
- * @param status `ok`, `permission_denied` (media permissions not granted), or
- *   `invalid_kind` (unsupported [kind] argument)
+ * @param status `ok`, `permission_denied` (media permissions not granted),
+ *   `invalid_kind` (unsupported [kind] argument), or `query_failed` (the media
+ *   index query itself threw — distinct from `ok` with zero matches, so the
+ *   agent does not tell the user a file does not exist when the search broke)
  * @param files matches, newest first
  * @param note optional caveat for the agent (e.g. media-only coverage)
  */
@@ -43,6 +45,7 @@ data class FileSearchResult(
         const val STATUS_OK = "ok"
         const val STATUS_PERMISSION_DENIED = "permission_denied"
         const val STATUS_INVALID_KIND = "invalid_kind"
+        const val STATUS_QUERY_FAILED = "query_failed"
     }
 }
 

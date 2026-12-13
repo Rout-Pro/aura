@@ -58,32 +58,33 @@ class ScreenAwakeController(
 
     /** Keep the screen awake until the returned lease is closed. Never throws. */
     fun acquire(reason: String): Lease {
-        val lease = Lease(reason)
-        val isFirst: Boolean
+        val lease = Lease(reason.take(80))
         synchronized(lock) {
-            isFirst = active.isEmpty()
+            val isFirst = active.isEmpty()
             active.add(lease)
+            // Engage INSIDE the lock: engage/disengage must be ordered with
+            // the ref-count, or a release racing this acquire could
+            // disengage after we engaged and the screen sleeps mid-run
+            // (or stays pinned with no lease). Mechanism posts async.
+            if (isFirst) {
+                runCatching { mechanism.engage() }
+                    .onFailure { Log.w(TAG, "Keep-awake engage failed — screen may sleep mid-run", it) }
+            }
         }
         handler.postDelayed(lease.backstop, maxHoldMs)
-        if (isFirst) {
-            runCatching { mechanism.engage() }
-                .onFailure { Log.w(TAG, "Keep-awake engage failed — screen may sleep mid-run", it) }
-        }
-        Log.i(TAG, "Screen keep-awake acquired ($reason)")
+        Log.i(TAG, "Screen keep-awake acquired (${lease.reason})")
         return lease
     }
 
     private fun release(lease: Lease) {
-        val wasLast: Boolean
         synchronized(lock) {
             if (!active.remove(lease)) return // already closed (double-close or backstop race)
-            wasLast = active.isEmpty()
+            if (active.isEmpty()) {
+                runCatching { mechanism.disengage() }
+                    .onFailure { Log.w(TAG, "Keep-awake disengage failed", it) }
+            }
         }
         handler.removeCallbacks(lease.backstop)
-        if (wasLast) {
-            runCatching { mechanism.disengage() }
-                .onFailure { Log.w(TAG, "Keep-awake disengage failed", it) }
-        }
         Log.i(TAG, "Screen keep-awake released (${lease.reason})")
     }
 

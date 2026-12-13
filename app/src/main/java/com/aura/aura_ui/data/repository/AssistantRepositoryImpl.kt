@@ -12,6 +12,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "AssistantRepository"
+private const val MAX_COMMAND_CHARS = 4_000
 
 @Singleton
 class AssistantRepositoryImpl
@@ -37,8 +38,10 @@ class AssistantRepositoryImpl
             _voiceSessionState.value = VoiceSessionState.Idle
         }
 
-        override suspend fun processTextCommand(text: String) {
-            logger.d(TAG, "Processing text command: $text")
+        override suspend fun processTextCommand(rawText: String) {
+            val text = rawText.trim().take(MAX_COMMAND_CHARS)
+            if (text.isEmpty()) return
+            logger.d(TAG, "Processing text command (${text.length} chars)")
             _voiceSessionState.value = VoiceSessionState.Processing("Sending command to Iris backend")
 
             val currentState = connectionManager.state.value
@@ -75,7 +78,7 @@ class AssistantRepositoryImpl
 
             when (val state = connectionManager.state.value) {
                 is ConnectionState.Connected -> {
-                    logger.d(TAG, "Connected to ${state.serverUrl}")
+                    logger.d(TAG, "Connected to backend")
                     _voiceSessionState.value = VoiceSessionState.Responding("Connected to Iris backend")
                     delay(1500)
                     _voiceSessionState.value = VoiceSessionState.Idle

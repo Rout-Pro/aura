@@ -37,6 +37,7 @@ object ThemeManager {
     private val _enableWakeWord = MutableStateFlow(false)
     val enableWakeWord: StateFlow<Boolean> = _enableWakeWord.asStateFlow()
 
+    @Volatile
     private var appContext: Context? = null
 
     /**
@@ -49,7 +50,7 @@ object ThemeManager {
         if (appContext == null) appContext = context.applicationContext
         _enableEdgeGlow.value = context
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean("edge_glow_enabled", true)
+            .safeBoolean("edge_glow_enabled", true)
     }
 
     /**
@@ -59,11 +60,11 @@ object ThemeManager {
     fun initialize(context: Context) {
         appContext = context.applicationContext
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        _enableWakeWord.value = prefs.getBoolean("wake_word_enabled", false)
-        _enableScreenCapture.value = prefs.getBoolean("screen_capture_enabled", true)
-        _enableEdgeGlow.value = prefs.getBoolean("edge_glow_enabled", true)
-        _enableHapticFeedback.value = prefs.getBoolean("haptic_feedback_enabled", true)
-        _enableNotifications.value = prefs.getBoolean(KEY_NOTIFICATIONS, true)
+        _enableWakeWord.value = prefs.safeBoolean("wake_word_enabled", false)
+        _enableScreenCapture.value = prefs.safeBoolean("screen_capture_enabled", true)
+        _enableEdgeGlow.value = prefs.safeBoolean("edge_glow_enabled", true)
+        _enableHapticFeedback.value = prefs.safeBoolean("haptic_feedback_enabled", true)
+        _enableNotifications.value = prefs.safeBoolean(KEY_NOTIFICATIONS, true)
     }
 
     /** Persisted: a haptics choice that resets on restart reads as a bug. */
@@ -91,7 +92,7 @@ object ThemeManager {
         runCatching {
             context.applicationContext
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getBoolean(KEY_NOTIFICATIONS, true)
+                .safeBoolean(KEY_NOTIFICATIONS, true)
         }.getOrDefault(_enableNotifications.value)
 
     fun updateScreenCapture(enabled: Boolean) {

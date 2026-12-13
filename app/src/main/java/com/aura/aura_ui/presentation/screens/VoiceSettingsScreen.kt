@@ -96,6 +96,9 @@ import com.aura.aura_ui.voice.ElevenLabsSpeaker
 import com.aura.aura_ui.voice.LocalVoiceModels
 import com.aura.aura_ui.voice.LocalVoices
 import com.aura.aura_ui.voice.PiperSpeaker
+import com.aura.aura_ui.voice.SttEngineInfo
+import com.aura.aura_ui.voice.SttEnginePolicy
+import com.aura.aura_ui.voice.SttEngineStatus
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 
@@ -170,6 +173,7 @@ fun VoiceSettingsScreen(modifier: Modifier = Modifier) {
             item { QuickPanelTileSection(scheme) }
             item { AudioOutputSection(scheme) }
             item { VoiceOutputOrderSection(scheme) }
+            item { SttEngineSection(scheme) }
             item {
                 MonoSectionLabel("Engine", scheme)
                 MonoSegmented(
@@ -779,6 +783,135 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
     }
 }
 
+
+/**
+ * Honest Hindi voice-pack line for [SttEngineSection]. Null pack state means
+ * Android has not answered (or cannot) — never guess "installed".
+ */
+internal fun hindiVoicePackLine(info: SttEngineInfo?, packCheckDone: Boolean): String = when {
+    info == null -> "Hindi voice pack: checking…"
+    info.languageTag != "hi-IN" ->
+        "Hindi voice pack: set the language to Hindi or Hinglish above to check it."
+    info.onDeviceLanguageReady == true ->
+        "Hindi voice pack: installed — Hindi recognition works offline on this phone."
+    info.onDeviceLanguageReady == false ->
+        "Hindi voice pack: not installed yet. Without it, on-device Hindi " +
+            "recognition may not work."
+    packCheckDone ->
+        "Hindi voice pack: this Android version cannot report whether it is installed."
+    else -> "Hindi voice pack: checking…"
+}
+
+/**
+ * Which speech-recognition engine will hear the next voice turn, and whether
+ * the Hindi on-device pack is present. Read live from [SttEngineStatus]
+ * (probe on open/resume, pack state from Android itself) — no cached claim.
+ * The pack download starts ONLY from the button tap below.
+ */
+@Composable
+private fun SttEngineSection(scheme: MonoScheme) {
+    val context = LocalContext.current
+    val info by SttEngineStatus.state.collectAsStateWithLifecycle()
+    var packCheckDone by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var downloadNote by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        SttEngineStatus.probe(context)
+        packCheckDone = false
+        SttEngineStatus.checkLanguageSupport(context) { packCheckDone = true }
+    }
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    Column {
+        MonoSectionLabel("Speech recognition engine", scheme)
+        MonoCardGroup(scheme) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = info?.label ?: "Checking which engine listens…",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = scheme.textPrimary,
+                )
+                info?.let {
+                    Text(
+                        text = it.privacyNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.textSecondary,
+                    )
+                }
+                Text(
+                    text = hindiVoicePackLine(info, packCheckDone),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.textSecondary,
+                )
+                // The download is Android's own flow for the CURRENT
+                // recognition language, so offer it only when that is
+                // Hindi and the pack is not already known installed.
+                if (info?.languageTag == "hi-IN" && info?.onDeviceLanguageReady != true) {
+                    if (Build.VERSION.SDK_INT >= SttEnginePolicy.MODEL_SUPPORT_MIN_SDK) {
+                        TextButton(
+                            enabled = !downloading,
+                            onClick = {
+                                downloading = true
+                                downloadNote = null
+                                SttEngineStatus.requestLanguageModelDownload(context) { ok ->
+                                    downloading = false
+                                    downloadNote = if (ok) {
+                                        "Hindi voice pack installed."
+                                    } else {
+                                        "The download did not finish. Check your " +
+                                            "connection and try again."
+                                    }
+                                    if (ok) refresh()
+                                }
+                            },
+                        ) {
+                            Text(
+                                if (downloading) {
+                                    "Downloading Hindi voice pack…"
+                                } else {
+                                    "Download Hindi voice pack"
+                                },
+                                color = scheme.textPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Downloading the pack from here needs Android 13 " +
+                                "or newer. On this phone, add it from system " +
+                                "Settings → Languages / Voice input if offered.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.textSecondary,
+                        )
+                    }
+                }
+                downloadNote?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.textSecondary,
+                    )
+                }
+            }
+        }
+        Hint(
+            "This is the engine that hears you when Iris listens on this phone. " +
+                "On-device recognition never sends your voice anywhere; the system " +
+                "recognizer only prefers offline and may use the internet.",
+            scheme,
+        )
+    }
+}
 
 /**
  * The voice output order, plus the optional ElevenLabs voice. Gemini Live keeps its own

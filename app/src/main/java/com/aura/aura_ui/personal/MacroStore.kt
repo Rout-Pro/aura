@@ -28,9 +28,10 @@ object MacroStore {
     @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
-        hydrated = true
         _proposals.value = dataStore(context)
             .read(KEY_PROPOSALS, serializer<ToolProposal>())
+        // Latch only after reads succeed (see EcosystemStore.hydrate).
+        hydrated = true
     }
 
     private fun dataStore(context: Context): EncryptedJsonStore =

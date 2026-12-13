@@ -22,7 +22,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Universal Knowledge Hub: import your own PDF / DOCX / TXT / images with
@@ -58,17 +61,31 @@ fun KnowledgeHubScreen(onBack: () -> Unit) {
         importing = true
         status = "Importing…"
         scope.launch {
-            status = when (val result = KnowledgeImport.import(context, uri)) {
-                is KnowledgeImport.ImportResult.Ok ->
-                    "Imported \"${result.document.name}\". ${result.document.extractNote}"
-                is KnowledgeImport.ImportResult.Failed -> result.message
+            try {
+                status = when (val result = KnowledgeImport.import(context, uri)) {
+                    is KnowledgeImport.ImportResult.Ok ->
+                        "Imported \"${result.document.name}\". ${result.document.extractNote}"
+                    is KnowledgeImport.ImportResult.Failed -> result.message
+                }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                status = "Import failed: ${t.message ?: "unknown error"}"
+            } finally {
+                importing = false
             }
-            importing = false
         }
     }
 
-    val hits = remember(query, documents) {
-        if (query.isBlank()) emptyList() else EcosystemLogic.searchDocuments(query, documents)
+    var hits by remember { mutableStateOf<List<EcosystemLogic.DocHit>>(emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(query, documents) {
+        if (query.isBlank()) {
+            hits = emptyList()
+        } else {
+            delay(250) // debounce typing; cancelled on the next keystroke
+            hits = withContext(Dispatchers.Default) {
+                EcosystemLogic.searchDocuments(query, documents)
+            }
+        }
     }
 
     EcoScreen(
@@ -137,19 +154,25 @@ fun KnowledgeHubScreen(onBack: () -> Unit) {
                         answer = ""
                         answerSources = emptyList()
                         scope.launch {
-                            val result = AgentNetwork.run(
-                                context,
-                                AgentNetwork.RoleId.KNOWLEDGE,
-                                question,
-                            )
-                            answer = when (result) {
-                                is AgentNetwork.RoleResult.Ok -> result.text
-                                is AgentNetwork.RoleResult.NotConfigured -> result.message
-                                is AgentNetwork.RoleResult.Failed -> result.message
+                            try {
+                                val result = AgentNetwork.run(
+                                    context,
+                                    AgentNetwork.RoleId.KNOWLEDGE,
+                                    question,
+                                )
+                                answer = when (result) {
+                                    is AgentNetwork.RoleResult.Ok -> result.text
+                                    is AgentNetwork.RoleResult.NotConfigured -> result.message
+                                    is AgentNetwork.RoleResult.Failed -> result.message
+                                }
+                                answerSources =
+                                    (result as? AgentNetwork.RoleResult.Ok)?.sources ?: emptyList()
+                            } catch (t: Throwable) {
+                                if (t is kotlinx.coroutines.CancellationException) throw t
+                                answer = "Search failed: ${t.message ?: "unknown error"}"
+                            } finally {
+                                asking = false
                             }
-                            answerSources =
-                                (result as? AgentNetwork.RoleResult.Ok)?.sources ?: emptyList()
-                            asking = false
                         }
                     }
                     if (answer.isNotBlank()) {
@@ -219,7 +242,10 @@ fun KnowledgeHubScreen(onBack: () -> Unit) {
                     }
                     Spacer(Modifier.height(6.dp))
                     EcoBody(document.extractNote, dim = true)
-                    if (EcosystemLogic.looksLikeInjection(document.text)) {
+                    val injectionLike = remember(document.id, document.text.length) {
+                        EcosystemLogic.looksLikeInjection(document.text.take(30_000))
+                    }
+                    if (injectionLike) {
                         Spacer(Modifier.height(6.dp))
                         EcoBody(
                             "Safety note: this document contains instruction-like text. " +
@@ -248,8 +274,14 @@ fun KnowledgeHubScreen(onBack: () -> Unit) {
                                 summaryText = ""
                                 summarising = true
                                 scope.launch {
-                                    summaryText = summariseDocument(context, document)
-                                    summarising = false
+                                    try {
+                                        summaryText = summariseDocument(context, document)
+                                    } catch (t: Throwable) {
+                                        if (t is kotlinx.coroutines.CancellationException) throw t
+                                        summaryText = "Summary failed: ${t.message ?: "unknown error"}"
+                                    } finally {
+                                        summarising = false
+                                    }
                                 }
                             }
                         }

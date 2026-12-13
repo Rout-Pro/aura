@@ -1,6 +1,8 @@
 package com.aura.mcp.server
 
+import com.aura.mcp.bridge.McpScope
 import com.aura.mcp.bridge.SessionLogSink
+import com.aura.mcp.bridge.TokenPrincipal
 import io.modelcontextprotocol.kotlin.sdk.client.Client
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.server.ServerOptions
@@ -54,7 +56,10 @@ class RefusalSessionLogTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val clientEnd = InMemoryMcpTransport(EmptyCoroutineContext, scope)
-            val serverEnd = InMemoryMcpTransport(EmptyCoroutineContext, scope)
+            val serverEnd = InMemoryMcpTransport(
+                McpPrincipalElement(TokenPrincipal("test-pc", setOf(McpScope.READ, McpScope.WRITE), "test")),
+                scope,
+            )
             clientEnd.peer = serverEnd
             serverEnd.peer = clientEnd
             server.createSession(serverEnd)
@@ -69,6 +74,46 @@ class RefusalSessionLogTest {
             assertTrue(!handlerRan, "a refused call must not reach the handler")
             assertEquals(listOf("tap" to "paused_by_user"), sink.refused.toList())
             assertTrue(sink.started.isEmpty(), "onToolStart screenshots — refusals must not call it")
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a call with no principal is refused, never dispatched`() = runBlocking {
+        // v19 fail-closed: both production transports install a principal, so a
+        // dispatch without one has lost its authenticated identity. It must be
+        // refused (and logged as refused), not run with implicit full scope.
+        val sink = RecordingSessionSink()
+        val server = Server(
+            serverInfo = Implementation(name = "unauthenticated-test", version = "0"),
+            options = ServerOptions(capabilities = ServerCapabilities(tools = ServerCapabilities.Tools(listChanged = false))),
+        )
+        server.installSinks(ServerSinks(session = sink))
+        var handlerRan = false
+        server.scopedTool(name = "tap", description = "test tap") {
+            handlerRan = true
+            CallToolResult(content = listOf(TextContent("tapped")))
+        }
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val clientEnd = InMemoryMcpTransport(EmptyCoroutineContext, scope)
+            val serverEnd = InMemoryMcpTransport(EmptyCoroutineContext, scope)
+            clientEnd.peer = serverEnd
+            serverEnd.peer = clientEnd
+            server.createSession(serverEnd)
+            val client = Client(clientInfo = Implementation(name = "test-client", version = "0"))
+
+            val result = withTimeout(10_000) {
+                client.connect(clientEnd)
+                client.callTool(name = "tap", arguments = JsonObject(emptyMap()))
+            }
+
+            assertEquals(true, result?.isError)
+            assertTrue(!handlerRan, "an unauthenticated call must not reach the handler")
+            assertEquals(listOf("tap" to "unauthenticated (no principal)"), sink.refused.toList())
+            assertTrue(sink.started.isEmpty())
         } finally {
             scope.cancel()
         }

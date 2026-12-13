@@ -34,7 +34,8 @@ object PhoneHome {
         val dndAccessGranted: Boolean,
         val dndOn: Boolean,
         val canWriteSettings: Boolean,
-        val brightnessPct: Int,
+        /** Null when the OS value could not be read — never shown as 0%. */
+        val brightnessPct: Int?,
         val musicVolumePct: Int,
         val wifiOn: Boolean?,
         val bluetoothOn: Boolean?,
@@ -78,10 +79,10 @@ object PhoneHome {
         PhoneControl(
             id = "brightness",
             label = "Brightness",
-            stateLabel = if (facts.canWriteSettings) {
-                "${facts.brightnessPct.coerceIn(0, 100)}%"
-            } else {
-                "Needs permission"
+            stateLabel = when {
+                !facts.canWriteSettings -> "Needs permission"
+                facts.brightnessPct == null -> "Unknown"
+                else -> "${facts.brightnessPct.coerceIn(0, 100)}%"
             },
             controllable = facts.canWriteSettings,
             detail = if (facts.canWriteSettings) {

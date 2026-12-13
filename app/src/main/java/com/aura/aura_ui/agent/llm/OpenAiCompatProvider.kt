@@ -100,6 +100,20 @@ object OpenAiCompatProvider {
             socketTimeoutMillis = timeouts.socketMs
         }
         engine {
+            // Cleartext guard (v19 local brain): http is for the user's own LAN
+            // PC only (Ollama/LM Studio). A public http endpoint — however it got
+            // configured — must never receive prompts or a bearer key in the
+            // clear, so the request dies here, before any byte leaves.
+            addInterceptor { chain ->
+                val req = chain.request()
+                if (req.url.scheme == "http" && !LocalAddressValidator.isLocalHost(req.url.host)) {
+                    throw java.io.IOException(
+                        "Cleartext http to a non-local address is blocked (${req.url.host}). " +
+                            "Use https, or a home-network address for a local model.",
+                    )
+                }
+                chain.proceed(req)
+            }
             // Belt-and-braces at the engine layer: OkHttp enforces these even for the
             // parts of the exchange Ktor's plugin does not wrap.
             config {

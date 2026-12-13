@@ -29,20 +29,24 @@ object QuickNotesStore {
     /** Stored cap; older notes drop off once the list grows past this. */
     const val MAX_STORED = 100
 
+    /** One note cannot bloat the shared prefs file without bound. */
+    const val MAX_NOTE_CHARS = 4_000
+
     private val _notes = MutableStateFlow<List<QuickNote>>(emptyList())
 
     /** Newest first. Empty until [hydrate] runs or the first note is saved. */
     val notes: StateFlow<List<QuickNote>> = _notes.asStateFlow()
 
+    @Volatile
     private var hydrated = false
 
     /** Load the persisted list once per process. Safe to call from any screen. */
     @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
+        val raw = prefs(context).safeString(KEY_NOTES, null)
+        _notes.value = raw?.let { decode(it) } ?: emptyList()
         hydrated = true
-        val raw = prefs(context).getString(KEY_NOTES, null) ?: return
-        _notes.value = decode(raw)
     }
 
     /** Save [text] as the newest note. Blank text is ignored. Returns the saved note, if any. */
@@ -52,7 +56,7 @@ object QuickNotesStore {
         text: String,
         nowEpochMs: Long = System.currentTimeMillis(),
     ): QuickNote? {
-        val clean = text.trim()
+        val clean = text.trim().take(MAX_NOTE_CHARS)
         if (clean.isBlank()) return null
         hydrate(context)
         val note = QuickNote(id = UUID.randomUUID().toString(), text = clean, atEpochMs = nowEpochMs)
@@ -97,8 +101,10 @@ object QuickNotesStore {
                 val id = obj.optString("id").trim()
                 val text = obj.optString("t").trim()
                 val at = obj.optLong("at", 0L)
-                if (id.isNotEmpty() && text.isNotEmpty() && at > 0L) {
-                    add(QuickNote(id, text, at))
+                if (id.isNotEmpty() && text.isNotEmpty() && at > 0L &&
+                    none { it.id == id }
+                ) {
+                    add(QuickNote(id.take(64), text.take(MAX_NOTE_CHARS), at))
                 }
             }
         }.take(MAX_STORED)

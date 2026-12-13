@@ -96,7 +96,37 @@ object SettingsBackupCodec {
             json.decodeFromString(
                 serializer<SettingsBackupPayload>(), plaintext.toString(Charsets.UTF_8),
             )
-        }.getOrNull()?.takeIf { it.payloadVersion <= SettingsBackupPayload.PAYLOAD_VERSION }
+        }.getOrNull()?.takeIf {
+            it.payloadVersion in 1..SettingsBackupPayload.PAYLOAD_VERSION &&
+                isSane(it)
+        }
+
+    /**
+     * Poisoned-backup bounds, checked before anything is written: a crafted
+     * file must not stuff megabytes of "keys" or thousands of endpoints into
+     * the encrypted store. Real backups hold a handful of short keys.
+     */
+    internal fun isSane(payload: SettingsBackupPayload): Boolean {
+        if (payload.providerKeys.size > MAX_PROVIDER_KEYS) return false
+        if (payload.selectedModels.size > MAX_PROVIDER_KEYS) return false
+        fun keyOk(v: String?) = v == null || (v.isNotBlank() && v.length <= MAX_KEY_CHARS &&
+            v.none { it.isWhitespace() })
+        if (!payload.providerKeys.values.all { keyOk(it) }) return false
+        if (!keyOk(payload.tavilyKey) || !keyOk(payload.elevenLabsKey)) return false
+        if (!payload.selectedModels.values.all { it.isNotBlank() && it.length <= MAX_ID_CHARS }) {
+            return false
+        }
+        val ids = payload.providerKeys.keys + payload.selectedModels.keys +
+            listOfNotNull(payload.selectedEndpointId)
+        if (!ids.all { it.isNotBlank() && it.length <= MAX_ID_CHARS }) return false
+        if ((payload.elevenLabsPresetId?.length ?: 0) > MAX_ID_CHARS) return false
+        if ((payload.elevenLabsCustomVoiceId?.length ?: 0) > MAX_ID_CHARS) return false
+        return true
+    }
+
+    private const val MAX_PROVIDER_KEYS = 64
+    private const val MAX_KEY_CHARS = 512
+    private const val MAX_ID_CHARS = 128
 
     /**
      * Encrypt [payload] into export-file text. Null when the passphrase is
@@ -120,6 +150,14 @@ object SettingsBackupCodec {
     fun import(envelopeJson: String, passphrase: CharArray): SettingsBackupImportResult =
         when (val result = SyncCrypto.decrypt(envelopeJson, passphrase)) {
             is SyncDecryptResult.Success -> {
+                // A sync export (tasks/memory) must never be applied as a
+                // settings backup, even with the right passphrase.
+                if (CATEGORY !in result.envelope.categories) {
+                    result.plaintext.fill(0)
+                    return SettingsBackupImportResult.Unsupported(
+                        "This file is not a settings backup.",
+                    )
+                }
                 val payload = decodePayload(result.plaintext)
                 result.plaintext.fill(0)
                 if (payload == null) {
@@ -169,6 +207,7 @@ object SettingsBackupManager {
      * Only entries present in the backup are written; nothing is cleared.
      */
     fun apply(context: Context, payload: SettingsBackupPayload): Int {
+        require(SettingsBackupCodec.isSane(payload)) { "backup payload failed sanity checks" }
         val app = context.applicationContext
         ProviderKeyStore(app).restoreSnapshot(
             keys = payload.providerKeys,
@@ -202,7 +241,10 @@ object SettingsBackupManager {
         data class Unsupported(val reason: String) : ImportOutcome
     }
 
-    /** Decrypt + apply in one step; on any failure nothing is written. */
+    /**
+     * Decrypt + apply in one step. Validation happens before any write; a
+     * store failure mid-apply is reported, never thrown into the UI.
+     */
     fun importFromString(
         context: Context,
         envelopeJson: String,
@@ -210,7 +252,12 @@ object SettingsBackupManager {
     ): ImportOutcome =
         when (val result = SettingsBackupCodec.import(envelopeJson, passphrase)) {
             is SettingsBackupImportResult.Success ->
-                ImportOutcome.Restored(apply(context, result.payload))
+                runCatching { ImportOutcome.Restored(apply(context, result.payload)) }
+                    .getOrElse {
+                        ImportOutcome.Unsupported(
+                            "The backup could not be written to this phone's key store.",
+                        )
+                    }
             SettingsBackupImportResult.WrongPassphrase -> ImportOutcome.WrongPassphrase
             is SettingsBackupImportResult.Unsupported ->
                 ImportOutcome.Unsupported(result.reason)

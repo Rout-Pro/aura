@@ -32,10 +32,22 @@ class EncryptedJsonStore internal constructor(
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    fun <T> read(key: String, serializer: KSerializer<T>): List<T> =
-        prefs.getString(key, null)?.let {
-            runCatching { json.decodeFromString(ListSerializer(serializer), it) }.getOrNull()
-        } ?: emptyList()
+    fun <T> read(key: String, serializer: KSerializer<T>): List<T> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
+        val decoded = runCatching { json.decodeFromString(ListSerializer(serializer), raw) }.getOrNull()
+        if (decoded == null) {
+            // Corrupt payload: quarantine the raw bytes under a side key before any
+            // later write can overwrite them, so the data is recoverable instead of
+            // silently destroyed by the next save.
+            val quarantineKey = "$key.corrupt-backup"
+            if (!prefs.contains(quarantineKey)) {
+                prefs.edit().putString(quarantineKey, raw).apply()
+            }
+            Log.w(TAG, "corrupt JSON under '$key' quarantined to '$quarantineKey'")
+            return emptyList()
+        }
+        return decoded
+    }
 
     fun <T> write(key: String, list: List<T>, serializer: KSerializer<T>) {
         if (!persistAllowed(key)) return

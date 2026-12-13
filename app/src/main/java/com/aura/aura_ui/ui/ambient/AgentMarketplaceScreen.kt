@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +51,7 @@ fun AgentMarketplaceScreen(
         { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var category by remember { mutableStateOf<String?>(null) } // null = All
     var enableToConfirm by remember { mutableStateOf<MarketplaceAgent?>(null) }
     var showAddCustom by remember { mutableStateOf(false) }
@@ -240,8 +241,8 @@ private fun AddCustomAgentDialog(
     onDismiss: () -> Unit,
     onAdd: (String, String, List<String>) -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
     var selectedScopes by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showNameError by remember { mutableStateOf(false) }
 

@@ -7,3 +7,7 @@
 -keep,includedescriptorclasses class com.aura.mcp.**$$serializer { *; }
 -keepclassmembers class com.aura.mcp.** { *** Companion; }
 -keepclasseswithmembers class com.aura.mcp.** { kotlinx.serialization.KSerializer serializer(...); }
+
+# WebRTC JNI (PC-link DataChannel) — native code calls back by name.
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**

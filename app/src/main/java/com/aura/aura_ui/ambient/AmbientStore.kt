@@ -56,7 +56,6 @@ object AmbientStore {
     @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
-        hydrated = true
         val app = context.applicationContext
         val store = dataStore(app)
         _feedback.value = store.read(KEY_FEEDBACK, serializer<AmbientSuggestionFeedback>())
@@ -65,6 +64,8 @@ object AmbientStore {
             schedules = store.read(KEY_SCHEDULES, serializer<PresenceSchedule>()),
         )
         _identityExtras.value = readIdentityExtras(app)
+        // Latch only after reads succeed (see EcosystemStore.hydrate).
+        hydrated = true
     }
 
     private fun dataStore(context: Context): EncryptedJsonStore =

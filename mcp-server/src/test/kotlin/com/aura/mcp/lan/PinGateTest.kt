@@ -81,4 +81,42 @@ class PinGateTest {
         repeat(PinGate.MAX_FAILURES - 1) { gate.tryPin("999999") }
         assertEquals(PinGate.Result.Locked(PinGate.BASE_LOCK_MS), gate.tryPin("999999"))
     }
+
+    @Test fun `a PIN expires after its TTL and reading it issues a fresh one`() {
+        val old = gate.pin
+        now += PinGate.PIN_TTL_MS - 1
+        assertEquals(old, gate.pin, "still live just inside the TTL")
+        now += 1
+        val fresh = gate.pin
+        assertNotEquals(old, fresh)
+        assertEquals(listOf(fresh), changes, "expiry must notify so the screen shows the live code")
+        assertEquals(PinGate.Result.Accepted, gate.tryPin(fresh))
+    }
+
+    @Test fun `an expired PIN typed late is refused without spending a try`() {
+        val old = gate.pin
+        now += PinGate.PIN_TTL_MS
+        val refused = gate.tryPin(old)
+        assertEquals(PinGate.Result.Wrong(PinGate.MAX_FAILURES), refused)
+        // The stale code did not feed the failure counter: four real guesses
+        // still leave one try, and the fifth locks as usual.
+        repeat(PinGate.MAX_FAILURES - 1) { assertIs<PinGate.Result.Wrong>(gate.tryPin("999999")) }
+        assertEquals(PinGate.Result.Locked(PinGate.BASE_LOCK_MS), gate.tryPin("999999"))
+    }
+
+    @Test fun `expiry does not reset failures or a running lockout`() {
+        repeat(PinGate.MAX_FAILURES - 1) { gate.tryPin("999999") }
+        now += PinGate.PIN_TTL_MS
+        gate.pin // forces the expiry replacement
+        assertEquals(
+            PinGate.Result.Locked(PinGate.BASE_LOCK_MS), gate.tryPin("999999"),
+            "waiting out the TTL must not buy fresh guesses",
+        )
+        // And the doubling level survives expiry too: after this lock and a
+        // TTL wait, the next lock is twice as long, not back to the base.
+        now += PinGate.PIN_TTL_MS
+        gate.pin // expiry replacement; the 60 s lock is long over
+        repeat(PinGate.MAX_FAILURES - 1) { gate.tryPin("999999") }
+        assertEquals(PinGate.Result.Locked(PinGate.BASE_LOCK_MS * 2), gate.tryPin("999999"))
+    }
 }

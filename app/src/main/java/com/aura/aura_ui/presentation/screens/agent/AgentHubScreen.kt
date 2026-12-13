@@ -22,10 +22,14 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Construction
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -253,6 +257,11 @@ fun AgentHubScreen(
     onOpenSimulation: () -> Unit,
     onOpenCreation: () -> Unit,
     onOpenIdentity: () -> Unit,
+    // v19 entries; optional so existing call sites stay valid.
+    onOpenWorldMonitor: () -> Unit = {},
+    onOpenFileTools: () -> Unit = {},
+    onOpenBackgroundJobs: () -> Unit = {},
+    onOpenVideoEdit: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = rememberMonoScheme()
@@ -480,6 +489,37 @@ fun AgentHubScreen(
                 title = "Privacy Center",
                 subtitle = "Devices, permissions, sync & data controls",
                 onClick = { openSheet(AgentHubSheet.PRIVACY) },
+            )
+        }
+
+        MonoSectionLabel("Iris 19", scheme)
+        MonoCardGroup(scheme) {
+            MonoRow(
+                icon = Icons.Outlined.Public,
+                title = "World Monitor",
+                subtitle = "Live headlines on a world map, with an AI news digest",
+                onClick = onOpenWorldMonitor,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.FolderOpen,
+                title = "File Tools",
+                subtitle = "Organise, duplicates and large files — only in a folder you pick",
+                onClick = onOpenFileTools,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Schedule,
+                title = "Background Jobs",
+                subtitle = "Scheduled research you create — nothing runs until you do",
+                onClick = onOpenBackgroundJobs,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Movie,
+                title = "Video Auto-Edit",
+                subtitle = "Pick a video and Iris edits it on this phone",
+                onClick = onOpenVideoEdit,
             )
         }
 

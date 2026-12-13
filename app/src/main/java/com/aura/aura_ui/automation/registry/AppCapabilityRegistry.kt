@@ -102,6 +102,14 @@ class AppCapabilityRegistry private constructor(private val appContext: Context)
     @Volatile
     private var cachedAtMs: Long = 0L
 
+    /**
+     * Bumped by [invalidate]. A scan that started before an install/
+     * uninstall must not repopulate the cache with its stale result
+     * after the invalidation landed — that resurrects exactly the
+     * "installed nahi hai" lie the receiver exists to prevent.
+     */
+    private val generation = java.util.concurrent.atomic.AtomicLong(0L)
+
     /** The last scan, or null if none has run yet. Never blocks, never scans. */
     fun cachedOrNull(): List<RegisteredApp>? = cache
 
@@ -111,6 +119,7 @@ class AppCapabilityRegistry private constructor(private val appContext: Context)
      * to the very next command instead of up to [CACHE_TTL_MS] later.
      */
     fun invalidate() {
+        generation.incrementAndGet()
         cache = null
         cachedAtMs = 0L
     }
@@ -134,15 +143,19 @@ class AppCapabilityRegistry private constructor(private val appContext: Context)
                 !forceRefresh && System.currentTimeMillis() - cachedAtMs < CACHE_TTL_MS
             }
             if (again != null) return@withLock again
+            val scanGeneration = generation.get()
             val scanned = withContext(Dispatchers.IO) { scan() }
             // A failed/empty scan must not poison a good cache (package manager
             // hiccups happen); only replace when the scan found something, or
-            // there was nothing to lose.
-            if (scanned.isNotEmpty() || cache == null) {
+            // there was nothing to lose. A scan invalidated mid-flight is
+            // stale by definition and is returned but never cached.
+            if (generation.get() == scanGeneration &&
+                (scanned.isNotEmpty() || cache == null)
+            ) {
                 cache = scanned
                 cachedAtMs = System.currentTimeMillis()
             }
-            cache ?: scanned
+            if (generation.get() == scanGeneration) cache ?: scanned else scanned
         }
     }
 
@@ -241,16 +254,25 @@ class AppCapabilityRegistry private constructor(private val appContext: Context)
                 val score = maxOf(
                     AppNameMatch.score(needle, app.label, app.packageName),
                     when {
-                        app.aliases.any { it == needle } -> ALIAS_SCORE
+                        // Aliases are compared in the same folded form as the
+                        // query: a catalog alias written "WhatsApp" or in
+                        // Devanagari must still exact-match the folded needle.
+                        app.aliases.any { normalizeQuery(it) == needle } -> ALIAS_SCORE
                         // Hinglish spelling of an alias ("yutub" is an alias
                         // itself now, but "instagarm" vs alias "instagram"
                         // should still land) — fuzzy tier, never above exact.
-                        app.aliases.any { AppNameMatch.isNearMiss(needle, it) } -> 45
+                        app.aliases.any {
+                            AppNameMatch.isNearMiss(needle, normalizeQuery(it))
+                        } -> 45
                         else -> 0
                     },
                 )
                 if (score < MIN_MATCH_SCORE) null else score to app
-            }.sortedByDescending { it.first }
+            }.sortedWith(
+                compareByDescending<Pair<Int, RegisteredApp>> { it.first }
+                    .thenBy { it.second.label.lowercase() }
+                    .thenBy { it.second.packageName },
+            )
         }
 
         /** Resolve [query] against a fixed app list. Pure; see [ranked]. */

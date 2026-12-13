@@ -40,7 +40,7 @@ object AuraAnalytics {
     private val mcpToolCalls = AtomicLong(0L)
 
     fun assistantOpened(context: Context, source: String) =
-        log(context, "aura_open") { putString("source", source) }
+        log(context, "aura_open") { putString("source", AnalyticsBuckets.openSource(source)) }
 
     /**
      * One finished on-device agent run.
@@ -56,10 +56,10 @@ object AuraAnalytics {
         durationMs: Long,
         failure: Throwable? = null,
     ) = log(context, "agent_task") {
-        putString("source", source)
-        putString("outcome", outcome)
-        putLong("steps", steps.toLong())
-        putLong("tool_failures", toolFailures.toLong())
+        putString("source", AnalyticsBuckets.taskSource(source))
+        putString("outcome", AnalyticsBuckets.taskOutcome(outcome))
+        putLong("steps", AnalyticsBuckets.clampCount(steps))
+        putLong("tool_failures", AnalyticsBuckets.clampCount(toolFailures))
         putString("duration_band", AnalyticsBuckets.durationBand(durationMs))
         putString("provider", providerFamily(context))
         failure?.let { putString("error_category", AnalyticsBuckets.errorCategory(it.javaClass.name, it.message)) }
@@ -95,7 +95,7 @@ object AuraAnalytics {
     }
 
     fun onboardingStep(context: Context, step: Int) =
-        log(context, "onboarding_step") { putLong("step", step.toLong()) }
+        log(context, "onboarding_step") { putLong("step", AnalyticsBuckets.clampStep(step)) }
 
     fun onboardingComplete(context: Context) = log(context, "onboarding_complete") {}
 
@@ -108,10 +108,16 @@ object AuraAnalytics {
     }.getOrDefault("unknown")
 
     private inline fun log(context: Context, event: String, params: Bundle.() -> Unit) {
+        // Defense in depth: do not rely only on Firebase collection being
+        // disabled; check the user's diagnostics choice directly.
+        val diagnosticsOn = runCatching {
+            com.aura.aura_ui.data.preferences.DiagnosticsStore.isEnabled(context)
+        }.getOrDefault(false)
+        if (!diagnosticsOn) return
         try {
             FirebaseAnalytics.getInstance(context.applicationContext).logEvent(event, Bundle().apply(params))
         } catch (e: Exception) {
-            Log.w(TAG, "Could not log $event: ${e.message}")
+            Log.w(TAG, "Could not log $event: ${e.javaClass.simpleName}")
         }
     }
 }

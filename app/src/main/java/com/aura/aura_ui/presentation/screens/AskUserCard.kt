@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.aura_ui.agent.hitl.AskUserBroker
 import com.aura.aura_ui.agent.hitl.PendingQuestion
+import com.aura.aura_ui.presentation.components.rememberTapGuard
 
 /**
  * HITL question card — renders the agent's `ask_user` question just above the input pill: the
@@ -94,6 +95,9 @@ private fun AskUserCardBody(
     colors: OverlayColorScheme,
     onOtherTapped: () -> Unit,
 ) {
+    // One decision per question: fast taps on two options (or an option
+    // then Dismiss) raced the broker before the card animated away.
+    val decisionGuard = rememberTapGuard()
     Surface(
         shape = RoundedCornerShape(ASK_CARD_RADIUS),
         color = colors.surface,
@@ -124,7 +128,9 @@ private fun AskUserCardBody(
             )
 
             q.options.forEachIndexed { i, option ->
-                OptionChip(index = i + 1, label = option, colors = colors) { broker.answer(q.id, option) }
+                OptionChip(index = i + 1, label = option, colors = colors) {
+                    if (decisionGuard.tryAcquire()) broker.answer(q.id, option)
+                }
             }
 
             // "Other…" — hands off to the input pill (the one focusable text path
@@ -155,11 +161,13 @@ private fun AskUserCardBody(
                 fontSize = 13.sp,
                 modifier = Modifier
                     .align(Alignment.End)
+                    // Generous padding inside the clickable bounds: the
+                    // old 4dp target was barely bigger than the glyphs.
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                    ) { broker.dismiss(q.id) }
-                    .padding(4.dp),
+                    ) { if (decisionGuard.tryAcquire()) broker.dismiss(q.id) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             )
         }
     }

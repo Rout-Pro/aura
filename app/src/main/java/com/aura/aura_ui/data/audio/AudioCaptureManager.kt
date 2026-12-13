@@ -29,13 +29,16 @@ class AudioCaptureManager
         }
 
         private var audioRecord: AudioRecord? = null
-        private var isRecording = false
-        private val bufferSize =
-            AudioRecord.getMinBufferSize(
+        @Volatile private var isRecording = false
+        private val captureLock = Any()
+        // getMinBufferSize returns ERROR (-2) / ERROR_BAD_VALUE (-1) on
+        // unsupported configs; multiplying that crashed ByteArray alloc.
+        private val bufferSize: Int =
+            (AudioRecord.getMinBufferSize(
                 SAMPLE_RATE,
                 CHANNEL_CONFIG,
                 AUDIO_FORMAT,
-            ) * BUFFER_SIZE_MULTIPLIER
+            ).takeIf { it > 0 } ?: 4_096) * BUFFER_SIZE_MULTIPLIER
 
         init {
             AgentLogger.Audio.d(
@@ -65,8 +68,14 @@ class AudioCaptureManager
                         val bytesRead = audioRecord?.read(buffer, 0, buffer.size) ?: 0
                         if (bytesRead > 0) {
                             emit(buffer.copyOf(bytesRead))
+                        } else if (bytesRead < 0) {
+                            // Read error (mic taken/revoked): break instead
+                            // of busy-spinning on a dead recorder.
+                            throw AudioCaptureException("AudioRecord read error $bytesRead")
                         }
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     AgentLogger.Audio.e("Failed to capture audio", e)
                     throw AudioCaptureException("Failed to capture audio", e)
@@ -95,8 +104,12 @@ class AudioCaptureManager
                         if (samplesRead > 0) {
                             val amplitude = calculateAmplitude(buffer, samplesRead)
                             emit(amplitude)
+                        } else if (samplesRead < 0) {
+                            throw AudioCaptureException("AudioRecord read error $samplesRead")
                         }
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     AgentLogger.Audio.e("Failed to capture amplitude", e)
                     throw AudioCaptureException("Failed to capture amplitude", e)
@@ -116,6 +129,10 @@ class AudioCaptureManager
         }
 
         private fun initializeAudioRecord() {
+            synchronized(captureLock) {
+            if (isRecording) {
+                throw AudioCaptureException("Audio capture already in progress")
+            }
             if (audioRecord == null) {
                 audioRecord =
                     AudioRecord(
@@ -128,19 +145,26 @@ class AudioCaptureManager
             }
 
             if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
+                audioRecord?.release()
+                audioRecord = null
                 throw AudioCaptureException("AudioRecord not initialized properly")
+            }
             }
         }
 
         private fun stopCaptureInternal() {
-            audioRecord?.apply {
-                if (recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                    stop()
-                }
-                release()
+            val record: AudioRecord?
+            synchronized(captureLock) {
+                record = audioRecord
+                audioRecord = null
+                isRecording = false
             }
-            audioRecord = null
-            isRecording = false
+            runCatching {
+                record?.apply {
+                    if (recordingState == AudioRecord.RECORDSTATE_RECORDING) stop()
+                    release()
+                }
+            }
         }
 
         private fun calculateAmplitude(

@@ -46,6 +46,7 @@ import com.aura.aura_ui.presentation.components.MonoCanvasCard
 import com.aura.aura_ui.presentation.components.MonoPillButton
 import com.aura.aura_ui.presentation.components.MonoSectionLabel
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
+import com.aura.aura_ui.presentation.components.rememberTapGuard
 import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import java.text.SimpleDateFormat
@@ -72,6 +73,7 @@ fun QuickNotesScreen(
     val notes by QuickNotesStore.notes.collectAsStateWithLifecycle()
 
     var draft by rememberSaveable { mutableStateOf("") }
+    val saveGuard = rememberTapGuard() // double-tap must not save the note twice
 
     val dictationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -139,6 +141,7 @@ fun QuickNotesScreen(
                 text = "Save note",
                 enabled = draft.isNotBlank(),
                 onClick = {
+                    if (!saveGuard.tryAcquire()) return@MonoPillButton
                     haptic(AuraHapticType.LIGHT)
                     if (QuickNotesStore.add(context, draft) != null) {
                         draft = ""
@@ -210,7 +213,7 @@ private fun QuickNoteCard(
                     color = scheme.textSecondary,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onCopy, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onCopy, modifier = Modifier.size(44.dp)) {
                     Icon(
                         imageVector = Icons.Filled.ContentCopy,
                         contentDescription = "Copy note",
@@ -218,7 +221,7 @@ private fun QuickNoteCard(
                         modifier = Modifier.size(16.dp),
                     )
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(44.dp)) {
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
                         contentDescription = "Delete note",

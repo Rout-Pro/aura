@@ -34,8 +34,13 @@ data class TrustedClient(
     /** The groups to register for this computer's next session. */
     val enabledToolsets: Set<Toolset> get() = Toolset.parse(toolsets)
 
-    /** Short display id — matches the audit log's tokenId, never the secret. */
-    val tokenId: String get() = token.take(8)
+    /**
+     * Short display id — matches the audit log's tokenId. Derived from the token's hash,
+     * never the token itself (v19: this used to be `token.take(8)`, i.e. the first 8
+     * characters of the bearer secret printed in the UI and written to audit/session logs;
+     * with a short client token that is a large fraction of the secret).
+     */
+    val tokenId: String get() = PairingCrypto.tokenHash(token).take(8)
 }
 
 /**
@@ -52,6 +57,15 @@ class TrustedClientsStore(
     private val load: () -> String?,
     private val save: (String) -> Unit,
     private val loadLegacyTokens: () -> Set<String> = { emptySet() },
+    /**
+     * Called when persisting fails or the stored ledger cannot be decoded (v19). The store
+     * itself stays usable either way, but silently swallowing these meant a pairing that
+     * looked saved was gone after restart, or a corrupt blob un-trusted every computer with
+     * no trace. The host logs it; the raw corrupt blob is handed over once so it can be
+     * preserved for recovery instead of being overwritten by the next mutation.
+     */
+    private val onStoreError: (String, Throwable?) -> Unit = { _, _ -> },
+    private val saveCorruptBackup: (String) -> Unit = {},
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Any()
@@ -66,15 +80,21 @@ class TrustedClientsStore(
     fun approve(token: String, label: String?, host: String?, platform: String?, nowMillis: Long) {
         if (token.isEmpty()) return
         synchronized(lock) {
+            // Re-pairing a known token (e.g. after a revoke-and-reapprove cycle on the PC)
+            // must keep the tool groups the user chose for it: rebuilding the entry from
+            // scratch reset toolsets to null = DEFAULT_REMOTE, silently widening a
+            // CORE-only computer back to CORE+ASSISTANT. firstApprovedAt is history, keep it.
+            val existing = _clients.value.firstOrNull { it.token == token }
             val others = _clients.value.filterNot { it.token == token }
             persist(
                 others + TrustedClient(
                     token = token,
-                    label = label?.takeIf { it.isNotBlank() } ?: "Unknown client",
-                    host = host,
-                    platform = platform,
-                    firstApprovedAt = nowMillis,
+                    label = label?.takeIf { it.isNotBlank() } ?: existing?.label ?: "Unknown client",
+                    host = host ?: existing?.host,
+                    platform = platform ?: existing?.platform,
+                    firstApprovedAt = existing?.firstApprovedAt?.takeIf { it != 0L } ?: nowMillis,
                     lastConnectedAt = nowMillis,
+                    toolsets = existing?.toolsets,
                 ),
             )
         }
@@ -128,13 +148,21 @@ class TrustedClientsStore(
     private fun persist(clients: List<TrustedClient>) {
         _clients.value = clients
         runCatching { save(json.encodeToString(clients)) }
+            .onFailure { onStoreError("trusted-clients persist failed; pairing may not survive restart", it) }
     }
 
     private fun readInitial(): List<TrustedClient> {
         val raw = load()
         if (raw != null) {
             return runCatching { json.decodeFromString<List<TrustedClient>>(raw) }
-                .getOrElse { emptyList() }
+                .getOrElse { e ->
+                    // Corrupt ledger: start empty rather than crash, but preserve the raw
+                    // blob and say so — the next mutation would otherwise overwrite the
+                    // only copy of every pairing token with no trace of why they vanished.
+                    runCatching { saveCorruptBackup(raw) }
+                    onStoreError("trusted-clients ledger unreadable; starting empty, raw copy preserved", e)
+                    emptyList()
+                }
         }
         // First run on the new format: import legacy bare tokens (trusted
         // before metadata existed), and persist so migration happens once.
@@ -142,6 +170,7 @@ class TrustedClientsStore(
         if (legacy.isEmpty()) return emptyList()
         val migrated = legacy.map { TrustedClient(token = it) }
         runCatching { save(json.encodeToString(migrated)) }
+                .onFailure { onStoreError("trusted-clients legacy migration persist failed", it) }
         return migrated
     }
 }

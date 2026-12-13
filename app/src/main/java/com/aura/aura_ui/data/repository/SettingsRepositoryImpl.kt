@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
+import com.aura.aura_ui.data.preferences.safeBoolean
+import com.aura.aura_ui.data.preferences.safeString
 import javax.inject.Inject
 
 /**
@@ -17,7 +19,10 @@ class SettingsRepositoryImpl
         private val context: Context,
     ) : SettingsRepository {
         private val sharedPreferences: SharedPreferences =
-            context.getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
+            context.applicationContext.getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
+
+        /** Serializes list read-modify-writes from concurrent coroutines. */
+        private val lock = Any()
 
         private val _microphonePermission = MutableStateFlow(false)
         private val _overlayPermission = MutableStateFlow(false)
@@ -28,11 +33,11 @@ class SettingsRepositoryImpl
 
         init {
             // Load initial values from SharedPreferences
-            _microphonePermission.value = sharedPreferences.getBoolean("microphone_permission", false)
-            _overlayPermission.value = sharedPreferences.getBoolean("overlay_permission", false)
-            _serviceRunning.value = sharedPreferences.getBoolean("service_running", false)
-            _serverUrl.value = sharedPreferences.getString("server_url", null)
-            _useAutoDiscovery.value = sharedPreferences.getBoolean("use_auto_discovery", true)
+            _microphonePermission.value = sharedPreferences.safeBoolean("microphone_permission", false)
+            _overlayPermission.value = sharedPreferences.safeBoolean("overlay_permission", false)
+            _serviceRunning.value = sharedPreferences.safeBoolean("service_running", false)
+            _serverUrl.value = sharedPreferences.safeString("server_url", null)
+            _useAutoDiscovery.value = sharedPreferences.safeBoolean("use_auto_discovery", true)
             _serverUrls.value = loadServerUrls()
         }
 
@@ -60,8 +65,9 @@ class SettingsRepositoryImpl
         override fun observeServerUrl(): Flow<String?> = _serverUrl.asStateFlow()
 
         override suspend fun updateServerUrl(url: String?) {
-            _serverUrl.value = url
-            sharedPreferences.edit().putString("server_url", url).apply()
+            val clean = url?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_URL_CHARS }
+            _serverUrl.value = clean
+            sharedPreferences.edit().putString("server_url", clean).apply()
         }
 
         override fun observeUseAutoDiscovery(): Flow<Boolean> = _useAutoDiscovery.asStateFlow()
@@ -76,30 +82,51 @@ class SettingsRepositoryImpl
         override suspend fun getServerUrls(): List<String> = _serverUrls.value
 
         override suspend fun saveServerUrls(urls: List<String>) {
-            _serverUrls.value = urls
-            val jsonArray = JSONArray(urls)
-            sharedPreferences.edit().putString("server_urls", jsonArray.toString()).apply()
+            val clean = urls.map { it.trim() }
+                .filter { it.isNotEmpty() && it.length <= MAX_URL_CHARS }
+                .distinct()
+                .take(MAX_SERVER_URLS)
+            synchronized(lock) {
+                _serverUrls.value = clean
+                sharedPreferences.edit()
+                    .putString("server_urls", JSONArray(clean).toString()).apply()
+            }
         }
 
         override suspend fun addServerUrl(url: String) {
-            val currentUrls = _serverUrls.value.toMutableList()
-            if (!currentUrls.contains(url)) {
-                currentUrls.add(url)
-                saveServerUrls(currentUrls)
+            synchronized(lock) {
+                val currentUrls = _serverUrls.value.toMutableList()
+                if (!currentUrls.contains(url.trim())) {
+                    currentUrls.add(url.trim())
+                    val clean = currentUrls.filter { it.isNotEmpty() && it.length <= MAX_URL_CHARS }
+                        .distinct().take(MAX_SERVER_URLS)
+                    _serverUrls.value = clean
+                    sharedPreferences.edit()
+                        .putString("server_urls", JSONArray(clean).toString()).apply()
+                }
             }
         }
 
         override suspend fun removeServerUrl(url: String) {
-            val currentUrls = _serverUrls.value.toMutableList()
-            currentUrls.remove(url)
-            saveServerUrls(currentUrls)
+            synchronized(lock) {
+                val clean = _serverUrls.value.filterNot { it == url }
+                _serverUrls.value = clean
+                sharedPreferences.edit()
+                    .putString("server_urls", JSONArray(clean).toString()).apply()
+            }
+        }
+
+        private companion object {
+            const val MAX_SERVER_URLS = 20
+            const val MAX_URL_CHARS = 2_048
         }
 
         private fun loadServerUrls(): List<String> {
-            val jsonString = sharedPreferences.getString("server_urls", null) ?: return emptyList()
+            val jsonString = sharedPreferences.safeString("server_urls", null) ?: return emptyList()
             return try {
                 val jsonArray = JSONArray(jsonString)
-                List(jsonArray.length()) { jsonArray.getString(it) }
+                (0 until minOf(jsonArray.length(), MAX_SERVER_URLS))
+                    .mapNotNull { jsonArray.optString(it).takeIf { v -> v.isNotBlank() } }
             } catch (e: Exception) {
                 emptyList()
             }

@@ -14,6 +14,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,7 +54,7 @@ fun EvalRunPicker(
     onDelete: (String) -> Unit,
 ) {
     val scheme = rememberMonoScheme()
-    var label by remember { mutableStateOf("") }
+    var label by rememberSaveable { mutableStateOf("") }
     // Which benchmark this sitting is. Never both: the two are graded by different referees — a
     // human watching the phone vs. AndroidWorld reading device state — so a single success rate
     // spanning them would be two numbers averaged into a third that means nothing.

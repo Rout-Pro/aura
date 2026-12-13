@@ -59,6 +59,7 @@ import com.aura.aura_ui.mcp.bridge.TavilyKeyStore
 import com.aura.aura_ui.sms.SmsConfig
 import com.aura.aura_ui.voice.ElevenLabsSettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -419,6 +420,9 @@ private fun IntegrationCard(
         ?.let { IntegrationHub.sanitise(it) }
         ?: IntegrationHub.initialState(def.id)
     var testing by remember(def.id) { mutableStateOf(false) }
+    // Token guards the test callback: a late reply after the timeout (or a
+    // second tap) must not record a result for a test already given up on.
+    var testToken by remember(def.id) { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     var message by remember(def.id) { mutableStateOf("") }
     val savedState = state
@@ -492,7 +496,19 @@ private fun IntegrationCard(
                     enabled = !testing,
                     onClick = {
                         testing = true
+                        val token = ++testToken
+                        // A test whose callback never fires must not leave
+                        // the button stuck on "Testing…" forever.
+                        scope.launch {
+                            delay(30_000)
+                            if (testing && testToken == token) {
+                                testing = false
+                                message = "Connection test timed out after 30 seconds. " +
+                                    "Status was left unchanged — nothing was marked connected."
+                            }
+                        }
                         onTestIntegration(def) { success, detail ->
+                          if (testToken == token && testing) {
                             testing = false
                             val result = ConnectionTestResult(
                                 atEpochMs = System.currentTimeMillis(),
@@ -508,6 +524,7 @@ private fun IntegrationCard(
                                     else "Connection test failed.",
                                 )
                             }
+                          }
                         }
                     },
                 )

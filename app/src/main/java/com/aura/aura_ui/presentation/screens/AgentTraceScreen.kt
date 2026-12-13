@@ -132,6 +132,8 @@ fun AgentTraceScreen(
     val store = remember { McpSessionStore(context) }
     val scope = rememberCoroutineScope()
     var session by remember(sessionId) { mutableStateOf<SessionLog?>(null) }
+    // Loading vs not-found: a missing session used to spin forever.
+    var loadFailed by remember(sessionId) { mutableStateOf(false) }
     // Speech and model turns on one clock — a voice-started task is one story, not two logs.
     var entries by remember(sessionId) { mutableStateOf<List<TraceEntry>>(emptyList()) }
     // Pre-resolved best image per tool-invocation index (som > annotated > raw).
@@ -147,7 +149,11 @@ fun AgentTraceScreen(
 
     LaunchedEffect(sessionId) {
         withContext(Dispatchers.IO) {
-            val s = store.readSession(sessionId) ?: return@withContext
+            val s = store.readSession(sessionId)
+            if (s == null) {
+                loadFailed = true
+                return@withContext
+            }
             val dir = store.sessionDir(sessionId)
             val resolved = buildMap {
                 s.invocations.forEach { inv ->
@@ -224,7 +230,17 @@ fun AgentTraceScreen(
 
         val s = session
         if (s == null) {
-            Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = Mono.Ink) }
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                if (loadFailed) {
+                    Text(
+                        "Session not found. It may have been deleted.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.textSecondary,
+                    )
+                } else {
+                    CircularProgressIndicator(color = Mono.Ink)
+                }
+            }
             return@Column
         }
 

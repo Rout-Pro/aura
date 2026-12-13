@@ -72,6 +72,7 @@ internal class EdgeGlow(private val fallbackContext: Context) {
     }
 
     /** Attach the glow. No-op when already showing. */
+    @Synchronized
     fun show() {
         if (view != null) return
 
@@ -123,6 +124,7 @@ internal class EdgeGlow(private val fallbackContext: Context) {
     }
 
     /** Detach the glow. No-op when not showing. */
+    @Synchronized
     fun hide() {
         val glow = view ?: return
         runCatching { windowManager?.removeView(glow) }

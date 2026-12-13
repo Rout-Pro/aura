@@ -32,17 +32,19 @@ import com.aura.aura_ui.agent.RunKeepAwake
  * shared handler preserves ordering between the two.
  */
 class DefaultScreenAwakeMechanism(
-    private val context: Context,
+    context: Context,
 ) : ScreenAwakeMechanism {
 
+    private val context: Context = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-    private val fallbackLock = RunKeepAwake(context)
+    private val powerManager =
+        context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    private val fallbackLock = RunKeepAwake(this.context)
 
     override fun engage() {
-        if (!powerManager.isInteractive) {
+        if (powerManager?.isInteractive == false) {
             Log.i(TAG, "Display is off — waking it for the automation run")
-            ScreenWakeActivity.wake(context)
+            runCatching { ScreenWakeActivity.wake(context) }
         }
         mainHandler.post {
             val viaOverlay = AuraAccessibilityService.instance?.acquireKeepScreenOn() == true

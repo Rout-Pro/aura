@@ -162,7 +162,7 @@ object AmbientCoordinator {
         context: Context,
         scene: SmartScene,
         userConfirmed: Boolean,
-        onRunWithAgent: (String) -> Unit = {},
+        onRunWithAgent: ((String) -> Unit)? = null,
     ): SceneRunner.SceneRunReport =
         SceneRunner.run(context.applicationContext, scene, userConfirmed, onRunWithAgent)
 }

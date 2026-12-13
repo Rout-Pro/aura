@@ -36,6 +36,9 @@ class VoiceGuardianStore private constructor(
     var sensitivity: GuardSensitivity
         get() = GuardSensitivity.fromName(prefs.getString(KEY_SENSITIVITY, null))
         set(value) {
+            // Fail-closed like the template: never write guardian state to
+            // the plaintext fallback prefs.
+            if (!isEncrypted) return
             prefs.edit().putString(KEY_SENSITIVITY, value.name).apply()
         }
 
@@ -43,7 +46,10 @@ class VoiceGuardianStore private constructor(
     fun template(): FloatArray? {
         if (!isEncrypted) return null
         val raw = prefs.getString(KEY_TEMPLATE, null) ?: return null
-        val values = raw.split(',').mapNotNull { it.toFloatOrNull() }
+        // "NaN"/"Infinity" parse as floats: a corrupt template must read
+        // as not-enrolled, never feed NaN into the similarity verdict.
+        val values = raw.split(',')
+            .mapNotNull { it.toFloatOrNull()?.takeIf { v -> v.isFinite() } }
         return if (values.size == VoiceFingerprint.DIMENSIONS) {
             values.toFloatArray()
         } else {
@@ -66,6 +72,7 @@ class VoiceGuardianStore private constructor(
             return false
         }
         if (template.size != VoiceFingerprint.DIMENSIONS) return false
+        if (template.any { !it.isFinite() }) return false
         return prefs.edit()
             .putString(KEY_TEMPLATE, template.joinToString(","))
             .putLong(KEY_ENROLLED_AT, System.currentTimeMillis())

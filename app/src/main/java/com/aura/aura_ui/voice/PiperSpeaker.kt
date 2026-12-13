@@ -95,7 +95,10 @@ object PiperSpeaker {
         val chunks = SpeechChunker.split(text)
         val full = chunks.joinToString(" ")
         val offsets = PlaybackCaption.offsets(chunks)
-        val queue = LinkedBlockingQueue<Chunk>()
+        // Bounded: synth ran the whole long text ahead into memory; a plain
+        // put() on a full queue would wedge synth after stop(), so offer
+        // with a generation check instead.
+        val queue = LinkedBlockingQueue<Chunk>(4)
         synth.execute {
             try {
                 for (chunk in chunks) {
@@ -103,14 +106,24 @@ object PiperSpeaker {
                     // Cached audio is speed-specific: a phrase cached at one pace must not
                     // replay at that pace after the user changes the speed slider.
                     val file = if (cache) cacheFile(app, model, chunk, speed) else null
-                    queue.put(file?.let { readCached(it, chunk) } ?: synthesize(app, chunk, model, speed).also { c ->
-                        file?.let { writeCached(it, c) }
-                    })
+                    val produced = file?.let { readCached(it, chunk) }
+                        ?: synthesize(app, chunk, model, speed).also { c ->
+                            file?.let { writeCached(it, c) }
+                        }
+                    while (gen == generation.get() &&
+                        !queue.offer(produced, 100, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    ) {
+                        // Player is behind; wait, but abandon promptly on stop.
+                    }
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "Piper synthesis failed: ${t.message}", t)
             } finally {
-                queue.put(END)
+                val endDeadline = System.currentTimeMillis() + 5_000
+                while (!queue.offer(END, 100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    if (System.currentTimeMillis() > endDeadline) break
+                    if (gen != generation.get() && queue.isNotEmpty()) break
+                }
             }
         }
         player.execute {

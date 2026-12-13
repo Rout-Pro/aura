@@ -11,6 +11,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
+import com.aura.aura_ui.data.preferences.safeBoolean
+import com.aura.aura_ui.data.preferences.safeLong
+import com.aura.aura_ui.data.preferences.safeString
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -126,13 +130,15 @@ class RemoteGateManager @Inject constructor(
             return
         }
         try {
-            config.fetchAndActivate().await()
+            // Bounded: a hung fetch must not hold the single-flight mutex
+            // (and every later refresh) forever.
+            withTimeoutOrNull(FETCH_TIMEOUT_MS) { config.fetchAndActivate().await() }
         } catch (e: Exception) {
             Log.w(TAG, "Remote Config fetch failed, using cached/default values: ${e.message}")
         }
         // The last activated values load from disk asynchronously. Reading before that finishes
         // would return the defaults and, saved below, briefly forget an active kill switch.
-        runCatching { config.ensureInitialized().await() }
+        runCatching { withTimeoutOrNull(FETCH_TIMEOUT_MS) { config.ensureInitialized().await() } }
 
         val inputs = GateInputs(
             killSwitchEnabled = config.getBoolean(KEY_KILL_SWITCH_ENABLED),
@@ -155,6 +161,7 @@ class RemoteGateManager @Inject constructor(
     companion object {
         private const val TAG = "RemoteGateManager"
         private const val FETCH_INTERVAL_SECONDS = 900L
+        private const val FETCH_TIMEOUT_MS = 30_000L
         private const val DEFAULT_KILL_SWITCH_MESSAGE = "Iris is temporarily unavailable. Please check back soon."
         private const val DEFAULT_VERSION_GATE_MESSAGE = "This version of Iris is no longer supported. Please update to continue."
 

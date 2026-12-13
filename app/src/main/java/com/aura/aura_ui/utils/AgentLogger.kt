@@ -1,9 +1,6 @@
 package com.aura.aura_ui.utils
 
 import android.util.Log
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Industry-standard structured logger for AURA agent subsystems.
@@ -18,8 +15,6 @@ object AgentLogger {
     const val COMPONENT_DEEPLINK = "Deeplink"
     const val COMPONENT_CONFIG = "Config"
     const val COMPONENT_CONNECTION = "Connection"
-
-    private val timestampFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
 
     /**
      * Log debug message with structured format
@@ -249,11 +244,15 @@ object AgentLogger {
         message: String,
         context: Map<String, Any>?,
     ): String {
+        val safeMessage = LogRedactor.redact(message)
         return if (context.isNullOrEmpty()) {
-            message
+            safeMessage
         } else {
-            val contextStr = context.entries.joinToString(", ") { "${it.key}=${it.value}" }
-            "$message {$contextStr}"
+            val contextStr = context.entries.joinToString(", ") {
+                if (LogRedactor.isSecretKey(it.key)) "${it.key}=<redacted>"
+                else "${it.key}=${LogRedactor.redact(it.value.toString())}"
+            }
+            "$safeMessage {$contextStr}"
         }
     }
 

@@ -75,7 +75,11 @@ fun DeviceIntelligenceScreen(
                                 EcoBody("Health: ${device.batteryHealth}", dim = true)
                             }
                             EcoStatusPill(
-                                label = if (device.batteryPercent >= 20) "OK" else "LOW",
+                                label = when {
+                                    device.batteryPercent < 0 -> "UNKNOWN"
+                                    device.batteryPercent >= 20 -> "OK"
+                                    else -> "LOW"
+                                },
                                 ready = device.batteryPercent >= 20,
                             )
                         }

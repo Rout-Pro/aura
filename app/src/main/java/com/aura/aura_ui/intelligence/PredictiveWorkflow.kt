@@ -64,9 +64,23 @@ object PredictiveWorkflow {
     fun verified(reply: String?): Boolean {
         if (reply.isNullOrBlank()) return false
         val lower = reply.lowercase()
+        // Refusals, admitted failures, missing setup and "waiting on your
+        // tap/confirmation" replies are NOT verified success. Hints are
+        // phrases the real executor actually returns (checked against
+        // NaturalCommandParser/Executor, MacroCommands, FeatureCommands);
+        // a bare "nahi" is deliberately not a hint — honest success lines
+        // can contain it ("bina tumhare dabaye kuch nahi jayega" style
+        // warnings ride along with a completed open).
         val failureHints = listOf(
-            "nahi kar payi", "nahi hua", "permission required", "could not",
-            "failed", "ruk gayi", "confirm nahi hui",
+            "nahi kar payi", "nahi kar sakti", "nahi ho paya", "nahi hua",
+            "nahi mila", "nahi mili", "khol nahi payi", "khul nahi paya",
+            "installed nahi", "not configured", "permission chahiye",
+            "permission required", "confirm karo", "confirm karna hoga",
+            "confirm nahi hui", "confirm nahi ho paya", "verify nahi ho paya",
+            "dabana hoga", "bheja nahi", "type nahi ho paya", "type nahi kiya",
+            "tap nahi laga", "kaam nahi kiya", "nahi laga", "nahi chala",
+            "nahi chale", "key nahi lagi", "saved nahi hai", "ruk gayi",
+            "could not", "failed", "unavailable",
         )
         return failureHints.none { it in lower }
     }

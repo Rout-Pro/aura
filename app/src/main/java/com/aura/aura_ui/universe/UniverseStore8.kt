@@ -71,7 +71,6 @@ object UniverseStore8 {
     @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
-        hydrated = true
         val store = dataStore(context)
         isEncrypted = store.isEncrypted
         _scenarios.value = store.read(KEY_SCENARIOS, serializer<Scenario8>())
@@ -82,6 +81,8 @@ object UniverseStore8 {
         _securityEvents.value = store.read(KEY_SECURITY_EVENTS, serializer<SecurityEvent8>())
         _sessions.value = store.read(KEY_SESSIONS, serializer<Session8>())
         _creationIdeas.value = store.read(KEY_CREATION_IDEAS, serializer<CreationIdea8>())
+        // Latch only after reads succeed (see EcosystemStore.hydrate).
+        hydrated = true
     }
 
     private fun dataStore(context: Context): EncryptedJsonStore =

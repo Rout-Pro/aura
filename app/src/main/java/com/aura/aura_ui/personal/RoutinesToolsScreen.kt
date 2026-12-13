@@ -112,10 +112,16 @@ fun RoutinesToolsScreen(onBack: () -> Unit) {
                     enabled = macroInput.isNotBlank(),
                 ) {
                     scope.launch {
-                        status = MacroCommands.tryHandle(context, macroInput)
-                            ?: "That could not be understood as a routine. " +
-                                "Try: \"Subah wala routine banao: khabar sunao, volume badhao\"."
-                        macroInput = ""
+                        try {
+                            status = MacroCommands.tryHandle(context, macroInput)
+                                ?: "That could not be understood as a routine. " +
+                                    "Try: \"Subah wala routine banao: khabar sunao, volume badhao\"."
+                            macroInput = ""
+                        } catch (t: Throwable) {
+                            if (t is kotlinx.coroutines.CancellationException) throw t
+                            status = "Could not create that routine: " +
+                                (t.message ?: "unknown error")
+                        }
                     }
                 }
             }
@@ -178,10 +184,16 @@ fun RoutinesToolsScreen(onBack: () -> Unit) {
                             ) {
                                 runningId = routine.id
                                 scope.launch {
-                                    status = RoutineRunner.runNow(
-                                        context, routine, stopOnFailure = true,
-                                    )
-                                    runningId = null
+                                    try {
+                                        status = RoutineRunner.runNow(
+                                            context, routine, stopOnFailure = true,
+                                        )
+                                    } catch (t: Throwable) {
+                                        if (t is kotlinx.coroutines.CancellationException) throw t
+                                        status = "Routine failed: ${t.message ?: "unknown error"}"
+                                    } finally {
+                                        runningId = null
+                                    }
                                 }
                             }
                             Spacer(Modifier.weight(1f))

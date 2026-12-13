@@ -44,6 +44,16 @@ class ConnectionManager @Inject constructor() {
 
         /** Offline queue ceiling; beyond it the oldest message is dropped. */
         private const val MAX_QUEUED_MESSAGES = 256
+
+        /**
+         * Reconnect ceiling. A permanently-down legacy backend must not keep
+         * the radio waking every 30 s forever; after this many attempts the
+         * manager parks in Disconnected until start()/updateServerUrl() is
+         * called again (unlock, settings change, service restart).
+         */
+        private const val MAX_RECONNECT_ATTEMPTS = 12
+
+        private const val MAX_MESSAGE_CHARS = 256_000
     }
 
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
@@ -78,7 +88,12 @@ class ConnectionManager @Inject constructor() {
         .build()
 
     fun start(serverUrl: String) {
-        this.serverUrl = serverUrl
+        if (!isUsableServerUrl(serverUrl)) {
+            AgentLogger.Net.w("Refusing to connect: server URL is blank or not http(s)/ws(s)")
+            _state.value = ConnectionState.Disconnected
+            return
+        }
+        this.serverUrl = serverUrl.trim()
         reconnectAttempt.set(0)
         if (_state.value == ConnectionState.Stopped) {
             _state.value = ConnectionState.Disconnected
@@ -87,8 +102,12 @@ class ConnectionManager @Inject constructor() {
     }
 
     fun updateServerUrl(newUrl: String) {
-        serverUrl = newUrl
-        AgentLogger.Net.i("Server URL updated to $newUrl — reconnecting")
+        if (!isUsableServerUrl(newUrl)) {
+            AgentLogger.Net.w("Ignoring unusable server URL update")
+            return
+        }
+        serverUrl = newUrl.trim()
+        AgentLogger.Net.i("Server URL updated — reconnecting")
         reconnectJob?.cancel()
         heartbeatJob?.cancel()
         webSocket?.close(1001, "URL changed")
@@ -101,6 +120,10 @@ class ConnectionManager @Inject constructor() {
     }
 
     fun send(message: String): Boolean {
+        if (message.length > MAX_MESSAGE_CHARS) {
+            AgentLogger.Net.w("Refusing oversized WS message (${message.length} chars)")
+            return false
+        }
         val ws = webSocket
         return if (ws != null && _state.value is ConnectionState.Connected) {
             val ok = ws.send(message)
@@ -139,14 +162,22 @@ class ConnectionManager @Inject constructor() {
             .trimEnd('/') + WS_PATH
 
         val attempt = reconnectAttempt.get()
-        AgentLogger.Net.i("Connecting to $wsUrl (attempt $attempt)")
+        AgentLogger.Net.i("Connecting to legacy backend (attempt $attempt)")
         _state.value = ConnectionState.Connecting
 
-        val request = Request.Builder().url(wsUrl).build()
+        val request = try {
+            Request.Builder().url(wsUrl).build()
+        } catch (e: IllegalArgumentException) {
+            // A malformed stored URL must degrade to Disconnected, not crash
+            // whichever thread happened to call start().
+            AgentLogger.Net.w("Invalid server URL: ${e.javaClass.simpleName}")
+            _state.value = ConnectionState.Disconnected
+            return
+        }
 
         webSocket = wsClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                AgentLogger.Net.i("WebSocket connected — $wsUrl")
+                AgentLogger.Net.i("WebSocket connected")
                 reconnectAttempt.set(0)
                 lastActivityMs = System.currentTimeMillis()
                 _state.value = ConnectionState.Connected(serverUrl)
@@ -165,12 +196,17 @@ class ConnectionManager @Inject constructor() {
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                AgentLogger.Net.w("WebSocket closed: $code $reason")
-                if (this@ConnectionManager.webSocket === webSocket) {
+                AgentLogger.Net.w("WebSocket closed: $code")
+                val wasCurrent = this@ConnectionManager.webSocket === webSocket
+                if (wasCurrent) {
                     this@ConnectionManager.webSocket = null
                 }
+                // A stale socket (replaced by updateServerUrl) closing late
+                // must not cancel the live socket's heartbeat or schedule a
+                // competing reconnect.
+                if (!wasCurrent) return
                 heartbeatJob?.cancel()
-                if (code == 1000 && _state.value == ConnectionState.Stopped) {
+                if (_state.value == ConnectionState.Stopped) {
                     _state.value = ConnectionState.Stopped
                 } else {
                     scheduleReconnect()
@@ -178,10 +214,12 @@ class ConnectionManager @Inject constructor() {
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                AgentLogger.Net.e("WebSocket failure: ${t.message}")
-                if (this@ConnectionManager.webSocket === webSocket) {
+                AgentLogger.Net.e("WebSocket failure: ${t.javaClass.simpleName}")
+                val wasCurrent = this@ConnectionManager.webSocket === webSocket
+                if (wasCurrent) {
                     this@ConnectionManager.webSocket = null
                 }
+                if (!wasCurrent) return
                 heartbeatJob?.cancel()
                 scheduleReconnect()
             }
@@ -192,10 +230,20 @@ class ConnectionManager @Inject constructor() {
         if (_state.value == ConnectionState.Stopped) return
 
         val attempt = reconnectAttempt.incrementAndGet()
-        val delayMs = min(
+        if (attempt > MAX_RECONNECT_ATTEMPTS) {
+            AgentLogger.Net.w(
+                "Legacy backend unreachable after $MAX_RECONNECT_ATTEMPTS attempts — " +
+                    "parking until the next explicit start",
+            )
+            _state.value = ConnectionState.Disconnected
+            return
+        }
+        val baseDelayMs = min(
             (INITIAL_BACKOFF_MS * 2.0.pow((attempt - 1).toDouble())).toLong(),
             MAX_BACKOFF_MS,
         )
+        // Jitter so a fleet of installs does not reconnect in lockstep.
+        val delayMs = baseDelayMs + (baseDelayMs / 4 * Math.random()).toLong()
 
         AgentLogger.Net.i("Reconnecting in ${delayMs}ms (attempt $attempt)")
         _state.value = ConnectionState.Reconnecting(attempt, delayMs)
@@ -210,19 +258,26 @@ class ConnectionManager @Inject constructor() {
     }
 
     private fun startHeartbeatMonitor(ws: WebSocket) {
+        // Liveness is OkHttp's job: pingInterval sends protocol pings and a
+        // missing pong fails the socket via onFailure. The old monitor
+        // killed any connection with no *application* message for 32 s —
+        // i.e. every healthy idle connection, forever, in a reconnect loop.
         heartbeatJob?.cancel()
-        heartbeatJob = internalScope.launch {
-            val timeout = PING_INTERVAL_MS + PONG_TIMEOUT_MS
-            while (isActive) {
-                delay(timeout)
-                val silent = System.currentTimeMillis() - lastActivityMs
-                if (silent >= timeout) {
-                    AgentLogger.Net.w("No server activity for ${silent}ms — forcing reconnect")
-                    ws.cancel()
-                    break
-                }
-            }
+        heartbeatJob = null
+    }
+
+    /** http(s)/ws(s) with a host; anything else never reaches OkHttp. Pure. */
+    internal fun isUsableServerUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty() || trimmed.length > 2_048) return false
+        val lower = trimmed.lowercase()
+        if (!lower.startsWith("http://") && !lower.startsWith("https://") &&
+            !lower.startsWith("ws://") && !lower.startsWith("wss://")
+        ) {
+            return false
         }
+        val host = trimmed.substringAfter("://").substringBefore('/').substringBefore('?')
+        return host.isNotBlank() && host.none { it.isWhitespace() }
     }
 
     private suspend fun drainQueue(ws: WebSocket) {

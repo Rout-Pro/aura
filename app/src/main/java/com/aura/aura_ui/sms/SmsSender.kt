@@ -37,17 +37,26 @@ object SmsSender {
         context: Context,
         destination: String,
         text: String,
-        subscriptionId: Int = SmsConfig.sendSubscriptionId
+        // -2 = "use the saved SIM choice"; reading SmsConfig as a default
+        // argument crashed callers that had not initialised the module.
+        subscriptionId: Int = -2
     ): Result {
         val address = destination.trim()
         val body = text
         if (address.isEmpty()) return Result(false, "empty destination")
+        if (!isDialable(address)) return Result(false, "invalid destination")
         if (body.isEmpty()) return Result(false, "empty text")
+        if (body.length > MAX_TEXT_CHARS) return Result(false, "text too long")
+        val effectiveSubId = if (subscriptionId == -2) {
+            if (SmsConfig.isInitialized()) SmsConfig.sendSubscriptionId else -1
+        } else {
+            subscriptionId
+        }
         if (!canSend(context)) {
             return Result(false, "SEND_SMS permission not granted")
         }
 
-        val sms = smsManagerFor(context, subscriptionId)
+        val sms = smsManagerFor(context, effectiveSubId)
         val parts = try {
             sms.divideMessage(body)
         } catch (t: Throwable) {
@@ -55,6 +64,9 @@ object SmsSender {
             null
         } ?: return Result(false, "message could not be divided")
 
+        if (parts.size > MAX_PARTS) {
+            return Result(false, "message too long (${parts.size} parts, max $MAX_PARTS)")
+        }
         return try {
             if (parts.size <= 1) {
                 sms.sendTextMessage(
@@ -73,15 +85,24 @@ object SmsSender {
                 }
                 sms.sendMultipartTextMessage(address, null, parts, sentList, deliveredList)
             }
-            SmsStore.add(SmsRecord(address, body, System.currentTimeMillis(), incoming = false, subscriptionId = subscriptionId))
+            SmsStore.add(SmsRecord(address, body, System.currentTimeMillis(), incoming = false, subscriptionId = effectiveSubId))
             RemoteSmsManager.noteOutgoing(body)
-            Log.i(TAG, "queued ${parts.size} part(s) to $address")
+            Log.i(TAG, "queued ${parts.size} part(s)")
             Result(true, "queued", parts.size)
         } catch (t: Throwable) {
-            Log.e(TAG, "send failed to $address", t)
+            Log.e(TAG, "send failed", t)
             Result(false, t.message ?: t.javaClass.simpleName)
         }
     }
+
+    /** Digits with one optional leading +, 7..15 digits (E.164 ceiling). */
+    internal fun isDialable(address: String): Boolean {
+        val digits = address.removePrefix("+")
+        return digits.length in 7..15 && digits.all { it.isDigit() }
+    }
+
+    private const val MAX_TEXT_CHARS = 4_000
+    private const val MAX_PARTS = 10
 
     /** Sends a prefixed reply back to the owner. */
     fun replyToOwner(context: Context, text: String): Result {

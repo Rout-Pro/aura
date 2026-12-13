@@ -179,7 +179,9 @@ object VoiceFingerprint {
      * mean direction, re-normalised. Null when there is nothing to average.
      */
     fun templateFrom(samples: List<FloatArray>): FloatArray? {
-        val usable = samples.filter { it.size == DIMENSIONS }
+        val usable = samples.filter {
+            it.size == DIMENSIONS && it.all { v -> v.isFinite() }
+        }
         if (usable.isEmpty()) return null
         val mean = FloatArray(DIMENSIONS)
         for (sample in usable) for (i in 0 until DIMENSIONS) mean[i] += sample[i]
@@ -192,6 +194,7 @@ object VoiceFingerprint {
     /** Cosine similarity in [-1, 1]; 0 when either side is unusable. */
     fun similarity(a: FloatArray, b: FloatArray): Float {
         if (a.size != b.size || a.isEmpty()) return 0f
+        if (a.any { !it.isFinite() } || b.any { !it.isFinite() }) return 0f
         var dot = 0.0
         var na = 0.0
         var nb = 0.0
@@ -206,6 +209,7 @@ object VoiceFingerprint {
 
     /** Verdict for [score] under [sensitivity]. Pure — unit-tested. */
     fun verdict(score: Float, sensitivity: GuardSensitivity): VoiceVerdict = when {
+        !score.isFinite() -> VoiceVerdict.NOT_OWNER
         score >= sensitivity.ownerThreshold -> VoiceVerdict.OWNER
         score >= sensitivity.ownerThreshold - UNCERTAIN_BAND -> VoiceVerdict.UNCERTAIN
         else -> VoiceVerdict.NOT_OWNER

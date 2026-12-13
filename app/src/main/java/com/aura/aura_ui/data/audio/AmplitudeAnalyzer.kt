@@ -27,7 +27,13 @@ class AmplitudeAnalyzer
         /**
          * Update amplitude with smoothing
          */
-        fun updateAmplitude(rawAmplitude: Float) {
+        @Synchronized
+        fun updateAmplitude(rawAmplitudeIn: Float) {
+            val rawAmplitude = if (rawAmplitudeIn.isFinite()) {
+                rawAmplitudeIn.coerceIn(0f, 1f)
+            } else {
+                0f
+            }
             // Apply exponential moving average for smoothing
             val smoothed =
                 if (rawAmplitude > previousAmplitude) {
@@ -67,8 +73,8 @@ class AmplitudeAnalyzer
          * Map amplitude to visual scale (for animations)
          */
         fun getAnimationScale(amplitude: Float = getCurrentAmplitude()): Float {
-            // Map 0-1 amplitude to 1.0-1.25 scale for visual feedback
-            return 1.0f + (amplitude * 0.25f)
+            val safe = if (amplitude.isFinite()) amplitude.coerceIn(0f, 1f) else 0f
+            return 1.0f + (safe * 0.25f)
         }
 
         /**
@@ -78,7 +84,8 @@ class AmplitudeAnalyzer
             amplitude: Float = getCurrentAmplitude(),
             barCount: Int = 12,
         ): FloatArray {
-            val heights = FloatArray(barCount)
+            val safeBars = barCount.coerceIn(0, 64)
+            val heights = FloatArray(safeBars)
 
             if (amplitude < MIN_THRESHOLD) {
                 // Static minimal heights when silent
@@ -87,8 +94,8 @@ class AmplitudeAnalyzer
             }
 
             // Generate varied heights with some randomness
-            for (i in 0 until barCount) {
-                val baseHeight = amplitude * (0.7f + Math.random().toFloat() * 0.3f)
+            for (i in 0 until safeBars) {
+                val baseHeight = amplitude * (0.7f + ((i * 37) % 10) / 10f * 0.3f)
                 heights[i] = baseHeight.coerceIn(0.1f, 1.0f)
             }
 

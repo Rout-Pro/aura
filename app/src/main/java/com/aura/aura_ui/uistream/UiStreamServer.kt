@@ -9,6 +9,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.BufferedWriter
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -69,7 +70,26 @@ class UiStreamServer(
     private val readTree: () -> Map<*, *>?,
 ) {
 
-    private val clients: MutableSet<BufferedWriter> =
+    /**
+     * One subscriber: bounded outbound queue + its own writer coroutine, so
+     * a slow/stuck consumer can neither block the sampler nor hold the
+     * clients lock (stop() used to wait behind its flush). Overflow drops
+     * the OLDEST frame — for a live screen stream, fresh beats complete.
+     */
+    private inner class Client(val socket: Socket, val writer: BufferedWriter) {
+        val queue = java.util.concurrent.ArrayBlockingQueue<String>(CLIENT_QUEUE_FRAMES)
+        @Volatile var dead = false
+        fun offer(line: String) {
+            while (!queue.offer(line)) queue.poll()
+        }
+        fun close() {
+            dead = true
+            runCatching { socket.close() }
+            runCatching { writer.close() }
+        }
+    }
+
+    private val clients: MutableSet<Client> =
         Collections.synchronizedSet(LinkedHashSet())
     private var scope: CoroutineScope? = null
     private var server: ServerSocket? = null
@@ -111,7 +131,7 @@ class UiStreamServer(
         runCatching { server?.close() }
         server = null
         synchronized(clients) {
-            clients.forEach { runCatching { it.close() } }
+            clients.forEach { it.close() }
             clients.clear()
         }
         scope?.cancel()
@@ -129,12 +149,20 @@ class UiStreamServer(
                 if (running) Log.w(TAG, "accept failed: ${t.message}")
                 return
             }
+            // Bounded subscribers: this is a loopback debug channel.
+            if (clients.size >= MAX_CLIENTS) {
+                Log.w(TAG, "client refused — cap $MAX_CLIENTS reached")
+                runCatching { sock.close() }
+                continue
+            }
             runCatching {
                 sock.tcpNoDelay = true
                 val w = sock.getOutputStream().bufferedWriter()
                 w.appendLine(UiStreamFrame.hello(quietMs, intervalMs))
                 w.flush()
-                clients.add(w)
+                val client = Client(sock, w)
+                clients.add(client)
+                scope?.launch { clientLoop(client) }
                 Log.i(TAG, "client attached (${clients.size} total)")
             }.onFailure { runCatching { sock.close() } }
         }
@@ -200,28 +228,34 @@ class UiStreamServer(
     }
 
     private fun broadcast(line: String) {
-        val dead = mutableListOf<BufferedWriter>()
-        synchronized(clients) {
-            for (w in clients) {
-                try {
-                    w.appendLine(line)
-                    w.flush()
-                } catch (_: Throwable) {
-                    dead += w
-                }
+        // Snapshot + non-blocking offer: the sampler never waits on a client.
+        val snapshot = synchronized(clients) { clients.toList() }
+        snapshot.forEach { if (!it.dead) it.offer(line) }
+    }
+
+    private suspend fun clientLoop(client: Client) {
+        try {
+            while (running && !client.dead) {
+                val line = withContext(Dispatchers.IO) {
+                    client.queue.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                } ?: continue
+                client.writer.appendLine(line)
+                client.writer.flush()
             }
-            dead.forEach {
-                runCatching { it.close() }
-                clients.remove(it)
-            }
+        } catch (_: Throwable) {
+            // Dead consumer: drop it below.
+        } finally {
+            clients.remove(client)
+            client.close()
         }
-        if (dead.isNotEmpty()) Log.i(TAG, "${dead.size} client(s) went away")
     }
 
     companion object {
         private const val TAG = "UiStream"
-        private const val STALE = " stale"
+        private const val STALE = "\u0000stale"
         const val DEFAULT_PORT = 8127
+        private const val MAX_CLIENTS = 4
+        private const val CLIENT_QUEUE_FRAMES = 16
 
         /** The one instance the accessibility service owns. */
         @Volatile

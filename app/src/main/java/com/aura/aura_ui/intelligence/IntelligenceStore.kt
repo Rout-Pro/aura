@@ -53,7 +53,6 @@ object IntelligenceStore {
     @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
-        hydrated = true
         val app = context.applicationContext
         _settings.value = readSettings(app)
         val store = dataStore(app)
@@ -62,6 +61,8 @@ object IntelligenceStore {
         _runs.value = store.read(KEY_RUNS, serializer<RoutineRun>())
         _projects.value = store.read(KEY_PROJECTS, serializer<ProjectMemory>())
         _outcomes.value = store.read(KEY_OUTCOMES, serializer<TaskOutcomeRecord>())
+        // Latch only after reads succeed (see EcosystemStore.hydrate).
+        hydrated = true
     }
 
     private fun dataStore(context: Context): EncryptedJsonStore =

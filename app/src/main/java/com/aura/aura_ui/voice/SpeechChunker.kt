@@ -17,7 +17,7 @@ internal object SpeechChunker {
     private const val FIRST_MAX_CHARS = 30 // ≈ 2 s of speech
     private const val MAX_CHARS = 180
     private const val GROWTH = 1.2 // safe while the engine's real-time factor stays under ~0.8 (slow phones)
-    private val SENTENCE_END = Regex("(?<=[.!?])\\s+|\\n+")
+    private val SENTENCE_END = Regex("(?<=[.!?।॥])\\s+|\\n+")
     private val CLAUSE_END = Regex("(?<=[,;:])\\s+")
     private val MARKDOWN = Regex("[*_#`>|]+|\\[([^\\]]*)]\\([^)]*\\)")
 

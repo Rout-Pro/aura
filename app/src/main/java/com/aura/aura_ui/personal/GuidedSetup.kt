@@ -38,6 +38,7 @@ import com.aura.aura_ui.ecosystem.EcoBody
 import com.aura.aura_ui.ecosystem.EcoButton
 import com.aura.aura_ui.ecosystem.EcoCard
 import com.aura.aura_ui.ecosystem.EcoChip
+import com.aura.aura_ui.ecosystem.EcoInfoChip
 import com.aura.aura_ui.ecosystem.EcoPrimaryButton
 import com.aura.aura_ui.ecosystem.EcoSectionLabel
 import com.aura.aura_ui.ecosystem.EcoStatusPill
@@ -190,11 +191,7 @@ fun GuidedSetupContent(
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     topCategories.forEach { (category, count) ->
-                        EcoChip(
-                            label = "${categoryLabel(category)} · $count",
-                            selected = false,
-                            onClick = {},
-                        )
+                        EcoInfoChip("${categoryLabel(category)} · $count")
                     }
                 }
             }

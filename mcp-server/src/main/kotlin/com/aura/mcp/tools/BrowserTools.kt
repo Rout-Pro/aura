@@ -515,12 +515,23 @@ internal class BrowserSessions {
     }
 }
 
-/** Only absolute http(s) URLs. Blocks `file:`, `javascript:`, `data:` and bare strings. */
+/**
+ * Only absolute http(s) URLs with a real host. Blocks `file:`, `javascript:`, `data:` and
+ * bare strings.
+ *
+ * Strict parse (v19): the old prefix check accepted `https://@`, `https://exa mple.com`,
+ * embedded credentials (`https://bank.example@evil.example` — the displayed host is not
+ * the connected host), and control characters a WebView might strip and reinterpret.
+ * [java.net.URI] must parse it, the host must exist, and userinfo is refused outright:
+ * a browsing tool never legitimately needs credentials baked into the URL.
+ */
 internal fun isSupportedUrl(url: String): Boolean {
-    val lower = url.lowercase()
-    if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
-    // Must have a host beyond the scheme separator.
-    return url.substringAfter("://").substringBefore('/').isNotBlank()
+    if (url.isEmpty() || url.any { it.isWhitespace() || it.isISOControl() }) return false
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+    val scheme = uri.scheme?.lowercase()
+    if (scheme != "http" && scheme != "https") return false
+    if (uri.userInfo != null) return false
+    return !uri.host.isNullOrBlank()
 }
 
 /**

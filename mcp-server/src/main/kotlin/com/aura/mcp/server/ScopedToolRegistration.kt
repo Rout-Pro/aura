@@ -187,11 +187,17 @@ internal fun Server.scopedTool(
             return result
         }
 
-        if (principal != null && required !in principal.scopes) {
-            trail.step("gate", "Scope", "refuse", "needs ${required.name.lowercase()}")
-            val result = scopeDeniedResult(name, required, principal.scopes)
+        // Fail closed on a missing principal (v19). Both production transports install one
+        // (WebRtcMcpTransport for the approved PC, InProcessMcpServer for the on-device
+        // agent), so null means the dispatch lost its authenticated identity somewhere in
+        // the SDK pipeline. The old check (`principal != null && ...`) treated that as
+        // "no scope requirement" and ran the tool with full WRITE and a null audit id —
+        // exactly the fail-open shape an auth boundary must never have.
+        if (principal == null || required !in principal.scopes) {
+            trail.step("gate", "Scope", "refuse", if (principal == null) "no principal" else "needs ${required.name.lowercase()}")
+            val result = scopeDeniedResult(name, required, principal?.scopes ?: emptySet())
             sinks.phase.onPhase(name, required, ToolPhaseSink.Phase.SCOPE_DENIED)
-            return@addTool refused(result, "scope_denied (required=${required.name.lowercase()})", scopeDenied = true)
+            return@addTool refused(result, if (principal == null) "unauthenticated (no principal)" else "scope_denied (required=${required.name.lowercase()})", scopeDenied = true)
         }
 
         // Policy gate — hard-block sensitive actions (banking/auth apps,

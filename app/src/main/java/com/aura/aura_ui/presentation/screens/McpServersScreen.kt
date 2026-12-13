@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import com.aura.aura_ui.presentation.components.AuraSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,8 +64,8 @@ fun McpServersScreen(
     val vm = remember { McpServersViewModel(McpServerStore(context), McpSecretStore(context)) }
     val state by vm.state.collectAsStateWithLifecycle()
 
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var url by rememberSaveable { mutableStateOf("") }
     var transport by remember { mutableStateOf(McpTransportType.STREAMABLE_HTTP) }
 
     AuraScreenScaffold(

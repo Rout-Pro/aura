@@ -1,6 +1,7 @@
 package com.aura.aura_ui.mcp
 
 import android.content.Context
+import android.util.Log
 import com.aura.mcp.bridge.TrustedClientsStore
 
 /**
@@ -21,6 +22,8 @@ object AppTrustedClients {
     private const val OLD_PREFS = "aura_prefs"
     private const val KEY_JSON = "webrtc_trusted_clients_v2"
     private const val KEY_LEGACY = "webrtc_trusted_clients"
+    private const val KEY_CORRUPT = "webrtc_trusted_clients_corrupt"
+    private const val TAG = "AppTrustedClients"
 
     @Volatile
     private var instance: TrustedClientsStore? = null
@@ -36,6 +39,14 @@ object AppTrustedClients {
                 load = { prefs.getString(KEY_JSON, null) },
                 save = { prefs.edit().putString(KEY_JSON, it).apply() },
                 loadLegacyTokens = { prefs.getStringSet(KEY_LEGACY, emptySet()) ?: emptySet() },
+                onStoreError = { message, cause -> Log.w(TAG, message, cause) },
+                // Keep the unreadable blob under a side key (same backup-excluded file)
+                // instead of letting the next pairing overwrite the only copy.
+                saveCorruptBackup = { raw ->
+                    if (!prefs.contains(KEY_CORRUPT)) {
+                        prefs.edit().putString(KEY_CORRUPT, raw).apply()
+                    }
+                },
             )
             instance = store
             return store

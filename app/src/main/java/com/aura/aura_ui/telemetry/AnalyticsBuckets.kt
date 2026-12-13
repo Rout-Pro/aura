@@ -46,7 +46,13 @@ object AnalyticsBuckets {
      * or `custom` for anything the user added. A custom endpoint's own id or URL is never sent.
      */
     fun providerFamily(selectedId: String, isBuiltin: Boolean): String =
-        if (isBuiltin) selectedId.take(24) else "custom"
+        if (isBuiltin && selectedId.matches(Regex("^[a-z0-9_-]{1,24}$"))) {
+            selectedId
+        } else if (isBuiltin) {
+            "unknown"
+        } else {
+            "custom"
+        }
 
     /** `windows`, `mac`, `linux`, or `other`, from the PC's self-declared Node.js platform. */
     fun pcOs(platform: String?): String = when (platform?.lowercase()) {
@@ -55,6 +61,29 @@ object AnalyticsBuckets {
         "linux" -> "linux"
         else -> "other"
     }
+
+    /**
+     * Whitelist for caller-supplied labels: the contract says fixed labels
+     * only, so an unknown value (a future caller passing content by
+     * mistake) degrades to "other" instead of being sent.
+     */
+    fun openSource(source: String): String =
+        source.takeIf { it in OPEN_SOURCES } ?: "other"
+
+    fun taskSource(source: String): String =
+        source.takeIf { it in TASK_SOURCES } ?: "other"
+
+    fun taskOutcome(outcome: String): String =
+        outcome.takeIf { it in TASK_OUTCOMES } ?: "other"
+
+    /** Counts are clamped so a corrupt/huge value cannot fingerprint a run. */
+    fun clampCount(value: Int): Long = value.coerceIn(0, 10_000).toLong()
+
+    fun clampStep(step: Int): Long = step.coerceIn(0, 9).toLong()
+
+    private val OPEN_SOURCES = setOf("app", "wake_word", "volume_keys", "assist", "notification")
+    private val TASK_SOURCES = setOf("voice", "text", "external")
+    private val TASK_OUTCOMES = setOf("done", "failed", "cancelled")
 
     private val NETWORK_EXCEPTIONS = setOf(
         "UnknownHostException",

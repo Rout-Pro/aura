@@ -2,7 +2,6 @@ package com.aura.aura_ui.mcp.bridge
 
 import android.content.Context
 import com.aura.aura_ui.accessibility.AccessibilityCapturePolicy
-import com.aura.aura_ui.accessibility.AccessibilityScreenshotSource
 import com.aura.aura_ui.accessibility.AccessibilityShot
 import com.aura.aura_ui.accessibility.AuraAccessibilityService
 import com.aura.aura_ui.accessibility.CaptureRoute
@@ -14,7 +13,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
-import com.aura.aura_ui.services.startActivityAsAura
 
 /**
  * Adapter for [ScreenshotBridge] — wraps the existing

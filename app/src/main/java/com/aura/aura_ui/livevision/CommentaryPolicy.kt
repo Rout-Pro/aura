@@ -78,10 +78,16 @@ object CommentaryPolicy {
         batteryPct: Int,
         charging: Boolean,
         screenInteractive: Boolean,
+        // Game Hindi Dub (v19) runs tighter limits; defaults keep
+        // standard commentary exactly as before.
+        maxSessionMs: Long = MAX_SESSION_MS,
+        lowBatteryPct: Int = LOW_BATTERY_PCT,
+        treeIntervalMs: Long = TREE_INTERVAL_MS,
+        visionIntervalMs: Long = VISION_INTERVAL_MS,
     ): TickDecision {
-        if (nowMs - startedAtMs >= MAX_SESSION_MS) {
+        if (nowMs - startedAtMs >= maxSessionMs) {
             return TickDecision.Stop(
-                "Commentary aadhe ghante se chal rahi thi, battery bachane ke liye " +
+                "Commentary kaafi der se chal rahi thi, battery bachane ke liye " +
                     "band kar di. Phir chahiye to bolo \"commentary chalu karo\".",
             )
         }
@@ -90,23 +96,27 @@ object CommentaryPolicy {
                 "Screen band ho gayi, isliye commentary bhi band kar di.",
             )
         }
-        if (batteryPct in 0..LOW_BATTERY_PCT && !charging) {
+        if (batteryPct in 0..lowBatteryPct && !charging) {
             return TickDecision.Stop(
                 "Battery $batteryPct% hi bachi hai, isliye commentary band kar di " +
                     "taaki phone chalta rahe. Charger lagakar phir chalu kar sakte ho.",
             )
         }
-        if (nowMs - lastLookAtMs < TREE_INTERVAL_MS) {
+        if (nowMs - lastLookAtMs < treeIntervalMs) {
             return TickDecision.Skip("tree_interval")
         }
         val visionDue = lastTreeWasThin && visionEnabled &&
-            nowMs - lastVisionAtMs >= VISION_INTERVAL_MS
+            nowMs - lastVisionAtMs >= visionIntervalMs
         return TickDecision.Look(if (visionDue) LookKind.VISION else LookKind.TREE)
     }
 
     /** May a line be spoken now, or would it talk over the last one? */
-    fun canSpeak(nowMs: Long, lastSpokenAtMs: Long): Boolean =
-        lastSpokenAtMs == 0L || nowMs - lastSpokenAtMs >= MIN_SPEAK_GAP_MS
+    fun canSpeak(
+        nowMs: Long,
+        lastSpokenAtMs: Long,
+        minGapMs: Long = MIN_SPEAK_GAP_MS,
+    ): Boolean =
+        lastSpokenAtMs == 0L || nowMs - lastSpokenAtMs >= minGapMs
 
     /**
      * The commentary line for [curr] given [prev], or null when nothing

@@ -147,6 +147,24 @@ class EvalRunner(
 
     /** Open an existing run (e.g. after the app was killed mid-suite) without executing anything. */
     fun open(runId: String) {
+        // Switching runs mid-sweep would let the live job keep writing the
+        // old run while the screen shows the new one. Refuse; pause first.
+        if (job?.isActive == true) return
+        // A task left RUNNING in a fresh process was interrupted (kill /
+        // abort): nothing is executing it, and runRemaining only picks up
+        // PENDING, so it would stay stuck forever. Record it honestly.
+        store.readResults(runId)
+            .filter { it.status == EvalStatus.RUNNING }
+            .forEach { stuck ->
+                store.updateResult(runId, stuck.number) {
+                    it.copy(
+                        status = EvalStatus.ERROR,
+                        endedAtMillis = now(),
+                        outcome = "Interrupted — the app process ended or the run " +
+                            "was aborted while this task was in flight. Not scored.",
+                    )
+                }
+            }
         val results = store.readResults(runId)
         _state.value = State(
             runId = runId,
@@ -268,6 +286,24 @@ class EvalRunner(
     /** Stop immediately, abandoning the task in flight. For when the phone is visibly stuck. */
     fun abort() {
         pauseRequested = true
+        // The in-flight task's row is RUNNING; cancelling the job means
+        // executeTask never records an outcome, so mark it here instead
+        // of leaving a stuck RUNNING row behind.
+        val runId = _state.value.runId
+        val current = _state.value.currentTaskNumber
+        if (runId != null && current != null) {
+            store.updateResult(runId, current) {
+                if (it.status == EvalStatus.RUNNING) {
+                    it.copy(
+                        status = EvalStatus.ERROR,
+                        endedAtMillis = now(),
+                        outcome = "Aborted by the user while in flight. Not scored.",
+                    )
+                } else {
+                    it
+                }
+            }
+        }
         job?.cancel()
         job = null
         // The cancel above is why this is needed: it kills the coroutine before executeTask can
@@ -283,6 +319,13 @@ class EvalRunner(
     /** Record the human's verdict. This is the gate metric; nothing else may write it. */
     fun score(number: Int, verdict: EvalVerdict, notes: String = "") {
         val runId = _state.value.runId ?: return
+        // Scoring the task currently in flight would be overwritten when
+        // executeTask writes its outcome (verdict reset). Wait for it.
+        if (_state.value.phase == Phase.RUNNING &&
+            _state.value.currentTaskNumber == number
+        ) {
+            return
+        }
         store.updateResult(runId, number) {
             it.copy(status = EvalStatus.SCORED, verdict = verdict, notes = notes)
         }
@@ -492,7 +535,11 @@ class EvalRunner(
         val runId = _state.value.runId ?: return
         val results = store.readResults(runId)
         _state.value = _state.value.copy(
-            phase = if (results.all { it.isTerminal }) Phase.COMPLETE else Phase.READY,
+            phase = if (results.isNotEmpty() && results.all { it.isTerminal }) {
+                Phase.COMPLETE
+            } else {
+                Phase.READY
+            },
             currentTaskNumber = null,
             results = results,
             haltReason = null,

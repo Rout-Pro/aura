@@ -31,6 +31,8 @@ class CommandExecutor(private val context: Context) {
                     CommandResult(success = false, error = "Unknown command type: ${command.commandType}")
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             AgentLogger.Auto.e("Command execution error", e)
             CommandResult(success = false, error = "Execution failed: ${e.message}")
@@ -50,8 +52,20 @@ class CommandExecutor(private val context: Context) {
                 AgentLogger.Auto.i("Launched app: $packageName")
                 CommandResult(success = true)
             } else {
-                AgentLogger.Auto.w("App not found: $packageName")
-                CommandResult(success = false, error = "App not found: $packageName")
+                // Installed-but-no-launcher is not "not found": saying so
+                // sends the caller hunting for an app that is right there.
+                val installed = runCatching {
+                    context.packageManager.getApplicationInfo(packageName, 0)
+                }.isSuccess
+                AgentLogger.Auto.w("No launch intent: $packageName installed=$installed")
+                CommandResult(
+                    success = false,
+                    error = if (installed) {
+                        "App installed hai lekin uska launcher nahi hai: $packageName"
+                    } else {
+                        "App not installed: $packageName"
+                    },
+                )
             }
         } catch (e: Exception) {
             AgentLogger.Auto.e("Failed to launch app", e)
@@ -64,6 +78,15 @@ class CommandExecutor(private val context: Context) {
         val packageName = payload["package_name"] as? String
         if (uri.isNullOrEmpty()) {
             return CommandResult(success = false, error = "Missing uri in payload")
+        }
+        // Never fire arbitrary schemes from a payload: intent://, file://,
+        // content:// and javascript: are not deep links, they are escapes.
+        val scheme = android.net.Uri.parse(uri).scheme?.lowercase()
+        if (scheme !in setOf("https", "http")) {
+            return CommandResult(
+                success = false,
+                error = "Deep link scheme not allowed: ${scheme ?: "none"}",
+            )
         }
         return try {
             val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(uri))
@@ -124,11 +147,14 @@ class CommandExecutor(private val context: Context) {
     private fun parseGestureCommand(payload: Map<String, Any?>): GestureCommand? {
         return try {
             val commandId = (payload["command_id"] as? String) ?: "cmd_${UUID.randomUUID()}"
+            // Unknown type must fail parsing, never silently become a TAP
+            // ("pinch" tapping whatever is under the point is a wrong action).
             val gestureType = when ((payload["gesture_type"] as? String)?.lowercase()) {
+                null, "tap", "click" -> GestureType.TAP
                 "long_press" -> GestureType.LONG_PRESS
                 "swipe" -> GestureType.SWIPE
                 "scroll" -> GestureType.SCROLL
-                else -> GestureType.TAP
+                else -> return null
             }
             val target = parseGestureTarget(payload["target"]) ?: return null
             val endTarget = (payload["end_target"] as? Map<*, *>)?.let { endMap ->
@@ -167,8 +193,8 @@ class CommandExecutor(private val context: Context) {
     }
 
     private fun parseCoordinatesTarget(map: Map<String, Any?>): GestureTarget.Coordinates? {
-        val x = (map["x"] as? Number)?.toFloat() ?: return null
-        val y = (map["y"] as? Number)?.toFloat() ?: return null
+        val x = (map["x"] as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: return null
+        val y = (map["y"] as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: return null
         val normalized = when {
             map.containsKey("normalized") -> map["normalized"] as? Boolean ?: false
             map.containsKey("format") -> (map["format"] as? String) != "pixels"
@@ -185,7 +211,7 @@ class CommandExecutor(private val context: Context) {
             text = map["text"] as? String,
             resourceId = (map["resource_id"] ?: map["resourceId"]) as? String,
             contentDesc = (map["content_desc"] ?: map["contentDesc"]) as? String,
-            index = (map["index"] as? Number)?.toInt() ?: 0,
+            index = ((map["index"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
         )
     }
 
@@ -196,22 +222,30 @@ class CommandExecutor(private val context: Context) {
         } catch (e: Exception) {
             return null
         }
-        val distanceRatio = (map["distance_ratio"] as? Number)?.toFloat() ?: 0.5f
+        val distanceRatio = ((map["distance_ratio"] as? Number)?.toFloat() ?: 0.5f)
+            .takeIf { it.isFinite() }?.coerceIn(0.05f, 0.95f) ?: 0.5f
         return GestureTarget.Direction(direction, distanceRatio)
     }
 
     private fun parseGestureOptions(optionsMap: Map<*, *>?): GestureOptions {
         if (optionsMap == null) return GestureOptions()
+        // Bounded: a payload asking for retry_count=100000 or a 1-hour
+        // duration must not pin the phone in a gesture loop.
         return GestureOptions(
-            durationMs = (optionsMap["duration_ms"] as? Number)?.toLong() ?: 100L,
-            holdMs = (optionsMap["hold_ms"] as? Number)?.toLong() ?: 0L,
-            retryCount = (optionsMap["retry_count"] as? Number)?.toInt() ?: 2,
-            retryDelayMs = (optionsMap["retry_delay_ms"] as? Number)?.toLong() ?: 500L,
-            timeoutMs = (optionsMap["timeout_ms"] as? Number)?.toLong() ?: 5000L,
+            durationMs = ((optionsMap["duration_ms"] as? Number)?.toLong() ?: 100L)
+                .coerceIn(1L, 10_000L),
+            holdMs = ((optionsMap["hold_ms"] as? Number)?.toLong() ?: 0L)
+                .coerceIn(0L, 10_000L),
+            retryCount = ((optionsMap["retry_count"] as? Number)?.toInt() ?: 2)
+                .coerceIn(0, 3),
+            retryDelayMs = ((optionsMap["retry_delay_ms"] as? Number)?.toLong() ?: 500L)
+                .coerceIn(0L, 5_000L),
+            timeoutMs = ((optionsMap["timeout_ms"] as? Number)?.toLong() ?: 5000L)
+                .coerceIn(500L, 30_000L),
         )
     }
 
-    private fun executeLegacyGesture(
+    private suspend fun executeLegacyGesture(
         action: String,
         payload: Map<String, Any?>,
         service: AuraAccessibilityService,
@@ -222,8 +256,13 @@ class CommandExecutor(private val context: Context) {
                     ?: return CommandResult(success = false, error = "Missing x coordinate")
                 val y = (payload["y"] as? Number)?.toInt()
                     ?: return CommandResult(success = false, error = "Missing y coordinate")
-                service.performClick(x, y)
-                CommandResult(success = true)
+                // tapAwait verifies the app reacted (semantic fallback
+                // included); performClick only proved dispatch.
+                val tapped = service.tapAwait(x, y)
+                CommandResult(
+                    success = tapped,
+                    error = if (tapped) null else "Tap did not land",
+                )
             }
             "swipe" -> {
                 val x1 = (payload["x1"] as? Number)?.toInt() ?: (payload["startX"] as? Number)?.toInt()
@@ -234,23 +273,38 @@ class CommandExecutor(private val context: Context) {
                     ?: return CommandResult(success = false, error = "Missing end x coordinate")
                 val y2 = (payload["y2"] as? Number)?.toInt() ?: (payload["endY"] as? Number)?.toInt()
                     ?: return CommandResult(success = false, error = "Missing end y coordinate")
-                val duration = (payload["duration"] as? Number)?.toLong() ?: 300L
-                service.performSwipe(x1, y1, x2, y2, duration)
-                CommandResult(success = true)
+                val duration = ((payload["duration"] as? Number)?.toLong() ?: 300L)
+                    .coerceIn(50L, 10_000L)
+                val swiped = service.swipeAwait(x1, y1, x2, y2, duration)
+                CommandResult(
+                    success = swiped,
+                    error = if (swiped) null else "Swipe did not complete",
+                )
             }
-            "scroll_up" -> { service.performScroll("up"); CommandResult(success = true) }
-            "scroll_down" -> { service.performScroll("down"); CommandResult(success = true) }
-            "back" -> { service.performBack(); CommandResult(success = true) }
-            "home" -> { service.performHome(); CommandResult(success = true) }
-            "dismiss_keyboard" -> { service.dismissKeyboard(); CommandResult(success = true) }
+            "scroll_up" -> CommandResult(
+                success = service.scrollAwait("up"),
+            )
+            "scroll_down" -> CommandResult(
+                success = service.scrollAwait("down"),
+            )
+            "back" -> CommandResult(success = service.performBackResult())
+            "home" -> CommandResult(success = service.performHomeResult())
+            "recents", "recent_apps" ->
+                CommandResult(success = service.performRecentsResult())
+            "dismiss_keyboard" -> {
+                service.dismissKeyboard()
+                CommandResult(
+                    success = android.os.Build.VERSION.SDK_INT >=
+                        android.os.Build.VERSION_CODES.N,
+                )
+            }
             "press_enter" -> {
                 val success = service.performEnterAction()
                 CommandResult(success = success)
             }
-            "press_search" -> {
-                service.pressKeyEvent(android.view.KeyEvent.KEYCODE_SEARCH)
-                CommandResult(success = true)
-            }
+            "press_search" -> CommandResult(
+                success = service.pressKeyEvent(android.view.KeyEvent.KEYCODE_SEARCH),
+            )
             "type", "text_input", "input" -> {
                 val text = payload["text"] as? String
                     ?: return CommandResult(success = false, error = "Missing text for input")
@@ -261,43 +315,43 @@ class CommandExecutor(private val context: Context) {
                     CommandResult(success = false, error = "Text input failed - no focused input field")
                 }
             }
-            "capture_screenshot" -> {
-                if (!service.isMediaProjectionAvailable()) {
-                    requestScreenCapturePermissionPrompt()
-                    CommandResult(success = false, error = "Screen capture permission required - prompt shown")
-                } else {
-                    service.captureScreen()
-                    CommandResult(success = true)
-                }
-            }
+            "capture_screenshot" -> captureResult(service)
             "control_torch", "control_flashlight", "toggle_flashlight",
             "wifi_on", "wifi_off", "toggle_wifi",
             "bluetooth_on", "bluetooth_off", "toggle_bluetooth",
             "volume_up", "volume_down", "mute", "unmute",
             "brightness_up", "brightness_down",
-            -> {
-                service.executeSystemAction(action)
-                CommandResult(success = true)
-            }
+            -> CommandResult(success = service.executeSystemAction(action))
             else -> CommandResult(success = false, error = "Unknown gesture action: $action")
         }
     }
 
-    private fun executeCaptureScreenshot(): CommandResult {
+    private suspend fun executeCaptureScreenshot(): CommandResult {
         val service = AuraAccessibilityService.instance
             ?: return CommandResult(success = false, error = "AccessibilityService not available")
-        return try {
-            if (!service.isMediaProjectionAvailable()) {
-                requestScreenCapturePermissionPrompt()
-                CommandResult(success = false, error = "Screen capture permission required - prompt shown")
-            } else {
-                service.captureScreen()
+        return captureResult(service)
+    }
+
+    /**
+     * Capture through the service's single policy-gated entry point
+     * (banking/password/restricted screens refuse there). The old code
+     * demanded MediaProjection — the disabled mirror — and acked success
+     * while discarding captureScreen()'s null.
+     */
+    private suspend fun captureResult(
+        service: AuraAccessibilityService,
+    ): CommandResult = try {
+        when (val shot = service.captureScreenshot()) {
+            is com.aura.aura_ui.accessibility.AccessibilityShot.Ok ->
                 CommandResult(success = true)
-            }
-        } catch (e: Exception) {
-            AgentLogger.Auto.e("Screenshot capture failed", e)
-            CommandResult(success = false, error = "Screenshot capture failed: ${e.message}")
+            is com.aura.aura_ui.accessibility.AccessibilityShot.Failed ->
+                CommandResult(success = false, error = shot.message)
         }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AgentLogger.Auto.e("Screenshot capture failed", e)
+        CommandResult(success = false, error = "Screenshot capture failed: ${e.message}")
     }
 
     private fun requestScreenCapturePermissionPrompt() {

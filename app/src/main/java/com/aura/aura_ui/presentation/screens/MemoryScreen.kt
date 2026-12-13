@@ -198,7 +198,7 @@ fun MemoryScreen(
             item {
                 Text("LEARNED · BY APP", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
             }
-            items(state.appLessons) { app ->
+            items(state.appLessons, key = { it.appPackage }) { app ->
                 AppLessonsCard(app, vm)
             }
         }

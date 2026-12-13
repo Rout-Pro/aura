@@ -49,6 +49,7 @@ class AuraKeyboardService : InputMethodService() {
      * commit. `commitText(text, 1)` places the cursor after the inserted text.
      */
     fun injectText(text: String): Boolean {
+        if (text.isEmpty()) return false
         val ic = currentInputConnection ?: return false
         // Spec 2026-07-31 — control lock. Typing is an action AURA takes, so its echo
         // (TYPE_VIEW_TEXT_CHANGED, possibly several as the field reformats) must be

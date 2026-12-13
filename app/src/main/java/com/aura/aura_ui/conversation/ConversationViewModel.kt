@@ -2,11 +2,10 @@ package com.aura.aura_ui.conversation
 
 import android.util.Log
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
 import java.util.UUID
 
 /**
@@ -56,6 +55,20 @@ class ConversationViewModel : ViewModel() {
     private val _messages = MutableStateFlow<List<ConversationMessage>>(emptyList())
     val messages: StateFlow<List<ConversationMessage>> = _messages.asStateFlow()
 
+    /**
+     * Render-isolation flows (v19): the in-flight streaming text on its own
+     * flow, so a UI collecting only this recomposes just the live bubble per
+     * delta instead of the whole message list / conversation state. The
+     * bubble inside [messages] is still updated for existing collectors.
+     * Null = no streaming turn on that side.
+     */
+    private val _streamingUserText = MutableStateFlow<String?>(null)
+    val streamingUserText: StateFlow<String?> = _streamingUserText.asStateFlow()
+    private val _streamingAiText = MutableStateFlow<String?>(null)
+    val streamingAiText: StateFlow<String?> = _streamingAiText.asStateFlow()
+    private val _partialTranscript = MutableStateFlow("")
+    val partialTranscript: StateFlow<String> = _partialTranscript.asStateFlow()
+
     // IDs of in-progress streaming bubbles (updated in place as words arrive)
     private var streamingUserMessageId: String? = null
     private var streamingAiMessageId: String? = null
@@ -71,11 +84,40 @@ class ConversationViewModel : ViewModel() {
     companion object {
         private const val TAG = "ConversationViewModel"
         private const val MAX_AGENT_OUTPUTS = 50 // Keep last 50 agent outputs
+        // Long-conversation bound: an all-day session must not grow the list
+        // (and every per-delta copy of it) without limit.
+        private const val MAX_MESSAGES = 1000
         private const val DUPLICATE_SUPPRESSION_WINDOW_MS = 6000L
     }
 
     private fun normalizeTranscript(text: String): String =
         text.trim().lowercase().replace(Regex("\\s+"), " ")
+
+    /** Atomic append with the long-conversation cap (oldest drop first). */
+    private fun appendMessage(message: ConversationMessage) {
+        _messages.update { (it + message).takeLast(MAX_MESSAGES) }
+    }
+
+    /**
+     * Replace one bubble by id, searching from the end (the streaming bubble
+     * is virtually always last, so a per-delta update stays O(1)-ish instead
+     * of mapping the whole history). Returns false when the id is gone.
+     */
+    private fun replaceMessage(id: String, transform: (ConversationMessage) -> ConversationMessage): Boolean {
+        var found = false
+        _messages.update { list ->
+            val idx = list.indexOfLast { it.id == id }
+            if (idx < 0) {
+                list
+            } else {
+                found = true
+                val old = list[idx]
+                val new = transform(old)
+                if (new == old) list else list.toMutableList().also { it[idx] = new }
+            }
+        }
+        return found
+    }
 
     private fun shouldSuppressDuplicateFinalMessage(text: String, isUser: Boolean): Boolean {
         val normalized = normalizeTranscript(text)
@@ -97,14 +139,18 @@ class ConversationViewModel : ViewModel() {
         Log.d(TAG, "Starting conversation session: $sessionId")
         streamingUserMessageId = null
         streamingAiMessageId = null
-        _state.value =
-            _state.value.copy(
+        _streamingUserText.value = null
+        _streamingAiText.value = null
+        _partialTranscript.value = ""
+        _state.update {
+            it.copy(
                 sessionId = sessionId,
                 conversationState = ConversationPhase.IDLE,
                 isActive = true,
                 error = null,
                 connectionStatus = null,
             )
+        }
         _messages.value = emptyList()
     }
 
@@ -112,13 +158,13 @@ class ConversationViewModel : ViewModel() {
      * Update conversation phase
      */
     fun updatePhase(phase: ConversationPhase) {
-        Log.d(TAG, "Phase transition: ${_state.value.conversationState} -> $phase")
-        _state.value = _state.value.copy(conversationState = phase)
+        if (_state.value.conversationState == phase) return
+        _state.update { it.copy(conversationState = phase) }
     }
 
     /** Build 3: set/clear the resumable-run offer shown as a chip on the resting overlay. */
     fun setResumeOffer(offer: com.aura.aura_ui.agent.ledger.ResumeOffer?) {
-        _state.value = _state.value.copy(resumeOffer = offer)
+        _state.update { it.copy(resumeOffer = offer) }
     }
 
     /**
@@ -126,21 +172,13 @@ class ConversationViewModel : ViewModel() {
      */
     fun addUserMessage(transcript: String) {
         if (transcript.isBlank()) return
-
-        viewModelScope.launch {
-            if (shouldSuppressDuplicateFinalMessage(transcript, isUser = true)) {
-                Log.d(TAG, "Suppressed duplicate user message: ${transcript.take(60)}")
-                return@launch
-            }
-            val message =
-                ConversationMessage(
-                    text = transcript,
-                    isUser = true,
-                    timestamp = System.currentTimeMillis(),
-                )
-            _messages.value = _messages.value + message
-            Log.d(TAG, "User message added: $transcript")
-        }
+        // Synchronous + atomic (v19): mutations used to mix viewModelScope
+        // launches with direct writes, so a sync finalize could overtake a
+        // queued streaming update and resurrect a stuck streaming bubble.
+        if (shouldSuppressDuplicateFinalMessage(transcript, isUser = true)) return
+        appendMessage(
+            ConversationMessage(text = transcript, isUser = true, timestamp = System.currentTimeMillis()),
+        )
     }
 
     /**
@@ -170,16 +208,14 @@ class ConversationViewModel : ViewModel() {
             timestamp = System.currentTimeMillis(),
             status = status,
         )
-        _messages.value = _messages.value + message
+        appendMessage(message)
         return message.id
     }
 
     /** Update one bubble's delivery status (SENDING → SENT, or ERROR when dropped). */
     fun markMessageStatus(messageId: String?, status: MessageStatus) {
         if (messageId == null) return
-        _messages.value = _messages.value.map {
-            if (it.id == messageId && it.status != status) it.copy(status = status) else it
-        }
+        replaceMessage(messageId) { if (it.status != status) it.copy(status = status) else it }
     }
 
     /**
@@ -193,12 +229,12 @@ class ConversationViewModel : ViewModel() {
         val aiId = streamingAiMessageId
         streamingUserMessageId = null
         streamingAiMessageId = null
+        _streamingUserText.value = null
+        _streamingAiText.value = null
         if (userId == null && aiId == null) return
-        _messages.value = _messages.value.map {
-            if ((it.id == userId || it.id == aiId) && it.isStreaming) {
-                it.copy(isStreaming = false)
-            } else {
-                it
+        _messages.update { list ->
+            list.map {
+                if ((it.id == userId || it.id == aiId) && it.isStreaming) it.copy(isStreaming = false) else it
             }
         }
     }
@@ -208,21 +244,10 @@ class ConversationViewModel : ViewModel() {
      */
     fun addAssistantMessage(response: String) {
         if (response.isBlank()) return
-
-        viewModelScope.launch {
-            if (shouldSuppressDuplicateFinalMessage(response, isUser = false)) {
-                Log.d(TAG, "Suppressed duplicate assistant message: ${response.take(60)}")
-                return@launch
-            }
-            val message =
-                ConversationMessage(
-                    text = response,
-                    isUser = false,
-                    timestamp = System.currentTimeMillis(),
-                )
-            _messages.value = _messages.value + message
-            Log.d(TAG, "Assistant message added: $response")
-        }
+        if (shouldSuppressDuplicateFinalMessage(response, isUser = false)) return
+        appendMessage(
+            ConversationMessage(text = response, isUser = false, timestamp = System.currentTimeMillis()),
+        )
     }
 
     /**
@@ -231,19 +256,19 @@ class ConversationViewModel : ViewModel() {
      */
     fun startOrUpdateStreamingUserMessage(text: String) {
         if (text.isBlank()) return
-        viewModelScope.launch {
-            val id = streamingUserMessageId
-            if (id == null) {
-                val newId = UUID.randomUUID().toString()
-                streamingUserMessageId = newId
-                _messages.value = _messages.value + ConversationMessage(
-                    id = newId, text = text, isUser = true, isStreaming = true
-                )
-            } else {
-                _messages.value = _messages.value.map {
-                    if (it.id == id && it.text != text) it.copy(text = text) else it
-                }
-            }
+        if (_streamingUserText.value == text && streamingUserMessageId != null) return
+        _streamingUserText.value = text
+        val id = streamingUserMessageId
+        val updated = id != null && replaceMessage(id) {
+            if (it.text != text) it.copy(text = text, isStreaming = true) else it
+        }
+        if (!updated) {
+            // No bubble yet — or it was deleted/cleared under us; (re)create
+            // instead of mapping over a list that no longer holds the id
+            // (the old code lost every later delta that way).
+            val newId = UUID.randomUUID().toString()
+            streamingUserMessageId = newId
+            appendMessage(ConversationMessage(id = newId, text = text, isUser = true, isStreaming = true))
         }
     }
 
@@ -253,42 +278,33 @@ class ConversationViewModel : ViewModel() {
      */
     fun finalizeStreamingUserMessage(text: String) {
         if (text.isBlank()) return
-        viewModelScope.launch {
-            if (shouldSuppressDuplicateFinalMessage(text, isUser = true)) {
-                streamingUserMessageId = null
-                Log.d(TAG, "Suppressed duplicate final user transcript: ${text.take(60)}")
-                return@launch
-            }
-            val id = streamingUserMessageId
-            streamingUserMessageId = null
-            if (id != null) {
-                _messages.value = _messages.value.map {
-                    if (it.id == id) it.copy(text = text, isStreaming = false) else it
-                }
-            } else {
-                _messages.value = _messages.value + ConversationMessage(text = text, isUser = true)
-            }
+        val id = streamingUserMessageId
+        streamingUserMessageId = null
+        _streamingUserText.value = null
+        if (shouldSuppressDuplicateFinalMessage(text, isUser = true)) {
+            // Drop the streaming copy: the identical final bubble already
+            // exists. Leaving it (old behaviour) stranded an isStreaming
+            // bubble forever.
+            if (id != null) _messages.update { list -> list.filter { it.id != id } }
+            return
         }
+        val updated = id != null && replaceMessage(id) { it.copy(text = text, isStreaming = false) }
+        if (!updated) appendMessage(ConversationMessage(text = text, isUser = true))
     }
 
-    /**
-     * Start or update a streaming AI message bubble (grows in place as words arrive).
-     */
+    /** Start or update a streaming AI message bubble (grows in place as words arrive). */
     fun startOrUpdateStreamingAiMessage(text: String) {
         if (text.isBlank()) return
-        viewModelScope.launch {
-            val id = streamingAiMessageId
-            if (id == null) {
-                val newId = UUID.randomUUID().toString()
-                streamingAiMessageId = newId
-                _messages.value = _messages.value + ConversationMessage(
-                    id = newId, text = text, isUser = false, isStreaming = true
-                )
-            } else {
-                _messages.value = _messages.value.map {
-                    if (it.id == id && it.text != text) it.copy(text = text) else it
-                }
-            }
+        if (_streamingAiText.value == text && streamingAiMessageId != null) return
+        _streamingAiText.value = text
+        val id = streamingAiMessageId
+        val updated = id != null && replaceMessage(id) {
+            if (it.text != text) it.copy(text = text, isStreaming = true) else it
+        }
+        if (!updated) {
+            val newId = UUID.randomUUID().toString()
+            streamingAiMessageId = newId
+            appendMessage(ConversationMessage(id = newId, text = text, isUser = false, isStreaming = true))
         }
     }
 
@@ -298,22 +314,15 @@ class ConversationViewModel : ViewModel() {
      */
     fun finalizeStreamingAiMessage(text: String) {
         if (text.isBlank()) return
-        viewModelScope.launch {
-            if (shouldSuppressDuplicateFinalMessage(text, isUser = false)) {
-                streamingAiMessageId = null
-                Log.d(TAG, "Suppressed duplicate final AI transcript: ${text.take(60)}")
-                return@launch
-            }
-            val id = streamingAiMessageId
-            streamingAiMessageId = null
-            if (id != null) {
-                _messages.value = _messages.value.map {
-                    if (it.id == id) it.copy(text = text, isStreaming = false) else it
-                }
-            } else {
-                _messages.value = _messages.value + ConversationMessage(text = text, isUser = false)
-            }
+        val id = streamingAiMessageId
+        streamingAiMessageId = null
+        _streamingAiText.value = null
+        if (shouldSuppressDuplicateFinalMessage(text, isUser = false)) {
+            if (id != null) _messages.update { list -> list.filter { it.id != id } }
+            return
         }
+        val updated = id != null && replaceMessage(id) { it.copy(text = text, isStreaming = false) }
+        if (!updated) appendMessage(ConversationMessage(text = text, isUser = false))
     }
 
     /**
@@ -321,15 +330,15 @@ class ConversationViewModel : ViewModel() {
      * Removes partial-only messages; keeps finalized ones.
      */
     fun cancelStreamingMessages() {
-        viewModelScope.launch {
-            val userIdToRemove = streamingUserMessageId
-            val aiIdToRemove = streamingAiMessageId
-            streamingUserMessageId = null
-            streamingAiMessageId = null
-            if (userIdToRemove != null || aiIdToRemove != null) {
-                _messages.value = _messages.value.filter {
-                    it.id != userIdToRemove && it.id != aiIdToRemove
-                }
+        val userIdToRemove = streamingUserMessageId
+        val aiIdToRemove = streamingAiMessageId
+        streamingUserMessageId = null
+        streamingAiMessageId = null
+        _streamingUserText.value = null
+        _streamingAiText.value = null
+        if (userIdToRemove != null || aiIdToRemove != null) {
+            _messages.update { list ->
+                list.filter { it.id != userIdToRemove && it.id != aiIdToRemove }
             }
         }
     }
@@ -338,19 +347,17 @@ class ConversationViewModel : ViewModel() {
      * Update partial transcript (live preview)
      */
     fun updatePartialTranscript(text: String) {
-        _state.value = _state.value.copy(partialTranscript = text)
+        if (_partialTranscript.value == text) return
+        _partialTranscript.value = text
+        _state.update { it.copy(partialTranscript = text) }
     }
 
     /**
      * Set error state
      */
     fun setError(error: String) {
-        Log.e(TAG, "Error: $error")
-        _state.value =
-            _state.value.copy(
-                error = error,
-                conversationState = ConversationPhase.ERROR,
-            )
+        Log.e(TAG, "Error state set (${error.length} chars)")
+        _state.update { it.copy(error = error, conversationState = ConversationPhase.ERROR) }
     }
 
     /**
@@ -358,7 +365,7 @@ class ConversationViewModel : ViewModel() {
      */
     fun clearError() {
         if (_state.value.error == null && _state.value.connectionStatus == null) return
-        _state.value = _state.value.copy(error = null, connectionStatus = null)
+        _state.update { it.copy(error = null, connectionStatus = null) }
     }
 
     /**
@@ -370,33 +377,35 @@ class ConversationViewModel : ViewModel() {
      */
     fun setConnectionStatus(status: String?) {
         if (_state.value.connectionStatus == status) return
-        _state.value = _state.value.copy(connectionStatus = status)
+        _state.update { it.copy(connectionStatus = status) }
     }
 
     /**
      * End conversation session
      */
     fun endSession() {
-        Log.d(TAG, "Ending conversation session: ${_state.value.sessionId}")
-        _state.value =
-            _state.value.copy(
-                isActive = false,
-                conversationState = ConversationPhase.IDLE,
-                connectionStatus = null,
-            )
+        // Lock any streaming bubble: leaving it streaming let the NEXT
+        // session's deltas append into the dead session's bubble.
+        finalizeInterruptedStreaming()
+        _state.update {
+            it.copy(isActive = false, conversationState = ConversationPhase.IDLE, connectionStatus = null)
+        }
     }
 
     /**
      * Reset to idle state
      */
     fun resetToIdle() {
-        _state.value =
-            _state.value.copy(
+        finalizeInterruptedStreaming()
+        _partialTranscript.value = ""
+        _state.update {
+            it.copy(
                 conversationState = ConversationPhase.IDLE,
                 partialTranscript = "",
                 error = null,
                 connectionStatus = null,
             )
+        }
     }
 
     /**
@@ -404,8 +413,7 @@ class ConversationViewModel : ViewModel() {
      */
     fun updateServerConnection(isConnected: Boolean) {
         if (_state.value.isServerConnected != isConnected) {
-            Log.d(TAG, "Server connection changed: $isConnected")
-            _state.value = _state.value.copy(isServerConnected = isConnected)
+            _state.update { it.copy(isServerConnected = isConnected) }
         }
     }
 
@@ -413,46 +421,47 @@ class ConversationViewModel : ViewModel() {
      * Delete a message by ID
      */
     fun deleteMessage(messageId: String) {
-        viewModelScope.launch {
-            _messages.value = _messages.value.filter { it.id != messageId }
-            Log.d(TAG, "Message deleted: $messageId")
+        if (messageId == streamingUserMessageId) {
+            streamingUserMessageId = null; _streamingUserText.value = null
         }
+        if (messageId == streamingAiMessageId) {
+            streamingAiMessageId = null; _streamingAiText.value = null
+        }
+        _messages.update { list -> list.filter { it.id != messageId } }
     }
 
     /**
      * Clear all messages in conversation
      */
     fun clearAllMessages() {
-        viewModelScope.launch {
-            _messages.value = emptyList()
-            Log.d(TAG, "All messages cleared")
-        }
+        streamingUserMessageId = null
+        streamingAiMessageId = null
+        _streamingUserText.value = null
+        _streamingAiText.value = null
+        _messages.value = emptyList()
     }
 
     /**
      * Update processing context (what AURA is doing)
      */
     fun updateProcessingContext(context: String) {
-        _state.value = _state.value.copy(processingContext = context)
+        _state.update { it.copy(processingContext = context) }
     }
 
     /**
      * Update suggested commands
      */
     fun updateSuggestedCommands(commands: List<String>) {
-        _state.value = _state.value.copy(suggestedCommands = commands)
+        _state.update { it.copy(suggestedCommands = commands) }
     }
 
     /**
      * Add to recent commands (max 5)
      */
     fun addRecentCommand(command: String) {
-        val current = _state.value.recentCommands.toMutableList()
-        current.remove(command) // Remove if exists
-        current.add(0, command) // Add to front
-        _state.value = _state.value.copy(
-            recentCommands = current.take(5) // Keep only 5 most recent
-        )
+        _state.update {
+            it.copy(recentCommands = (listOf(command) + it.recentCommands.filter { c -> c != command }).take(5))
+        }
     }
     
     /**
@@ -469,15 +478,7 @@ class ConversationViewModel : ViewModel() {
         // Update latest for animated toast
         _latestAgentOutput.value = agentOutput
         
-        // Add to history (keep bounded)
-        val current = _agentOutputs.value.toMutableList()
-        current.add(agentOutput)
-        if (current.size > MAX_AGENT_OUTPUTS) {
-            current.removeAt(0)
-        }
-        _agentOutputs.value = current
-        
-        Log.d(TAG, "Agent output: $agent → $output")
+        _agentOutputs.update { (it + agentOutput).takeLast(MAX_AGENT_OUTPUTS) }
     }
     
     /**
@@ -499,26 +500,26 @@ class ConversationViewModel : ViewModel() {
         val step = AgentStep(
             tool = tool, title = title, detail = detail, status = AgentStepStatus.RUNNING,
         )
-        _agentSteps.value = (_agentSteps.value + step).takeLast(MAX_AGENT_OUTPUTS)
+        _agentSteps.update { (it + step).takeLast(MAX_AGENT_OUTPUTS) }
     }
 
     /** The most recent RUNNING step for [tool] finished successfully. */
     fun completeAgentStep(tool: String, detail: String) {
-        _agentSteps.value = markLatestRunning(tool, AgentStepStatus.DONE, detail)
+        _agentSteps.update { markLatestRunning(it, tool, AgentStepStatus.DONE, detail) }
     }
 
     /** The most recent RUNNING step for [tool] failed. */
     fun failAgentStep(tool: String, detail: String) {
-        _agentSteps.value = markLatestRunning(tool, AgentStepStatus.FAILED, detail)
+        _agentSteps.update { markLatestRunning(it, tool, AgentStepStatus.FAILED, detail) }
     }
 
     /** Transition the latest RUNNING step for [tool] (agent runs tools sequentially). */
     private fun markLatestRunning(
+        list: List<AgentStep>,
         tool: String,
         status: AgentStepStatus,
         detail: String,
     ): List<AgentStep> {
-        val list = _agentSteps.value
         val idx = list.indexOfLast { it.tool == tool && it.status == AgentStepStatus.RUNNING }
         if (idx < 0) return list
         return list.toMutableList().also { mutable ->

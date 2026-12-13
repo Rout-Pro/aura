@@ -231,4 +231,33 @@ class EcosystemLogicTest {
         val encrypted = "%PDF-1.4 /Encrypt <<>> stream\nBT (Secret) Tj ET\nendstream"
         assertEquals("", KnowledgeImport.extractPdfText(encrypted.toByteArray(Charsets.ISO_8859_1)))
     }
+
+
+    @Test
+    fun `interrupted workflow runs recover as failed not stuck running`() {
+        val runs = listOf(
+            WorkflowRun(
+                id = "r1", workflowId = "w1", workflowName = "Morning",
+                status = WorkflowRunStatus.RUNNING.name, startedAtEpochMs = 10L,
+                log = listOf("Started"),
+            ),
+            WorkflowRun(
+                id = "r2", workflowId = "w1", workflowName = "Morning",
+                status = WorkflowRunStatus.AWAITING_APPROVAL.name,
+                startedAtEpochMs = 20L,
+            ),
+            WorkflowRun(
+                id = "r3", workflowId = "w1", workflowName = "Morning",
+                status = WorkflowRunStatus.SUCCEEDED.name, startedAtEpochMs = 30L,
+                finishedAtEpochMs = 40L,
+            ),
+        )
+        val recovered = EcosystemLogic.recoverInterruptedRuns(runs, nowEpochMs = 999L)
+        assertEquals(WorkflowRunStatus.FAILED.name, recovered[0].status)
+        assertEquals(999L, recovered[0].finishedAtEpochMs)
+        assertTrue(recovered[0].log.last().contains("Interrupted"))
+        assertEquals(WorkflowRunStatus.FAILED.name, recovered[1].status)
+        // Terminal runs are untouched.
+        assertEquals(runs[2], recovered[2])
+    }
 }

@@ -17,14 +17,17 @@ object ReadScreenImageStore {
     private val _enabled = MutableStateFlow(true)
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
+    @Volatile
     private var hydrated = false
 
+    @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
+        _enabled.value = prefs(context).safeBoolean(KEY_ENABLED, true)
         hydrated = true
-        _enabled.value = prefs(context).getBoolean(KEY_ENABLED, true)
     }
 
+    @Synchronized
     fun setEnabled(context: Context, value: Boolean) {
         hydrated = true
         _enabled.value = value

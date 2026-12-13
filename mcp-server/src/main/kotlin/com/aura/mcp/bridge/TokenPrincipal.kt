@@ -8,7 +8,7 @@ package com.aura.mcp.bridge
  * (`McpServerController.bindFreshMcpSession`).
  *
  * @param tokenId short id used in audit logs without exposing the secret
- *   (for a PC: the first 8 chars of its pairing token)
+ *   (for a PC: the first 8 hex chars of its pairing token's hash)
  * @param scopes capability set granted to this principal — see [McpScope]
  * @param label optional human label shown in the activity log
  */

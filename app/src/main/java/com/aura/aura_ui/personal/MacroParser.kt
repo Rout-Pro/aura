@@ -156,7 +156,12 @@ object MacroParser {
             val name = it.groupValues[1].trim()
             // "naam kya hai" is a question, handled above; a verb here
             // means the pattern caught a sentence, not a name.
-            if (name !in setOf("kya", "batao", "badlo")) {
+            // Negation guard: "naam zoya mat rakho" captures "zoya mat" —
+            // that is a refusal, not a name.
+            val nameWords = name.split(' ').toSet()
+            if (name !in setOf("kya", "batao", "badlo") &&
+                nameWords.none { it in setOf("mat", "nahi", "never", "dont", "don't") }
+            ) {
                 return MacroIntent.RenameAssistant(name)
             }
         }
@@ -219,6 +224,8 @@ object MacroParser {
             ?.ifBlank { null }
             ?: return null
         if (cleaned in setOf("ek", "routine", "macro", "naya", "koi")) return null
+        // "subah mat routine chalao"-style negations are refusals, not names.
+        if (cleaned.split(' ').any { it in setOf("mat", "nahi", "never") }) return null
         return cleaned
     }
 

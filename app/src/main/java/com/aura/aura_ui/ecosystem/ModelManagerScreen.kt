@@ -123,6 +123,7 @@ fun ModelManagerScreen(
                         ) {
                             testingId = status.id
                             scope.launch {
+                              try {
                                 val result = EcosystemAi.testProvider(context, status.id)
                                 testResults = testResults + (status.id to result)
                                 EcosystemStore.audit(
@@ -136,7 +137,13 @@ fun ModelManagerScreen(
                                         "not completed"
                                     },
                                 )
+                              } catch (t: Throwable) {
+                                if (t is kotlinx.coroutines.CancellationException) throw t
+                                testResults = testResults +
+                                    (status.id to "Test failed: ${t.message ?: "unknown error"}")
+                              } finally {
                                 testingId = null
+                              }
                             }
                         }
                         if (isLlm && !status.isSelected && status.configured) {

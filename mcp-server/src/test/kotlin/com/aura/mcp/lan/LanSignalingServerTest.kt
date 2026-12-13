@@ -131,4 +131,26 @@ class LanSignalingServerTest {
             stalls.forEach { it.close() }
         }
     }
+
+    @Test fun `duplicate framing headers get 400`() {
+        val body = """{"pin":"123456",$offer}"""
+        val (status, _) = call(
+            "POST /aura/connect HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n" +
+                "Content-Length: ${body.toByteArray().size}\r\nContent-Length: 1\r\n\r\n$body",
+        )
+        assertEquals(400, status)
+        assertTrue(received.isEmpty())
+    }
+
+    @Test fun `a stopped server can start again and still answer`() {
+        // v19: stop() shut the worker pool down for good, so a restarted instance
+        // bound its port and then rejected every connection.
+        server.stop()
+        val newPort = server.start(40000..40100)
+        val text = Socket("127.0.0.1", newPort).use { s ->
+            s.getOutputStream().write("GET /aura/info HTTP/1.1\r\nHost: x\r\n\r\n".toByteArray())
+            s.getInputStream().readBytes().toString(Charsets.UTF_8)
+        }
+        assertTrue(text.startsWith("HTTP/1.1 200"), text)
+    }
 }

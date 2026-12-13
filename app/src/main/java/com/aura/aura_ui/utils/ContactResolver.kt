@@ -1,6 +1,8 @@
 package com.aura.aura_ui.utils
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.provider.ContactsContract
 import android.util.Log
 
@@ -45,7 +47,13 @@ object ContactResolver {
         if (query.isBlank()) return emptyList()
         
         val contacts = mutableListOf<Contact>()
-        val queryLower = query.lowercase().trim()
+        val queryLower = query.lowercase().trim().take(80)
+        if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w(TAG, "READ_CONTACTS not granted")
+            return emptyList()
+        }
         
         try {
             val projection = arrayOf(
@@ -54,11 +62,14 @@ object ContactResolver {
                 ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER
             )
             
+            // Selection-side filter instead of scanning the whole address
+            // book into memory; LIKE wildcards in the query are escaped.
+            val escaped = queryLower.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             val cursor = context.contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 projection,
-                null,
-                null,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ? ESCAPE '\\'",
+                arrayOf("%$escaped%"),
                 ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
             )
             
@@ -67,10 +78,12 @@ object ContactResolver {
                 val numberIndex = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
                 val normalizedIndex = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER)
                 
-                while (it.moveToNext()) {
-                    val name = it.getString(nameIndex) ?: continue
-                    val number = it.getString(numberIndex) ?: continue
-                    val normalized = it.getString(normalizedIndex) ?: number
+                if (nameIndex < 0 || numberIndex < 0) return@use
+                while (it.moveToNext() && contacts.size < MAX_RESULTS) {
+                    val name = it.getString(nameIndex)?.take(200) ?: continue
+                    val number = it.getString(numberIndex)?.take(32) ?: continue
+                    val normalized = (if (normalizedIndex >= 0) it.getString(normalizedIndex) else null)
+                        ?: number
                     
                     // Fuzzy match: check if query matches start or is contained in name
                     val nameLower = name.lowercase()
@@ -78,12 +91,11 @@ object ContactResolver {
                         nameLower.contains(queryLower) ||
                         queryLower in nameLower) {
                         contacts.add(Contact(name, number, normalized))
-                        Log.d(TAG, "✅ Found contact: $name → $number")
                     }
                 }
             }
             
-            Log.i(TAG, "🔍 Contact search '$query' found ${contacts.size} matches")
+            Log.i(TAG, "Contact search found ${contacts.size} matches")
             
         } catch (e: SecurityException) {
             Log.e(TAG, "❌ Permission denied: READ_CONTACTS required", e)
@@ -102,12 +114,12 @@ object ContactResolver {
      * @return Cleaned number (e.g., "+919876543210" or "9876543210")
      */
     fun cleanPhoneNumber(phoneNumber: String): String {
-        return phoneNumber
-            .replace(" ", "")
-            .replace("-", "")
-            .replace("(", "")
-            .replace(")", "")
-            .replace("\u00A0", "") // non-breaking space
-            .trim()
+        val trimmed = phoneNumber.trim()
+        val digits = trimmed.filter { it.isDigit() }
+        // Keep a single leading + (country code); drop everything else so a
+        // crafted "number" cannot smuggle URI syntax into a deep link.
+        return if (trimmed.startsWith("+")) "+$digits" else digits
     }
+
+    private const val MAX_RESULTS = 20
 }

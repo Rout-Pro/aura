@@ -19,7 +19,6 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -61,10 +60,13 @@ class TelegramCommandService : Service() {
     @Volatile
     private var activeConnection: HttpURLConnection? = null
 
-    /** Replies are sent in order, off the command/pipeline threads. */
-    private val replyExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "telegram-command-reply").apply { isDaemon = true }
-    }
+    /** Replies are sent in order, off the command/pipeline threads. Bounded. */
+    private val replyExecutor = java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+        java.util.concurrent.ArrayBlockingQueue(32),
+        { r -> Thread(r, "telegram-command-reply").apply { isDaemon = true } },
+        java.util.concurrent.ThreadPoolExecutor.DiscardPolicy(),
+    )
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -141,6 +143,7 @@ class TelegramCommandService : Service() {
             try {
                 if (!SmsConfig.telegramCommandsConfigured()) {
                     Log.i(TAG, "telegram commands turned off, stopping service")
+                    running.set(false)
                     stopSelf()
                     break
                 }
@@ -249,13 +252,29 @@ class TelegramCommandService : Service() {
             }
             try {
                 val message = update.optJSONObject("message") ?: continue
-                val chatId = message.optJSONObject("chat")?.optLong("id", Long.MIN_VALUE)
-                    ?: Long.MIN_VALUE
+                val chat = message.optJSONObject("chat")
+                val chatId = chat?.optLong("id", Long.MIN_VALUE) ?: Long.MIN_VALUE
                 if (chatId == Long.MIN_VALUE || chatId.toString() != savedChatId) {
                     // Not the owner's chat: ignore completely, never reply.
                     continue
                 }
-                val text = message.optString("text", "").trim()
+                // Private chats only: in a group, ANY member could otherwise
+                // run owner commands through the saved chat id.
+                if (chat?.optString("type", "") != "private") {
+                    Log.w(TAG, "ignoring command from non-private chat")
+                    continue
+                }
+                // Freshness: updates queued while polling was off must not
+                // fire SEND/RING/LOCK when it is switched back on.
+                val sentAtSec = message.optLong("date", 0L)
+                if (sentAtSec > 0L) {
+                    val ageMs = System.currentTimeMillis() - sentAtSec * 1000L
+                    if (ageMs > MAX_COMMAND_AGE_MS || ageMs < -MAX_CLOCK_SKEW_MS) {
+                        Log.w(TAG, "stale telegram command ignored")
+                        continue
+                    }
+                }
+                val text = message.optString("text", "").trim().take(MAX_COMMAND_CHARS)
                 if (text.isEmpty()) continue
                 val command = normalizeCommand(text) ?: continue
                 if (!RemoteCommandProcessor.looksLikeCommand(command)) {
@@ -338,7 +357,16 @@ class TelegramCommandService : Service() {
             c.setRequestProperty("User-Agent", "RemoteSms/1.0 (Android)")
             val code = c.responseCode
             val stream = if (code in 200..299) c.inputStream else c.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            val body = stream?.use { input ->
+                val buffer = ByteArray(16_384)
+                val out = java.io.ByteArrayOutputStream()
+                while (out.size() < MAX_RESPONSE_BYTES) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    out.write(buffer, 0, minOf(read, MAX_RESPONSE_BYTES - out.size()))
+                }
+                out.toString(Charsets.UTF_8.name())
+            } ?: ""
             if (code !in 200..299) {
                 return PollResult.HttpError(code, parseRetryAfterMs(body))
             }
@@ -349,7 +377,7 @@ class TelegramCommandService : Service() {
             }
             PollResult.Ok(json.optJSONArray("result") ?: org.json.JSONArray())
         } catch (t: Throwable) {
-            PollResult.Failed(t.message ?: t.javaClass.simpleName)
+            PollResult.Failed(t.javaClass.simpleName)
         } finally {
             if (activeConnection === connection) activeConnection = null
             try {
@@ -374,6 +402,8 @@ class TelegramCommandService : Service() {
     /** sendMessage back to the owner's chat; long replies are chunked. */
     private fun sendReply(chatId: String, text: String) {
         try {
+            if (!SmsConfig.telegramCommandsConfigured()) return
+            if (chatId != SmsConfig.telegramChatId.trim()) return
             val token = SmsConfig.telegramBotToken
             if (token.isBlank() || chatId.isBlank()) return
             val prefix = SmsConfig.replyPrefix
@@ -413,7 +443,7 @@ class TelegramCommandService : Service() {
             if (code !in 200..299) Log.w(TAG, "sendMessage -> HTTP $code")
             code in 200..299
         } catch (t: Throwable) {
-            Log.w(TAG, "sendMessage failed: ${t.message}")
+            Log.w(TAG, "sendMessage failed: ${t.javaClass.simpleName}")
             false
         } finally {
             try {
@@ -507,6 +537,10 @@ class TelegramCommandService : Service() {
         private const val CONFLICT_BACKOFF_MS = 60_000L
         private const val BAD_TOKEN_BACKOFF_MS = 5 * 60_000L
         private const val MAX_RETRY_AFTER_MS = 5 * 60_000L
+        private const val MAX_COMMAND_AGE_MS = 15 * 60_000L
+        private const val MAX_CLOCK_SKEW_MS = 5 * 60_000L
+        private const val MAX_COMMAND_CHARS = 2_000
+        private const val MAX_RESPONSE_BYTES = 1_048_576
 
         /**
          * Start polling if (and only if) the toggle is ON and token + chat id

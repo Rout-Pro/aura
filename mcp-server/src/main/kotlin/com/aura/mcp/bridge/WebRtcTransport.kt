@@ -74,7 +74,7 @@ class WebRtcTransport(
     /** Fires whenever the PIN, port or addresses change. Any thread. */
     var onStatusChanged: ((LanStatus) -> Unit)? = null
 
-    /** A client that has just been approved. [tokenId] is the first 8 chars of its token. */
+    /** A client that has just been approved. [tokenId] is a hash-derived short id, never token bytes. */
     data class ApprovedClient(val tokenId: String, val name: String)
 
     /**
@@ -111,6 +111,9 @@ class WebRtcTransport(
 
     /** Guards [active] and [pending]. Never held while waiting on WebRTC. */
     private val stateLock = Any()
+
+    /** Serialises [sendFrame] chunking so concurrent frames cannot interleave. */
+    private val sendLock = Any()
     @Volatile private var active: Peer? = null
     @Volatile private var pending: Peer? = null
 
@@ -271,6 +274,19 @@ class WebRtcTransport(
                 "The phone has no local-network address. Connect it to Wi-Fi (or turn on its hotspot) and try again.",
             )
         }
+        // Handshake deadline (v19): a pending peer that never proves anything — or an
+        // approval dialog the user never answers — used to hold the pending slot (and a
+        // live PeerConnection) until a newer connect replaced it, and a dialog tapped
+        // long after it appeared would still enrol the PC. Three minutes is generous for
+        // reading two 6-digit codes; after it the pending peer is dropped and any late
+        // approval callback finds `pending !== peer` and does nothing.
+        onWorker(HANDSHAKE_TIMEOUT_MS) {
+            val stillPending = synchronized(stateLock) { pending === peer }
+            if (stillPending && !peer.approved) {
+                Log.w(TAG, "Dropping pending peer: handshake not completed in time")
+                drop(peer)
+            }
+        }
         return LanSignalingServer.Response(
             200,
             buildJsonObject {
@@ -402,6 +418,14 @@ class WebRtcTransport(
             }
             override fun onMessage(buffer: DataChannel.Buffer?) {
                 if (buffer == null || peer.dead) return
+                // Pre-approval frames are tiny control JSON. Refuse anything larger before
+                // allocating/copying it (v19): an unauthenticated peer must not be able to
+                // make the phone buffer arbitrary payloads ahead of the handshake.
+                if (!peer.approved && buffer.data.remaining() > MAX_CONTROL_FRAME_BYTES) {
+                    Log.w(TAG, "Dropping oversized pre-approval frame")
+                    drop(peer)
+                    return
+                }
                 val data = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
                 when {
                     // Control plane: small single-frame text JSON. MCP data flows only after approval.
@@ -452,11 +476,15 @@ class WebRtcTransport(
     }
 
     private fun onInit(peer: Peer, json: org.json.JSONObject) {
+        // Self-declared display data, capped and stripped of control characters (v19):
+        // these strings land in the approval dialog, the audit log, the session log and
+        // Logcat. Unbounded, a peer could flood every one of them; with newlines it could
+        // forge extra log lines. They are never trust input — see ClientMeta.
         val meta = ClientMeta(
-            version = json.optString("version", "unknown"),
-            name = json.optString("client", "Unknown Client"),
-            host = json.optString("host", "").takeIf { it.isNotEmpty() },
-            platform = json.optString("platform", "").takeIf { it.isNotEmpty() },
+            version = cleanMeta(json.optString("version", "unknown"), 32).ifEmpty { "unknown" },
+            name = cleanMeta(json.optString("client", "Unknown Client"), 64).ifEmpty { "Unknown Client" },
+            host = cleanMeta(json.optString("host", ""), 64).takeIf { it.isNotEmpty() },
+            platform = cleanMeta(json.optString("platform", ""), 32).takeIf { it.isNotEmpty() },
         )
         val proto = json.optInt("proto", 1)
         if (proto < MIN_RECONNECT_PROTOCOL) {
@@ -523,13 +551,13 @@ class WebRtcTransport(
         val c = peer.challenge ?: return
         peer.challenge = null
         if (!PairingCrypto.macEquals(PairingCrypto.proofMac(c.token, c.binding, c.nonce), mac)) {
-            deny(peer, c.meta, c.token.take(8), "Pairing proof did not match")
+            deny(peer, c.meta, PairingCrypto.tokenHash(c.token).take(8), "Pairing proof did not match")
             return
         }
         if (!promote(peer, c.token, c.meta)) return
         Log.i(TAG, "Trusted client proved its token; auto-approved")
         trustedClients.touch(c.token, c.meta.name, c.meta.host, c.meta.platform, System.currentTimeMillis())
-        auditLogger?.logConnection(ConnectionEventType.AUTO_APPROVED, c.token.take(8), c.meta.name, c.meta.host, c.meta.platform)
+        auditLogger?.logConnection(ConnectionEventType.AUTO_APPROVED, PairingCrypto.tokenHash(c.token).take(8), c.meta.name, c.meta.host, c.meta.platform)
     }
 
     private fun onToken(peer: Peer, clientToken: String) {
@@ -541,7 +569,7 @@ class WebRtcTransport(
         }
         if (!promote(peer, clientToken, e.meta)) return
         trustedClients.approve(clientToken, e.meta.name, e.meta.host, e.meta.platform, System.currentTimeMillis())
-        auditLogger?.logConnection(ConnectionEventType.APPROVED, clientToken.take(8), e.meta.name, e.meta.host, e.meta.platform)
+        auditLogger?.logConnection(ConnectionEventType.APPROVED, PairingCrypto.tokenHash(clientToken).take(8), e.meta.name, e.meta.host, e.meta.platform)
     }
 
     /**
@@ -563,7 +591,7 @@ class WebRtcTransport(
             return false
         }
         previous?.let { it.close(); clientGone(it) }
-        val tokenId = token.take(8)
+        val tokenId = PairingCrypto.tokenHash(token).take(8)
         onNewClient?.invoke(ApprovedClient(tokenId, meta.name))
         peer.approved = true
         peer.client = ClientRecord(
@@ -599,6 +627,10 @@ class WebRtcTransport(
     /** Every stored pairing token. */
     private fun trustedTokens(): List<String> = trustedClients.clients.value.map { it.token }
 
+    /** Display-string hygiene for peer-supplied metadata: no control chars, hard length cap. */
+    private fun cleanMeta(raw: String, maxChars: Int): String =
+        raw.filter { !it.isISOControl() }.trim().take(maxChars)
+
     private fun onWorker(delayMs: Long = 0, block: () -> Unit) {
         runCatching { worker.schedule(block, delayMs, TimeUnit.MILLISECONDS) }
     }
@@ -610,12 +642,25 @@ class WebRtcTransport(
      * the newline boundary.
      */
     fun sendFrame(bytes: ByteArray) {
-        val dc = active?.dataChannel ?: return
-        var offset = 0
-        while (offset < bytes.size) {
-            val end = minOf(offset + MAX_DATACHANNEL_CHUNK, bytes.size)
-            dc.send(DataChannel.Buffer(ByteBuffer.wrap(bytes.copyOfRange(offset, end)), true))
-            offset = end
+        // Serialised (v19): send() is called from MCP dispatch coroutines that can run
+        // concurrently, and interleaved 16 KiB chunks of two frames would corrupt both
+        // on the wire. Contained too: a channel closing mid-send must drop the frame,
+        // not throw into the SDK's send path.
+        synchronized(sendLock) {
+            val dc = active?.dataChannel ?: return
+            if (runCatching { dc.state() }.getOrNull() != DataChannel.State.OPEN) return
+            var offset = 0
+            while (offset < bytes.size) {
+                val end = minOf(offset + MAX_DATACHANNEL_CHUNK, bytes.size)
+                val sent = runCatching {
+                    dc.send(DataChannel.Buffer(ByteBuffer.wrap(bytes.copyOfRange(offset, end)), true))
+                }.getOrDefault(false)
+                if (!sent) {
+                    Log.w(TAG, "DataChannel send refused; dropping frame")
+                    return
+                }
+                offset = end
+            }
         }
     }
 
@@ -636,6 +681,10 @@ class WebRtcTransport(
         network.unwatch()
         network.stopAdvertising()
         peers.forEach(::drop)
+        // Dispose the factory once the queued peer closes have run (single-thread FIFO).
+        // Without this every start/stop cycle leaked a PeerConnectionFactory and its
+        // native threads — the controller builds a fresh transport per start.
+        onWorker { runCatching { peerConnectionFactory.dispose() } }
         worker.shutdown() // already-queued closes still run
         Log.i(TAG, "WebRtcTransport closed")
     }
@@ -661,6 +710,12 @@ class WebRtcTransport(
 
         /** Lets `denied` reach the PC before the channel closes. */
         private const val DENY_FLUSH_MS = 500L
+
+        /** Pre-approval control frames are small JSON; anything bigger is refused unread. */
+        private const val MAX_CONTROL_FRAME_BYTES = 16 * 1024
+
+        /** How long a pending peer may take to finish pairing/proof (incl. user approval). */
+        private const val HANDSHAKE_TIMEOUT_MS = 180_000L
 
         /** Oldest protocol that may reconnect an already-paired PC (no first pairing). */
         private const val MIN_RECONNECT_PROTOCOL = 2

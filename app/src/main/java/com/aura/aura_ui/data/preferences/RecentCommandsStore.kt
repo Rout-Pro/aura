@@ -38,21 +38,23 @@ object RecentCommandsStore {
     /** Stored cap; Home shows the first [HOME_LIMIT]. */
     const val MAX_STORED = 8
     const val HOME_LIMIT = 5
+    const val MAX_COMMAND_CHARS = 500
 
     private val _commands = MutableStateFlow<List<RecentCommand>>(emptyList())
 
     /** Newest first. Empty until [hydrate] runs or the first command lands. */
     val commands: StateFlow<List<RecentCommand>> = _commands.asStateFlow()
 
+    @Volatile
     private var hydrated = false
 
     /** Load the persisted list once per process. Safe to call from any screen. */
     @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
+        val raw = prefs(context).safeString(KEY_COMMANDS, null)
+        _commands.value = raw?.let { decode(it) } ?: emptyList()
         hydrated = true
-        val raw = prefs(context).getString(KEY_COMMANDS, null) ?: return
-        _commands.value = decode(raw)
     }
 
     /**
@@ -62,7 +64,7 @@ object RecentCommandsStore {
      */
     @Synchronized
     fun record(context: Context, text: String, nowEpochMs: Long = System.currentTimeMillis()) {
-        val clean = text.trim()
+        val clean = text.trim().take(MAX_COMMAND_CHARS)
         if (clean.isBlank()) return
         hydrate(context)
         val updated = (listOf(RecentCommand(clean, nowEpochMs)) +
@@ -88,7 +90,7 @@ object RecentCommandsStore {
                 val obj = array.optJSONObject(i) ?: continue
                 val text = obj.optString("t").trim()
                 val at = obj.optLong("at", 0L)
-                if (text.isNotEmpty() && at > 0L) add(RecentCommand(text, at))
+                if (text.isNotEmpty() && at > 0L) add(RecentCommand(text.take(MAX_COMMAND_CHARS), at))
             }
         }.take(MAX_STORED)
     }.getOrDefault(emptyList())
@@ -105,6 +107,8 @@ object RecentCommandTime {
     fun label(atEpochMs: Long, nowEpochMs: Long): String {
         val diffMs = nowEpochMs - atEpochMs
         return when {
+            diffMs < -DAY_MS -> SimpleDateFormat("d MMM, h:mm a", Locale.ENGLISH)
+                .format(atEpochMs)
             diffMs < 60_000L -> "abhi"
             diffMs < 60 * 60_000L -> "${diffMs / 60_000L} min pehle"
             diffMs < 6 * 60 * 60_000L -> {

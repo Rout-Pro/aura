@@ -34,7 +34,7 @@ object PhoneHomeReader {
         }.getOrDefault(0)
         val brightnessPct = runCatching {
             Settings.System.getInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS) * 100 / 255
-        }.getOrDefault(0)
+        }.getOrNull()
         return PhoneHome.Facts(
             torchAvailable = runCatching {
                 val cm = app.getSystemService(Context.CAMERA_SERVICE) as CameraManager

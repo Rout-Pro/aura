@@ -57,9 +57,13 @@ class BootReceiver : BroadcastReceiver() {
             kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
         ).launch {
             try {
-                com.aura.aura_ui.agent.memory.ReminderScheduler.rescheduleAll(appContext)
-                // Same for smart routines; proactive checks follow the master switch.
-                com.aura.aura_ui.intelligence.RoutineScheduler.rescheduleAll(appContext)
+                // Independent: one failing rescheduler must not skip the rest.
+                runCatching {
+                    com.aura.aura_ui.agent.memory.ReminderScheduler.rescheduleAll(appContext)
+                }.onFailure { Log.w(TAG, "reminder reschedule failed: ${it.javaClass.simpleName}") }
+                runCatching {
+                    com.aura.aura_ui.intelligence.RoutineScheduler.rescheduleAll(appContext)
+                }.onFailure { Log.w(TAG, "routine reschedule failed: ${it.javaClass.simpleName}") }
                 runCatching { com.aura.aura_ui.intelligence.IntelligenceWorker.sync(appContext) }
             } finally {
                 pending.finish()
@@ -74,20 +78,24 @@ class BootReceiver : BroadcastReceiver() {
 
         if (isWakeWordEnabled(context)) {
             Log.i(TAG, "Wake word enabled — starting WakeWordListeningService")
-            WakeWordListeningService.start(context)
+            runCatching { WakeWordListeningService.start(context) }
+                .onFailure { Log.w(TAG, "wake service start failed: ${it.javaClass.simpleName}") }
         }
 
         if (isKeepAliveEnabled(context)) {
             Log.i(TAG, "Keep-alive enabled — starting AssistantForegroundService (connection only)")
-            AssistantForegroundService.startConnectionOnly(context)
+            runCatching { AssistantForegroundService.startConnectionOnly(context) }
+                .onFailure { Log.w(TAG, "assistant service start failed: ${it.javaClass.simpleName}") }
         }
     }
 
-    private fun isWakeWordEnabled(context: Context): Boolean =
+    private fun isWakeWordEnabled(context: Context): Boolean = runCatching {
         context.getSharedPreferences(WAKE_PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_WAKE_WORD, false)
+    }.getOrDefault(false)
 
-    private fun isKeepAliveEnabled(context: Context): Boolean =
+    private fun isKeepAliveEnabled(context: Context): Boolean = runCatching {
         context.getSharedPreferences(AssistantForegroundService.PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(AssistantForegroundService.PREF_KEEP_ALIVE, false)
+    }.getOrDefault(false)
 }

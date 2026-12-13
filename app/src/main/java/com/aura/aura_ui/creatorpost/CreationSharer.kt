@@ -170,7 +170,17 @@ object CreationSharer {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            runCatching { resolver.update(uri, values, null, null) }
+            // If clearing IS_PENDING fails the photo stays invisible in
+            // the gallery — claiming "save ho gayi" then would be false.
+            val published = runCatching { resolver.update(uri, values, null, null) }
+                .getOrDefault(0)
+            if (published <= 0) {
+                return Outcome(
+                    false,
+                    "Photo likh di lekin gallery mein publish nahi ho payi. " +
+                        "Creator Studio se phir try karo.",
+                )
+            }
         }
         return Outcome(true, "Photo gallery mein save ho gayi (Pictures/Iris).")
     }
@@ -202,7 +212,11 @@ object CreationSharer {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            runCatching { resolver.update(uri, values, null, null) }
+            val published = runCatching { resolver.update(uri, values, null, null) }
+                .getOrDefault(0)
+            if (published <= 0) {
+                return Outcome(false, "Photo gallery mein publish nahi ho payi.")
+            }
         }
         return Outcome(true, "Photo gallery mein save ho gayi (Pictures/Iris).")
     }

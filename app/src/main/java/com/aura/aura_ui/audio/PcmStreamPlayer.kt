@@ -106,7 +106,14 @@ class PcmStreamPlayer {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
-            audioTrack?.play()
+            val track = audioTrack
+            if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
+                Log.e(TAG, "AudioTrack not initialized (state=${track?.state})")
+                runCatching { track?.release() }
+                audioTrack = null
+                return false
+            }
+            track.play()
             if (RecordableVoiceStore.isRecordable) {
                 Log.w(TAG, "recordable-voice mode: playing as USAGE_MEDIA — screen recorders can capture, barge-in degrades")
             }

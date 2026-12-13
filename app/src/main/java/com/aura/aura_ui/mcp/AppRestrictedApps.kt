@@ -6,8 +6,9 @@ import com.aura.mcp.bridge.RestrictedAppsStore
 /**
  * Builds the on-device [RestrictedAppsStore] backed by SharedPreferences.
  *
- * Storage lives in the same `aura_prefs` file [AppTrustedClients] uses, so all
- * of AURA's small user-managed lists stay in one place.
+ * Storage lives in the general `aura_prefs` file — NOT the backup-excluded
+ * `aura_mcp_trust` file [AppTrustedClients] uses, because a restricted-apps
+ * list is a user preference (safe to back up), not a bearer credential.
  *
  * Exposed as a process singleton so the Restricted Apps settings screen and the
  * (Phase 2) foreground-gate enforcement observe the exact same instance/StateFlow.

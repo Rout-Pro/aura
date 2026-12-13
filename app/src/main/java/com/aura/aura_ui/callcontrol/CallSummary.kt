@@ -111,6 +111,10 @@ class CallTracker {
     @Synchronized
     fun onRinging(number: String?, name: String?, nowMs: Long): Boolean {
         if (isDuplicate("RINGING", nowMs)) return false
+        // Call waiting: a second RINGING while a call is ongoing must not
+        // clobber the ongoing call's identity/duration (it reset inCall
+        // and answeredAt, so the summary lied about both calls).
+        if (inCall) return false
         ringingNumber = number
         ringingName = name
         ringingSinceMs = nowMs

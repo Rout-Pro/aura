@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.aura.aura_ui.agent.conversation.PersonaStyle
 import com.aura.aura_ui.data.preferences.VoicePreferences
 import com.aura.aura_ui.presentation.components.AuraOrb
@@ -39,6 +40,9 @@ import com.aura.aura_ui.presentation.components.AuraSwitch
 import com.aura.aura_ui.presence.persona.PersonaCatalog
 import com.aura.aura_ui.presence.wallpaper.WallpaperSetup
 import com.aura.aura_ui.services.AuraStatus
+import com.aura.aura_ui.ui.theme.HudReactorRing
+import com.aura.aura_ui.ui.theme.OrbTheme
+import com.aura.aura_ui.ui.theme.OrbThemePrefs
 import com.aura.aura_ui.services.VoiceStatusRegistry
 import kotlinx.coroutines.delay
 
@@ -55,20 +59,28 @@ fun CharacterModeScreen(
 ) {
     val context = LocalContext.current
     val characterOn by CharacterModePrefs.enabled.collectAsStateWithLifecycle()
+    val orbTheme by OrbThemePrefs.theme.collectAsStateWithLifecycle()
     val voiceStatus by VoiceStatusRegistry.status.collectAsStateWithLifecycle()
     val audioLevel = VoiceStatusRegistry.audioLevel.collectAsStateWithLifecycle()
     var persona by remember { mutableStateOf(VoicePreferences.personaStyle(context)) }
     var wallpaperActive by remember { mutableStateOf(WallpaperSetup.isActive(context)) }
     var pickerNote by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
         CharacterModePrefs.hydrate(context)
+        OrbThemePrefs.hydrate(context)
         // The user may set the wallpaper in the system picker and come back;
-        // re-check the real state instead of remembering a claim.
-        while (true) {
-            wallpaperActive = WallpaperSetup.isActive(context)
-            persona = VoicePreferences.personaStyle(context)
-            delay(2000)
+        // re-check the real state instead of remembering a claim. Poll only
+        // while resumed — a background screen must not wake every 2 s.
+        lifecycleOwner.lifecycle.repeatOnLifecycle(
+            androidx.lifecycle.Lifecycle.State.RESUMED,
+        ) {
+            while (true) {
+                wallpaperActive = WallpaperSetup.isActive(context)
+                persona = VoicePreferences.personaStyle(context)
+                delay(2000)
+            }
         }
     }
 
@@ -94,14 +106,24 @@ fun CharacterModeScreen(
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AuraOrb(
-                    state = orbState,
-                    level = audioLevel,
-                    onTap = {},
-                    size = 132.dp,
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    if (orbTheme == OrbTheme.HUD_REACTOR) {
+                        HudReactorRing(state = orbState, level = audioLevel, size = 196.dp)
+                    }
+                    AuraOrb(
+                        state = orbState,
+                        level = audioLevel,
+                        onTap = {},
+                        size = 132.dp,
+                    )
+                }
                 Spacer(Modifier.size(6.dp))
-                IrisCharacter(persona = persona, state = orbState, size = 104.dp)
+                IrisCharacter(
+                    persona = persona,
+                    state = orbState,
+                    size = 104.dp,
+                    voiceLevel = audioLevel,
+                )
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -133,6 +155,55 @@ fun CharacterModeScreen(
                     onCheckedChange = { CharacterModePrefs.setEnabled(context, it) },
                     showStateLabel = true,
                 )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        SectionCard {
+            Text(
+                "Orb theme",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "Classic is the original look and stays the default. HUD Reactor " +
+                    "adds a rotating instrument ring around the same Orb on Home.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            OrbTheme.entries.forEach { theme ->
+                val selected = theme == orbTheme
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { OrbThemePrefs.setTheme(context, theme) }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(theme.label, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            theme.blurb,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .size(20.dp)
+                            .background(
+                                if (selected) Color(0xFF2FD68F) else Color.Transparent,
+                                CircleShape,
+                            )
+                            .border(
+                                1.5.dp,
+                                if (selected) Color(0xFF2FD68F)
+                                else MaterialTheme.colorScheme.outline,
+                                CircleShape,
+                            ),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(12.dp))

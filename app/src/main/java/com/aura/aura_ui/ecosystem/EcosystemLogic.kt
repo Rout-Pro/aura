@@ -184,6 +184,29 @@ object EcosystemLogic {
         return copy
     }
 
+    /**
+     * A run still RUNNING/AWAITING_APPROVAL when the store hydrates in a
+     * fresh process belonged to a dead process: nothing is executing it,
+     * and its Cancel button would be dead. Mark it FAILED honestly (same
+     * recovery Core6 applies to interrupted plans) instead of leaving a
+     * stuck status forever.
+     */
+    fun recoverInterruptedRuns(runs: List<WorkflowRun>, nowEpochMs: Long): List<WorkflowRun> =
+        runs.map { run ->
+            if (run.status == WorkflowRunStatus.RUNNING.name ||
+                run.status == WorkflowRunStatus.AWAITING_APPROVAL.name
+            ) {
+                run.copy(
+                    status = WorkflowRunStatus.FAILED.name,
+                    finishedAtEpochMs = nowEpochMs,
+                    log = run.log + "Interrupted: the app process ended during this run, " +
+                        "so it did not finish. Retry the workflow to run it again.",
+                )
+            } else {
+                run
+            }
+        }
+
     /** Human-readable problems; empty means the workflow may run. */
     fun validateWorkflow(workflow: EcoWorkflow): List<String> {
         val problems = mutableListOf<String>()

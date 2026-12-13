@@ -42,13 +42,20 @@ object ShortcutEntrySynthesizer {
 
     const val SCHEME = "app-shortcut"
 
+    private val ID_REGEX = Regex("^[A-Za-z0-9._-]{1,128}$")
+    private val PACKAGE_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$")
+
     fun synthesize(packageName: String, shortcuts: List<StaticShortcutInfo>): List<DeepLinkEntry> {
+        if (!PACKAGE_REGEX.matches(packageName)) return emptyList()
         val byId = LinkedHashMap<String, DeepLinkEntry>()
 
         for (shortcut in shortcuts) {
             if (!shortcut.enabled) continue
             if (shortcut.action.isNullOrBlank()) continue
             if (shortcut.targetPackage != null && shortcut.targetPackage != packageName) continue
+            // Ids ride inside a URI path segment: anything with / ? # or
+            // whitespace could reshape the synthetic link.
+            if (!ID_REGEX.matches(shortcut.id)) continue
             if (byId.containsKey(shortcut.id)) continue
 
             byId[shortcut.id] = DeepLinkEntry(
@@ -56,7 +63,7 @@ object ShortcutEntrySynthesizer {
                 uriTemplate = null,
                 scheme = SCHEME,
                 host = packageName,
-                label = shortcut.label?.takeIf { it.isNotBlank() } ?: shortcut.id,
+                label = shortcut.label?.takeIf { it.isNotBlank() }?.take(80) ?: shortcut.id,
                 source = "shortcut",
                 requiresConfirmation = false,
                 shortcutId = shortcut.id,

@@ -64,24 +64,42 @@ object SyncStore {
     var isEncrypted: Boolean = true
         private set
 
+    @Volatile
     private var hydrated = false
 
     @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
-        hydrated = true
-        val store = dataStore(context)
-        isEncrypted = store.isEncrypted
-        _thisDevice.value = store.read(KEY_THIS_DEVICE, serializer<ThisDevice>()).firstOrNull()
-        _pairedDevices.value = store.read(KEY_PAIRED, serializer<PairedDevice>())
-        _tasks.value = store.read(KEY_TASKS, serializer<SyncTask>())
-        _records.value = store.read(KEY_RECORDS, serializer<SyncRecord>())
-        _ledger.value = store.read(KEY_LEDGER, serializer<ExecutedAction>())
-        _accessLog.value = store.read(KEY_ACCESS_LOG, serializer<SyncAccessEntry>())
+        // Mark hydrated only AFTER a successful read: marking it first meant
+        // one transient keystore failure left the store "empty" for the
+        // process, and the next write overwrote the real data with that
+        // empty state.
+        runCatching {
+            val store = dataStore(context)
+            isEncrypted = store.isEncrypted
+            _thisDevice.value = store.read(KEY_THIS_DEVICE, serializer<ThisDevice>()).firstOrNull()
+            _pairedDevices.value = store.read(KEY_PAIRED, serializer<PairedDevice>())
+                .take(MAX_PAIRED_DEVICES)
+            _tasks.value = store.read(KEY_TASKS, serializer<SyncTask>()).take(MAX_TASKS)
+            _records.value = store.read(KEY_RECORDS, serializer<SyncRecord>()).take(MAX_RECORDS)
+            _ledger.value = store.read(KEY_LEDGER, serializer<ExecutedAction>()).takeLast(MAX_LEDGER)
+            _accessLog.value = store.read(KEY_ACCESS_LOG, serializer<SyncAccessEntry>())
+                .take(MAX_ACCESS_LOG)
+            hydrated = true
+        }
     }
 
+    // One EncryptedJsonStore per process: constructing it builds a Keystore
+    // MasterKey, and persist() used to pay that on every single write.
+    @Volatile
+    private var cachedStore: EncryptedJsonStore? = null
+
     private fun dataStore(context: Context): EncryptedJsonStore =
-        EncryptedJsonStore(context.applicationContext, STORE_NAME, failClosedWhenUnencrypted = true)
+        cachedStore ?: synchronized(this) {
+            cachedStore ?: EncryptedJsonStore(
+                context.applicationContext, STORE_NAME, failClosedWhenUnencrypted = true,
+            ).also { cachedStore = it }
+        }
 
     fun newId(): String = UUID.randomUUID().toString()
 
@@ -96,7 +114,7 @@ object SyncStore {
         hydrate(context)
         _thisDevice.value?.let { existing ->
             if (displayName.isBlank() || displayName == existing.displayName) return existing
-            val renamed = existing.copy(displayName = displayName.trim())
+            val renamed = existing.copy(displayName = displayName.trim().take(80))
             _thisDevice.value = renamed
             persist(context, KEY_THIS_DEVICE, listOf(renamed), serializer<ThisDevice>())
             return renamed
@@ -105,7 +123,7 @@ object SyncStore {
             .filter { it.isNotBlank() }.joinToString(" ")
         val device = ThisDevice(
             id = newId(),
-            displayName = displayName.trim().ifBlank { model.ifBlank { "This phone" } },
+            displayName = displayName.trim().take(80).ifBlank { model.ifBlank { "This phone" } },
             modelLabel = model,
             createdAtEpochMs = System.currentTimeMillis(),
         )
@@ -124,14 +142,16 @@ object SyncStore {
         note: String = "",
         capabilities: List<String> = listOf(DeviceCapability.EXPORT_IMPORT.name),
     ): PairedDevice? {
-        val clean = displayName.trim()
+        val clean = displayName.trim().take(80)
         if (clean.isBlank()) return null
         hydrate(context)
         val device = PairedDevice(
             id = newId(),
             displayName = clean,
-            note = note.trim(),
-            capabilities = capabilities,
+            note = note.trim().take(200),
+            capabilities = capabilities
+                .filter { name -> DeviceCapability.entries.any { it.name == name } }
+                .distinct(),
             addedAtEpochMs = System.currentTimeMillis(),
             // Honest: never seen, not connected. Only a real transport
             // (none exists yet) may ever change these.
@@ -297,6 +317,13 @@ object SyncStore {
                     log(context, SyncAccessKind.IMPORT_REJECTED, "Unreadable bundle contents")
                     return SyncImportReport.Rejected("The export file's contents could not be read.")
                 }
+                // Header and bundle must agree on categories: the preview
+                // the user approved is the header, so a bundle smuggling
+                // extra categories past it is rejected outright.
+                if (!bundle.categories.all { it in result.envelope.categories }) {
+                    log(context, SyncAccessKind.IMPORT_REJECTED, "Category mismatch")
+                    return SyncImportReport.Rejected("The export file's contents do not match its header.")
+                }
                 val plan = SyncExportLogic.planMerge(
                     localRecords = _records.value,
                     localTasks = _tasks.value,
@@ -306,9 +333,12 @@ object SyncStore {
                     nowEpochMs = System.currentTimeMillis(),
                 )
                 val appliedById = plan.toApply.associateBy { it.id }
+                // Newly applied records first, so truncation at the cap
+                // drops the oldest local rows instead of the import the
+                // report just claimed was applied.
                 _records.value = (
-                    _records.value.map { appliedById[it.id] ?: it } +
-                        plan.toApply.filter { a -> _records.value.none { it.id == a.id } }
+                    plan.toApply +
+                        _records.value.filter { it.id !in appliedById }
                     ).take(MAX_RECORDS)
                 _tasks.value = plan.mergedTasks.take(MAX_TASKS)
                 _ledger.value = plan.mergedLedger.takeLast(MAX_LEDGER)
@@ -346,8 +376,15 @@ object SyncStore {
         hydrate(context)
         if (!keepIncoming) return
         val local = decision.local
+        // The decision may be stale: if the local record changed since the
+        // import report was produced, applying the old incoming copy would
+        // silently overwrite newer local work.
+        val current = _records.value.firstOrNull { it.id == decision.incoming.id }
+        if (current != local) return
         val chosen = decision.incoming.copy(
-            version = maxOf(decision.incoming.version, local?.version ?: 0L) + 1,
+            version = TaskContinuity.nextVersion(
+                maxOf(decision.incoming.version, local?.version ?: 0L),
+            ),
             updatedAtEpochMs = System.currentTimeMillis(),
         )
         upsertRecord(context, chosen)
@@ -372,7 +409,7 @@ object SyncStore {
             detail = detail.take(200),
             recordCount = recordCount,
             byteCount = byteCount,
-            peerLabel = peer,
+            peerLabel = peer.take(80),
         )
         _accessLog.value = (listOf(entry) + _accessLog.value).take(MAX_ACCESS_LOG)
         persist(context, KEY_ACCESS_LOG, _accessLog.value, serializer<SyncAccessEntry>())

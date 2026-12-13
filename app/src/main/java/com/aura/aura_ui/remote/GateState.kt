@@ -21,6 +21,19 @@ sealed interface GateState {
  *   newer `latestVersionCode` available > allowed.
  * - `minSupportedVersionCode <= 0` disables the version floor.
  */
+/** Only https update links may reach the UI; anything else is dropped. */
+internal fun sanitizeUpdateUrl(url: String): String {
+    val trimmed = url.trim()
+    if (trimmed.length > 2_048) return ""
+    if (!trimmed.lowercase().startsWith("https://")) return ""
+    val host = trimmed.substring(8).substringBefore('/').substringBefore('?')
+        .substringAfter('@').substringBefore(':')
+    return if (host.isNotBlank() && host.none { it.isWhitespace() }) trimmed else ""
+}
+
+internal fun sanitizeGateMessage(message: String, fallback: String): String =
+    message.trim().take(500).ifBlank { fallback }
+
 fun evaluateGate(
     currentVersionCode: Long,
     killSwitchEnabled: Boolean,
@@ -30,10 +43,16 @@ fun evaluateGate(
     latestVersionCode: Long,
     updateUrl: String,
 ): GateState = when {
-    killSwitchEnabled -> GateState.KillSwitchBlocked(killSwitchMessage)
+    killSwitchEnabled -> GateState.KillSwitchBlocked(
+        sanitizeGateMessage(killSwitchMessage, "Iris is temporarily unavailable."),
+    )
     minSupportedVersionCode > 0L && currentVersionCode < minSupportedVersionCode ->
-        GateState.VersionBlocked(versionGateMessage, updateUrl)
-    latestVersionCode > currentVersionCode -> GateState.UpdateAvailable(updateUrl)
+        GateState.VersionBlocked(
+            sanitizeGateMessage(versionGateMessage, "Please update Iris to continue."),
+            sanitizeUpdateUrl(updateUrl),
+        )
+    latestVersionCode > currentVersionCode && sanitizeUpdateUrl(updateUrl).isNotBlank() ->
+        GateState.UpdateAvailable(sanitizeUpdateUrl(updateUrl))
     else -> GateState.Allowed
 }
 

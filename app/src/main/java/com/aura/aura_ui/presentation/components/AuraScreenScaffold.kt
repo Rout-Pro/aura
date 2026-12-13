@@ -6,12 +6,18 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
@@ -72,6 +78,27 @@ fun dockBottomClearance(): Dp {
 /** Pure clearance math, split out so the dock geometry is unit-testable. */
 internal fun dockClearanceFor(navBarBottom: Dp): Dp = DockGeometry.clearanceFor(navBarBottom)
 
+/**
+ * Bottom padding a scaffold body needs once the IME is accounted for.
+ *
+ * The body carries `imePadding()`, so with the keyboard open the viewport
+ * already ends at the keyboard's top edge and the floating dock is hidden
+ * behind it — keeping the full dock clearance on top of that left the last
+ * field floating a dock-height above the keyboard. With the keyboard
+ * closed this is exactly [dockClearance]; as it opens, the padding gives
+ * back the same amount, never dropping below a breathing gap. Before this,
+ * scaffold bodies had no IME handling at all, so a field near the bottom
+ * of a long settings form could not be scrolled clear of the keyboard.
+ */
+internal fun effectiveBottomClearance(dockClearance: Dp, imeBottom: Dp): Dp =
+    (dockClearance - imeBottom).coerceAtLeast(16.dp)
+
+/** Current IME height as Dp, read in composition so clearance tracks the keyboard. */
+@Composable
+private fun imeBottomDp(): Dp = with(LocalDensity.current) {
+    WindowInsets.ime.getBottom(this).toDp()
+}
+
 /** Shared header: large title (one line) + optional subtitle (two lines). */
 @Composable
 private fun AuraScreenHeader(title: String, subtitle: String?) {
@@ -116,7 +143,10 @@ fun AuraScreenScaffold(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            // Landscape notch: keep content out of the display cutout on
+            // either side (statusBarsPadding only covers the top edge).
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
     ) {
         // Capsule design (2026-07-10): back lives in the bottom capsule strip
         // (AuraAppShell's contextual mode), not as a top arrow — [onBack] is
@@ -126,13 +156,16 @@ fun AuraScreenScaffold(
         // Bottom clearance for the floating dock overlay: content scrolls
         // behind its glass, and the last row can scroll fully clear of it
         // (includes the navigation-bar inset — see dockBottomClearance).
-        val clearance = dockBottomClearance()
+        val clearance = effectiveBottomClearance(dockBottomClearance(), imeBottomDp())
         val bodyModifier = if (scrollable) {
-            Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)
+            Modifier.fillMaxWidth().weight(1f).imePadding().verticalScroll(scroll)
                 .padding(horizontal = Mono.ScreenH)
                 .padding(bottom = clearance)
         } else {
-            Modifier.fillMaxSize()
+            // weight(1f), not fillMaxSize(): inside this Column the header
+            // already took its height, so fillMaxSize asked for the whole
+            // screen again and pushed the body's bottom past the dock.
+            Modifier.fillMaxWidth().weight(1f).imePadding()
                 .padding(horizontal = Mono.ScreenH)
                 .padding(bottom = clearance)
         }
@@ -160,17 +193,18 @@ fun AuraLazyScreenScaffold(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
     ) {
         // Back lives in the bottom capsule strip — see AuraScreenScaffold.
         AuraScreenHeader(title, subtitle)
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier.fillMaxWidth().weight(1f).imePadding(),
             contentPadding = PaddingValues(
                 start = Mono.ScreenH,
                 end = Mono.ScreenH,
                 top = contentTopPadding,
-                bottom = dockBottomClearance(),
+                bottom = effectiveBottomClearance(dockBottomClearance(), imeBottomDp()),
             ),
             verticalArrangement = verticalArrangement,
             content = content,

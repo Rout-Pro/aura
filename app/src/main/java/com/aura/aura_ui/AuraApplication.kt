@@ -67,6 +67,17 @@ class AuraApplication : Application() {
             runCatching { RecordableVoiceStore.hydrate(this@AuraApplication) }
             runCatching { com.aura.aura_ui.data.preferences.ReadScreenImageStore.hydrate(this@AuraApplication) }
         }
+        // v19 Background Jobs: reconcile WorkManager with the saved jobs once
+        // per process start (enabled jobs re-scheduled, paused ones
+        // cancelled), so a job the user created survives reboots and app
+        // updates. On IO: it reads the job store from disk. Nothing new is
+        // created here — with no saved jobs this is a no-op.
+        appScope.launch {
+            runCatching {
+                com.aura.aura_ui.backgroundjobs.BackgroundJobScheduler
+                    .syncAll(this@AuraApplication)
+            }
+        }
         // Remote SMS module: owner commands / forwarding / auto-reply. Guarded like
         // every other launch init — an SMS-module failure must never crash the app.
         // No owner/webhook/token defaults: everything is set from Settings only,

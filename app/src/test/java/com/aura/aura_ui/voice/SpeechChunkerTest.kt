@@ -48,6 +48,14 @@ class SpeechChunkerTest {
     }
 
     @Test
+    fun `devanagari danda ends a sentence for piper chunking`() {
+        assertEquals(
+            listOf("नमस्ते बॉस।", "काम हो गया है।"),
+            SpeechChunker.split("नमस्ते बॉस। काम हो गया है।"),
+        )
+    }
+
+    @Test
     fun `markdown links keep their text and blanks are dropped`() {
         assertEquals(listOf("See the docs."), SpeechChunker.split("See the [docs](https://x.y).  \n\n  "))
         assertEquals(emptyList<String>(), SpeechChunker.split("  **  "))

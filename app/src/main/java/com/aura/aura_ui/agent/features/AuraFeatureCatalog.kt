@@ -448,6 +448,141 @@ object AuraFeatureCatalog {
             "Agent tab → Studios → Research Lab.",
             FeatureEnable.INFO_ONLY,
         ),
+        // ── v19 additions ────────────────────────────────────────────────
+        // Aliases are chosen so a working voice command is never claimed
+        // as a feature question first: FeatureCommands runs before the
+        // command parser, so e.g. "ai khabar" and "game dubbing" are
+        // deliberately NOT aliases ("ai khabar batao" / "game dubbing
+        // chalu karo" must reach the parser).
+        AuraFeature(
+            "on_device_hindi_stt", "On-device Hindi Speech Recognition",
+            listOf(
+                "on-device hindi", "hindi speech recognition", "hindi stt",
+                "offline hindi sunna", "phone par hindi pehchan",
+            ),
+            "Hindi/Hinglish awaaz phone par hi pehchanna (hi-IN) — Android 12+ par on-device recognizer chalti hai aur awaaz phone se bahar nahi jati. Phone mein woh suvidha ya Hindi pack na ho to system recognizer offline-preferred chalti hai, aur screen par label sach batata hai ki kaunsi chal rahi hai — nakli \"offline\" kabhi nahi likhti.",
+            "Settings → Voice mein language Hindi/Hinglish rakho — sunna apne aap isi raaste se hota hai, alag se on nahi karna.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "sentence_pipeline_tts", "Sentence-by-Sentence Voice",
+            listOf(
+                "sentence pipeline", "sentence tts", "vaakya dar vaakya awaaz",
+                "streaming awaaz",
+            ),
+            "Lambe jawab ka pehla vaakya turant bolna shuru kar deti hoon, baaki vaakya kram se queue mein bolti hoon — poora jawab taiyaar hone ka intezaar nahi karna padta, aur agla vaakya pehle se taiyaar rakhti hoon taaki beech mein khaali gap na aaye.",
+            "Ye apne aap chalta hai jab main bolti hoon — alag se on karne ki zaroorat nahi.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "video_auto_edit", "Video Auto-Edit",
+            listOf(
+                "video auto edit", "auto video edit", "video edit",
+                "video editor", "shorts edit",
+            ),
+            "Apna video chuno — main khaamoshi wale hisse kaat-ti hoon, 9:16 Shorts crop karti hoon, captions lagati hoon (phone par speech model ho to usse, warna tumhare likhe text se — source saaf likha rehta hai), title/hashtags sujhati hoon aur asli MP4 export karti hoon. Share/post sirf tumhare confirmation se, aakhri button tum dabate ho.",
+            "Bolo \"video edit karo\" — editor screen khulegi, wahan video chuno.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "game_hindi_dub", "Game Hindi Dub",
+            listOf(
+                "game hindi dubbing", "hindi dubbing mode", "game dub mode",
+                "dubbing mode", "game hindi commentary",
+            ),
+            "Game khelte hue screen dekhkar Hindi dubbing andaaz mein bolti rehti hoon, aur game ki awaaz halki karne ke liye Android se kehti hoon — kuch games maan lete hain, kuch nahi, ye main shuru mein saaf bolti hoon. Accessibility chahiye; banking screen par khud band, password screen par chup, 20 minute ya 20% battery par khud ruk jati hoon.",
+            "Bolo \"game dubbing chalu karo\" ya \"hindi dubbing chalu karo\"; band karne ke liye bolo \"commentary band karo\".",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "research_pdf_export", "Research Report PDF Export",
+            listOf(
+                "research pdf", "research report pdf", "report pdf",
+                "pdf export", "pdf report banana",
+            ),
+            "Research Lab ki report ko asli PDF banakar share karna. Citation sirf usi source ki chhapti hai jo sach mein padha gaya ho (URL + samay ke saath); bina saboot wala daava PDF mein bhi unverified hi rehta hai — nakli citation kabhi nahi banti. Bhejna hamesha tumhara tap hai.",
+            "Agent tab → Studios → Research Lab mein report kholo, wahan se PDF export/share karo.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "ai_news_digest", "AI News Digest",
+            listOf(
+                "ai news digest", "ai khabar digest", "ai khabar ka saar",
+                "ai digest", "tech khabar digest",
+            ),
+            "Roz ki AI/tech khabron ka saar Google News se taaza laakar sunati hoon — pakki khabar (kai sources), reported (ek source) aur hype/afwah watch alag-alag label ke saath, har khabar ke saath source aur samay. Label mera imaandaar andaaza hai, faisla nahi; feed na mile to purani khabar ko aaj ki kehkar kabhi nahi sunati.",
+            "Bolo \"aaj ki AI khabar batao\".",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "world_monitor", "World Monitor (Khabar Naksha)",
+            listOf(
+                "world monitor", "khabar naksha", "duniya ka naksha",
+                "world news map",
+            ),
+            "Duniya ki taaza khabrein ek nakshay par — bindu sirf wahan banta hai jahan khabar khud jagah ka naam leti hai. Jis khabar mein jagah nahi mili, woh alag list mein rehti hai; andaaze se bindu kabhi nahi lagati.",
+            "Agent tab → World Monitor. Bolo \"world monitor kholo\" to main Iris saamne le aaungi, screen Agent tab se hi khulti hai — voice se seedha nahi khulti.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "local_model", "Local Model (Home PC)",
+            listOf(
+                "local model", "home pc model", "ollama", "lm studio",
+                "offline brain", "pc wala model",
+            ),
+            "Apne ghar ke PC par chalta model (Ollama/LM Studio) Iris ka brain ban sakta hai — same Wi-Fi par, bina internet, bina API key. Suraksha ke liye http sirf ghar ke network wale address par chalti hai; bahar ke address par saaf mana kar deti hoon taaki baatein bina encryption internet par na jayein.",
+            "PC par Ollama ya LM Studio chalao, phone ko usi Wi-Fi par rakho, phir Brain settings mein PC ka local address jodo. Jab tak ye setup na ho, ye NOT CONFIGURED hai.",
+            FeatureEnable.NOT_CONFIGURED,
+        ),
+        AuraFeature(
+            "show_me_how", "Show Me How (Guided Mode)",
+            listOf(
+                "show me how mode", "guided mode", "sikhaane wala mode",
+                "sikhane wala mode",
+            ),
+            "\"Text size bada karna sikhao\" bolo to sahi Settings page kholkar sahi option ke chaaron taraf ghaira bana deti hoon aur kadam bolti hoon — tap tum khud karte ho, main kuch nahi dabati. Banking/password screen par ghaira kabhi nahi banta.",
+            "Bolo \"wifi jodna sikhao\" ya \"brightness badalna sikhao\" — sikhaane wale shabd (sikhao/kaise karu) ke saath bolo, warna main kaam khud karne ki koshish karungi.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "share_to_iris", "Share to Iris",
+            listOf(
+                "share to iris", "iris ko share", "share sheet mein iris",
+                "share karna iris ko",
+            ),
+            "Kisi bhi app ke share sheet mein Iris dikhti hai — text ya photo share karo, phir chuno: saar sunna, yaad rakhna, photo ka text padhna, ya uspar kaam karwana. Share aane bhar se kuch nahi hota; har kaam tumhare tap se shuru hota hai aur share ki gayi cheez kahin aage nahi bheji jati.",
+            "Kisi app mein Share dabao aur Iris chuno.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "file_tools", "File Tools",
+            listOf(
+                "file tools", "file saaf karna", "duplicate files",
+                "badi files", "folder organize",
+            ),
+            "Sirf tumhare chune hue folder ke andar kaam karti hoon: files ko organize karne ka sujhav pehle dikhati hoon, duplicate files content hash se pakki pehchanti hoon, sabse badi files kram se dikhati hoon. Har move aur delete pehle confirmation maangta hai — kuch chupke se delete kabhi nahi hota.",
+            "Agent tab → File Tools. Bolo \"file tools kholo\" to main Iris saamne le aaungi, screen Agent tab se hi khulti hai — voice se seedha nahi khulti.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "hud_reactor_theme", "HUD Reactor Theme",
+            listOf(
+                "hud reactor", "hud theme", "reactor ring", "orb ring theme",
+            ),
+            "Home par Orb ke chaaron taraf ghumta hua instrument-jaisa ring — listening mein hara, state ke hisaab se rang badalta hai, awaaz ke saath halka phailta hai. Classic look default rehta hai; ye sirf ring jodta hai, Orb wahi rehta hai. Reduced-motion setting par ring bilkul sthir rehta hai.",
+            "Agent tab → Character & Wallpaper → Orb theme → HUD Reactor chuno.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "background_jobs", "Background Jobs",
+            listOf(
+                "background jobs", "background job", "scheduled research",
+                "roz wala kaam", "peeche chalne wala kaam",
+            ),
+            "Apne samay par chalne wala research kaam — jaise har subah ki report. Job tum banaoge tabhi kuch chalega; har job ki asli haalat, battery ki shartein aur pichli report saaf dikhti hai, aur pause/delete kabhi bhi kar sakte ho. Nakli status kabhi nahi dikhta.",
+            "Agent tab → Background Jobs. Bolo \"background jobs kholo\" to main Iris saamne le aaungi, screen Agent tab se hi khulti hai — voice se seedha nahi khulti.",
+            FeatureEnable.INFO_ONLY,
+        ),
     )
 
     fun byId(id: String): AuraFeature? = all.firstOrNull { it.id == id }

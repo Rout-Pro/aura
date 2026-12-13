@@ -65,7 +65,9 @@ class VoiceCaptureController(
      */
     val deviceControlOnly: Boolean = false,
 ) {
-    private var webSocket: WebSocket? = null
+    @Volatile private var webSocket: WebSocket? = null
+    private val connecting = AtomicBoolean(false)
+    private val restartPending = AtomicBoolean(false)
     private var audioRecord: AudioRecord? = null
     private var recordingJob: Job? = null
     private val isRecording = AtomicBoolean(false)
@@ -115,6 +117,8 @@ class VoiceCaptureController(
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
         private const val CHUNK_DURATION_MS = 100 // Increased from 50ms for smoother streaming
         private const val VERSION = "2.1" // Force rebuild
+        private const val MAX_CAPTURE_MS = 120_000L
+        private const val MAX_READ_ERRORS = 50
     }
 
     private val client =
@@ -127,10 +131,24 @@ class VoiceCaptureController(
     /**
      * Initialize websocket connection
      */
-    suspend fun connect(): Boolean =
+    suspend fun connect(): Boolean {
+        // Concurrent connects leaked the first socket; both then drove the
+        // shared ViewModel/HITL callback.
+        if (!connecting.compareAndSet(false, true)) return webSocket != null
+        try {
+            return connectLocked()
+        } finally {
+            connecting.set(false)
+        }
+    }
+
+    private suspend fun connectLocked(): Boolean =
         withContext(Dispatchers.IO) {
             try {
-                sessionId = UUID.randomUUID().toString()
+                runCatching { webSocket?.close(1000, "reconnect") }
+                webSocket = null
+                val newSessionId = UUID.randomUUID().toString()
+                sessionId = newSessionId
                 val request =
                     Request.Builder()
                         .url("$serverUrl/ws/conversation")
@@ -149,7 +167,7 @@ class VoiceCaptureController(
                             ) {
                                 Log.i(TAG, "✅ WebSocket connected successfully")
                                 scope.launch {
-                                    viewModel.startSession(sessionId!!)
+                                    viewModel.startSession(newSessionId)
                                     viewModel.updateServerConnection(true)
                                     viewModel.updatePartialTranscript("Connected! Press mic to speak")
                                     
@@ -269,16 +287,20 @@ class VoiceCaptureController(
         try {
             val bufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
 
-            audioRecord =
-                AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
-                    SAMPLE_RATE,
-                    CHANNEL_CONFIG,
-                    AUDIO_FORMAT,
-                    bufferSize,
-                )
-
-            audioRecord?.startRecording()
+            if (bufferSize <= 0) error("AudioRecord buffer size unavailable ($bufferSize)")
+            val record = AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                SAMPLE_RATE,
+                CHANNEL_CONFIG,
+                AUDIO_FORMAT,
+                bufferSize,
+            )
+            if (record.state != AudioRecord.STATE_INITIALIZED) {
+                runCatching { record.release() }
+                error("AudioRecord not initialized (mic busy?)")
+            }
+            audioRecord = record
+            record.startRecording()
             isRecording.set(true)
             silenceFrameCount = 0
             vadDetector.reset()
@@ -303,10 +325,17 @@ class VoiceCaptureController(
 
             Log.i(TAG, "✅ Voice capture started with VAD - recording now!")
         } catch (e: Exception) {
+            // Release ONLY the mic: cleanup() here also closed the backend
+            // socket and released TTS, so one mic-busy moment killed the
+            // whole session.
             Log.e(TAG, "Failed to start capture: ${e.message}")
+            isRecording.set(false)
+            captureWanted.set(false)
+            runCatching { audioRecord?.release() }
+            audioRecord = null
             viewModel.setError("Recording error: ${e.message}")
+            viewModel.updatePhase(ConversationPhase.IDLE)
             listeningModeController.markSTTStopped()
-            cleanup()
         }
     }
 
@@ -317,14 +346,29 @@ class VoiceCaptureController(
      * Must run on the main thread (SpeechRecognizer requirement).
      */
     private fun startOfflineSpeechRecognition() {
-        val onDeviceAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-
-        if (!onDeviceAvailable && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        // Hindi/Hinglish first choice is Android's on-device recognizer
+        // (API 31+, hi-IN): no internet needed and the voice never leaves the
+        // phone. Only when the phone has no on-device service do we fall back
+        // to the system recognizer with EXTRA_PREFER_OFFLINE — and the label
+        // says so, instead of claiming "offline" either way.
+        val languageTag =
+            com.aura.aura_ui.data.preferences.VoicePreferences.sttLanguageTag(context)
+        val engine = SttEnginePolicy.select(
+            sdkInt = Build.VERSION.SDK_INT,
+            onDeviceAvailable = Build.VERSION.SDK_INT >= SttEnginePolicy.ON_DEVICE_MIN_SDK &&
+                runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }
+                    .getOrDefault(false),
+            recognitionAvailable =
+                runCatching { SpeechRecognizer.isRecognitionAvailable(context) }
+                    .getOrDefault(false),
+        )
+        SttEngineStatus.publish(engine, languageTag)
+        if (engine == SttEngine.UNAVAILABLE) {
             listeningModeController.markSTTStopped()
             scope.launch {
                 viewModel.addAssistantMessage(
-                    "Offline voice commands require Android 12 or later. Connect to the server or type your command."
+                    "Speech recognition is not available on this phone. " +
+                        "Type your command instead."
                 )
                 viewModel.updatePhase(ConversationPhase.IDLE)
             }
@@ -334,13 +378,19 @@ class VoiceCaptureController(
         isRecording.set(true)
         viewModel.clearError()
         viewModel.updatePhase(ConversationPhase.LISTENING)
-        viewModel.updatePartialTranscript("Listening (offline)…")
-        Log.i(TAG, "🎙️ Starting offline speech recognition (on-device: $onDeviceAvailable)")
+        viewModel.updatePartialTranscript(
+            SttEnginePolicy.listeningCaption(engine, languageTag)
+        )
+        Log.i(TAG, "🎙️ Starting speech recognition (engine: $engine, language: $languageTag)")
         armRecognizerWatchdog()
 
         scope.launch(Dispatchers.Main) {
             val recognizer = runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && onDeviceAvailable) {
+                // Engine selection already required API 31+ for ON_DEVICE; the
+                // explicit check keeps lint (and readers) certain.
+                if (engine == SttEngine.ON_DEVICE &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                ) {
                     SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
                 } else {
                     SpeechRecognizer.createSpeechRecognizer(context)
@@ -375,6 +425,9 @@ class VoiceCaptureController(
                     viewModel.updatePartialTranscript(partial)
                 }
                 override fun onResults(results: Bundle?) {
+                    // Stale recognizer (watchdog already replaced it) must not
+                    // clear the live one's state.
+                    if (offlineSpeechRecognizer !== recognizer) return
                     recognizerWatchdogJob?.cancel()
                     isRecording.set(false)
                     offlineSpeechRecognizer = null
@@ -393,12 +446,13 @@ class VoiceCaptureController(
                         return
                     }
 
-                    Log.i(TAG, "🗣️ Offline transcript: $text")
+                    Log.i(TAG, "🗣️ Offline transcript (${text.length} chars)")
                     viewModel.updatePartialTranscript("")
                     onLocalTranscript?.invoke(text) ?: sendTextCommand(text)
                     listeningModeController.onCommandComplete()
                 }
                 override fun onError(error: Int) {
+                    if (offlineSpeechRecognizer !== recognizer) return
                     recognizerWatchdogJob?.cancel()
                     isRecording.set(false)
                     offlineSpeechRecognizer = null
@@ -418,9 +472,19 @@ class VoiceCaptureController(
                                 .offlineFallback(context)
                         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
                         SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-                            "Hindi speech recognition isn't available on this phone yet. " +
-                                "Download the Hindi voice pack in Android Settings, or switch " +
-                                "the language in Iris Settings → Voice."
+                            if (engine == SttEngine.ON_DEVICE) {
+                                // The recognizer is on-device but the Hindi pack
+                                // is not downloaded. Do NOT silently retry online:
+                                // the user chose Hindi expecting the private path.
+                                "Hindi on-device speech pack is not downloaded on " +
+                                    "this phone yet, so offline Hindi commands cannot " +
+                                    "be heard. Download it from Iris Settings → Voice " +
+                                    "or Android Settings, or switch the language there."
+                            } else {
+                                "Hindi speech recognition isn't available on this phone yet. " +
+                                    "Download the Hindi voice pack in Android Settings, or switch " +
+                                    "the language in Iris Settings → Voice."
+                            }
                         else -> "Speech recognition error ($error)."
                     }
                     // Continuous conversation: silence/no-match just re-opens the mic;
@@ -443,14 +507,19 @@ class VoiceCaptureController(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                if (engine == SttEngine.SYSTEM_PREFER_OFFLINE) {
+                    // No on-device service on this phone: still ask the system
+                    // recognizer to use a downloaded offline pack when it has
+                    // one, so commands work without internet where possible.
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                }
                 // Hindi / Hinglish auto listen as hi-IN (the on-device Moonshine model is
                 // English-only, so this recognizer is the Hindi path). English leaves the
                 // device default untouched.
-                com.aura.aura_ui.data.preferences.VoicePreferences.sttLanguageTag(context)
-                    ?.let { tag ->
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, tag)
-                    }
+                languageTag?.let { tag ->
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, tag)
+                }
             }
             runCatching { recognizer.startListening(intent) }
                 .onFailure { t ->
@@ -524,11 +593,16 @@ class VoiceCaptureController(
         if (!com.aura.aura_ui.data.preferences.VoicePreferences.continuousMode(context)) {
             return false
         }
+        if (!restartPending.compareAndSet(false, true)) return true
         scope.launch {
-            delay(600)
-            // Only re-open if the session still wants the mic — a dismiss/cancel inside
-            // the 600 ms window must win over the restart.
-            if (captureWanted.get() && !isRecording.get()) startOfflineSpeechRecognition()
+            try {
+                delay(600)
+                // Only re-open if the session still wants the mic — a dismiss/cancel inside
+                // the 600 ms window must win over the restart.
+                if (captureWanted.get() && !isRecording.get()) startOfflineSpeechRecognition()
+            } finally {
+                restartPending.set(false)
+            }
         }
         return true
     }
@@ -546,13 +620,10 @@ class VoiceCaptureController(
         recordingJob?.cancel()
         recordingJob = null
 
-        audioRecord?.stop()
-        audioRecord?.release()
+        runCatching { audioRecord?.stop() }
+        runCatching { audioRecord?.release() }
         audioRecord = null
-
-        offlineSpeechRecognizer?.cancel()
-        offlineSpeechRecognizer?.destroy()
-        offlineSpeechRecognizer = null
+        destroyRecognizerOnMain()
 
         // Reset amplitude
         onAmplitudeUpdate?.invoke(0f)
@@ -577,9 +648,7 @@ class VoiceCaptureController(
         recognizerWatchdogJob?.cancel()
         recognizerGen.incrementAndGet()
         if (!isRecording.get()) {
-            offlineSpeechRecognizer?.cancel()
-            offlineSpeechRecognizer?.destroy()
-            offlineSpeechRecognizer = null
+            destroyRecognizerOnMain()
             return
         }
 
@@ -589,13 +658,10 @@ class VoiceCaptureController(
         recordingJob?.cancel()
         recordingJob = null
 
-        audioRecord?.stop()
-        audioRecord?.release()
+        runCatching { audioRecord?.stop() }
+        runCatching { audioRecord?.release() }
         audioRecord = null
-
-        offlineSpeechRecognizer?.cancel()
-        offlineSpeechRecognizer?.destroy()
-        offlineSpeechRecognizer = null
+        destroyRecognizerOnMain()
 
         // Reset amplitude
         onAmplitudeUpdate?.invoke(0f)
@@ -607,6 +673,16 @@ class VoiceCaptureController(
         // Notify mode controller and return to passive (for wake word)
         listeningModeController.markSTTStopped()
         listeningModeController.onCommandComplete()
+    }
+
+    /** SpeechRecognizer cancel/destroy are main-thread-only APIs. */
+    private fun destroyRecognizerOnMain() {
+        val recognizer = offlineSpeechRecognizer ?: return
+        offlineSpeechRecognizer = null
+        scope.launch(Dispatchers.Main) {
+            runCatching { recognizer.cancel() }
+            runCatching { recognizer.destroy() }
+        }
     }
 
     /**
@@ -621,9 +697,43 @@ class VoiceCaptureController(
         val pendingBuffers = mutableListOf<ByteArray>()
         var frameCount = 0
         var calibrationComplete = false
-
+        // Local ref: stopCapture() nulls/releases the field under us; reading
+        // a released record throws and used to kill this job uncaught.
+        val record = audioRecord ?: return
+        val startedMs = System.currentTimeMillis()
+        var readErrors = 0
+        try {
         while (isRecording.get()) {
-            val bytesRead = audioRecord?.read(buffer, 0, buffer.size) ?: 0
+            // Hard cap: continuous noise held VAD "speech" and the mic (and
+            // backend stream) ran forever.
+            if (System.currentTimeMillis() - startedMs > MAX_CAPTURE_MS) {
+                Log.w(TAG, "capture cap reached — auto-stopping")
+                withContext(Dispatchers.Main) { stopCapture() }
+                break
+            }
+            val bytesRead = try {
+                record.read(buffer, 0, buffer.size)
+            } catch (t: Throwable) {
+                Log.e(TAG, "AudioRecord.read failed: ${t.message}")
+                -1
+            }
+            if (bytesRead <= 0) {
+                // Dead record returns errors immediately: back off instead of
+                // hot-spinning a core, then give up into IDLE.
+                if (++readErrors >= MAX_READ_ERRORS) {
+                    Log.e(TAG, "mic read errors — ending capture")
+                    isRecording.set(false)
+                    captureWanted.set(false)
+                    withContext(Dispatchers.Main) {
+                        viewModel.setError("Microphone stopped responding — tap the mic to retry.")
+                        listeningModeController.markSTTStopped()
+                    }
+                    break
+                }
+                delay(50)
+                continue
+            }
+            readErrors = 0
 
             if (bytesRead > 0) {
                 frameCount++
@@ -696,6 +806,18 @@ class VoiceCaptureController(
             }
 
             // No delay needed - AudioRecord.read() is blocking and paced by audio capture
+        }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Log.e(TAG, "streamAudioWithVAD died: ${t.message}", t)
+            if (isRecording.getAndSet(false)) {
+                captureWanted.set(false)
+                withContext(Dispatchers.Main) {
+                    viewModel.setError("Microphone error — tap the mic to retry.")
+                    listeningModeController.markSTTStopped()
+                }
+            }
         }
     }
 
@@ -1600,7 +1722,7 @@ class VoiceCaptureController(
     fun sendTextCommand(text: String) {
         if (text.isBlank()) return
 
-        Log.i(TAG, "📝 Sending text command: $text")
+        Log.i(TAG, "📝 Sending text command (${text.length} chars)")
 
         // Tracked bubble: SENT only when the socket accepts, ERROR (retryable)
         // when it does not — the send() result used to be ignored entirely.
@@ -1835,7 +1957,7 @@ class VoiceCaptureController(
             
             if (phoneNumber != null) {
                 val cleaned = ContactResolver.cleanPhoneNumber(phoneNumber)
-                Log.i(TAG, "✅ Contact resolved: $contactName → $cleaned")
+                Log.i(TAG, "✅ Contact resolved")
                 
                 // Send success response
                 sendContactResolutionResult(requestId, contactName, cleaned, success = true, error = null)
@@ -1844,7 +1966,7 @@ class VoiceCaptureController(
                 sendContactResolutionResult(requestId, contactName, null, success = false, error = "Contact not found")
             }
         } catch (e: Exception) {
-            Log.e(TAG, "❌ Contact resolution failed", e)
+            Log.e(TAG, "❌ Contact resolution failed: ${e.message}")
             sendContactResolutionResult(requestId, contactName, null, success = false, error = e.message)
         }
     }
@@ -1871,7 +1993,7 @@ class VoiceCaptureController(
         }
 
         webSocket?.send(message.toString())
-        Log.i(TAG, "📤 Sent contact resolution result: $contactName → ${phoneNumber ?: "not found"}")
+        Log.i(TAG, "📤 Sent contact resolution result: success=$success")
     }
 }
 

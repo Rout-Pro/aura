@@ -116,6 +116,14 @@ class McpServerController(
     private val webRtcTransportRef = AtomicReference<WebRtcTransport?>(null)
     private val webRtcScopeRef = AtomicReference<CoroutineScope?>(null)
 
+    /**
+     * Serialises start/stop/disconnect (v19). Callers are the foreground service and UI
+     * intents on different threads; unsynchronised, two starts could both bind transports
+     * and the loser's reference was overwritten without close — a leaked signaling port
+     * and peer fighting the winner. Tool dispatch never takes this lock.
+     */
+    private val lifecycleLock = Any()
+
     private val _health = MutableStateFlow<McpServerHealth>(McpServerHealth.Stopped)
     val webRtcApprovalRequest = MutableStateFlow<WebRtcApprovalRequest?>(null)
 
@@ -137,7 +145,9 @@ class McpServerController(
      * - Fails: when the signaling port can't be bound, [health] becomes [McpServerHealth.Crashed]
      *   and this returns null.
      */
-    fun startWebRtc(context: android.content.Context): String? {
+    fun startWebRtc(context: android.content.Context): String? = synchronized(lifecycleLock) { startWebRtcLocked(context) }
+
+    private fun startWebRtcLocked(context: android.content.Context): String? {
         // Publish Starting before tearing down / binding, so the UI shows a real
         // in-flight state instead of the previous Stopped/Listening until the bind
         // finishes (or fails into Crashed).
@@ -248,8 +258,10 @@ class McpServerController(
                 ?.enabledToolsets ?: Toolset.DEFAULT_REMOTE,
         )
 
-        scope.launch { mcpServer.createSession(mcpTransport) }
+        // Publish before launching: a disconnect racing session setup must find (and
+        // cancel) this scope, not the previous client's already-dead one.
         webRtcScopeRef.set(scope)
+        scope.launch { mcpServer.createSession(mcpTransport) }
     }
 
     /**
@@ -258,6 +270,10 @@ class McpServerController(
      * from the connection tracker. Idempotent.
      */
     private fun tearDownWebRtc() {
+        // A pending approval belongs to the transport being torn down; leaving it set
+        // showed a dialog whose Approve silently did nothing (dead peer) after a
+        // stop/restart. Clear it with the transport.
+        webRtcApprovalRequest.value = null
         webRtcTransportRef.getAndSet(null)?.let { transport ->
             runCatching { transport.close() }.onFailure { Log.w(TAG, "Error closing WebRTC transport", it) }
         }
@@ -273,7 +289,9 @@ class McpServerController(
      * [sessionKey] is accepted for parity with the UI call site but the WebRTC
      * model only has one peer at a time.
      */
-    fun disconnectSession(sessionKey: String) {
+    fun disconnectSession(sessionKey: String) = synchronized(lifecycleLock) { disconnectSessionLocked(sessionKey) }
+
+    private fun disconnectSessionLocked(sessionKey: String) {
         if (webRtcTransportRef.get() != null) {
             Log.i(TAG, "Disconnecting WebRTC client $sessionKey on user request")
             tearDownWebRtc()
@@ -293,7 +311,9 @@ class McpServerController(
     fun rotatePin(): String? = webRtcTransportRef.get()?.rotatePin()
 
     /** Stop the WebRTC server and tear down the active client, if any. */
-    fun stop() {
+    fun stop() = synchronized(lifecycleLock) { stopLocked() }
+
+    private fun stopLocked() {
         tearDownWebRtc()
         _health.value = McpServerHealth.Stopped
         Log.i(TAG, "MCP (WebRTC) server stopped")

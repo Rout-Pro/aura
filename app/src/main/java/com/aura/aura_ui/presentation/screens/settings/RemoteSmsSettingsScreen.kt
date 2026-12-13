@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -110,8 +111,8 @@ fun RemoteSmsSettingsScreen(
     var rules by remember {
         mutableStateOf(runCatching { SmsConfig.rules().toList() }.getOrDefault(emptyList()))
     }
-    var ruleKeyword by remember { mutableStateOf("") }
-    var ruleReply by remember { mutableStateOf("") }
+    var ruleKeyword by rememberSaveable { mutableStateOf("") }
+    var ruleReply by rememberSaveable { mutableStateOf("") }
 
     // Permission status re-reads on every resume (e.g. back from the system dialog).
     var refresh by remember { mutableIntStateOf(0) }

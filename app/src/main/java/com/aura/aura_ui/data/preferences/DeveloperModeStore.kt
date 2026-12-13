@@ -28,15 +28,18 @@ object DeveloperModeStore {
     /** Observed by every screen that shows developer-only sections. */
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
+    @Volatile
     private var hydrated = false
 
     /** Read the persisted value once per process; safe to call from composition. */
+    @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
+        _enabled.value = prefs(context).safeBoolean(KEY_ENABLED, false)
         hydrated = true
-        _enabled.value = prefs(context).getBoolean(KEY_ENABLED, false)
     }
 
+    @Synchronized
     fun setEnabled(context: Context, value: Boolean) {
         hydrated = true
         _enabled.value = value

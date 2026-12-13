@@ -20,7 +20,7 @@ class AudioRepositoryImpl
         override fun observeAudioLevel(): Flow<Float> = _audioLevel.asStateFlow()
 
         override suspend fun updateAudioLevel(level: Float) {
-            _audioLevel.value = level
+            _audioLevel.value = if (level.isFinite()) level.coerceIn(0f, 1f) else 0f
         }
 
         override fun observeRecordingStatus(): Flow<Boolean> = _recordingStatus.asStateFlow()

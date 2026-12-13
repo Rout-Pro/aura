@@ -76,66 +76,73 @@ object EdgeLightPrefs {
     /** Observed by the overlay host (AppShell) and the settings screen. */
     val settings: StateFlow<EdgeLightSettings> = _settings.asStateFlow()
 
+    @Volatile
     private var hydrated = false
 
     /** Read the persisted values once per process; safe to call from composition. */
+    @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
-        hydrated = true
         val prefs = prefs(context)
         val preset = runCatching {
             EdgeLightPreset.valueOf(
-                prefs.getString(KEY_PRESET, EdgeLightPreset.AURORA.name)
+                prefs.safeString(KEY_PRESET, EdgeLightPreset.AURORA.name)
                     ?: EdgeLightPreset.AURORA.name,
             )
         }.getOrDefault(EdgeLightPreset.AURORA)
         _settings.value = EdgeLightSettings(
-            enabled = prefs.getBoolean(KEY_ENABLED, true),
+            enabled = prefs.safeBoolean(KEY_ENABLED, true),
             preset = preset,
-            autoMode = prefs.getBoolean(KEY_AUTO_MODE, true),
-            speed = prefs.getFloat(speedKey(preset), 1f).coerceIn(SPEED_MIN, SPEED_MAX),
-            intensity = prefs.getFloat(intensityKey(preset), 0.8f)
-                .coerceIn(INTENSITY_MIN, INTENSITY_MAX),
+            autoMode = prefs.safeBoolean(KEY_AUTO_MODE, true),
+            speed = prefs.safeFloat(speedKey(preset), 1f).finiteCoerceIn(SPEED_MIN, SPEED_MAX, 1f),
+            intensity = prefs.safeFloat(intensityKey(preset), 0.8f)
+                .finiteCoerceIn(INTENSITY_MIN, INTENSITY_MAX, 0.8f),
         )
+        hydrated = true
     }
 
+    @Synchronized
     fun setEnabled(context: Context, value: Boolean) {
-        hydrated = true
+        hydrate(context)
         _settings.value = _settings.value.copy(enabled = value)
         prefs(context).edit().putBoolean(KEY_ENABLED, value).apply()
     }
 
     /** Switch preset, restoring that preset's own saved speed/intensity. */
+    @Synchronized
     fun setPreset(context: Context, preset: EdgeLightPreset) {
-        hydrated = true
+        hydrate(context)
         val prefs = prefs(context)
         _settings.value = _settings.value.copy(
             preset = preset,
-            speed = prefs.getFloat(speedKey(preset), 1f).coerceIn(SPEED_MIN, SPEED_MAX),
-            intensity = prefs.getFloat(intensityKey(preset), 0.8f)
-                .coerceIn(INTENSITY_MIN, INTENSITY_MAX),
+            speed = prefs.safeFloat(speedKey(preset), 1f).finiteCoerceIn(SPEED_MIN, SPEED_MAX, 1f),
+            intensity = prefs.safeFloat(intensityKey(preset), 0.8f)
+                .finiteCoerceIn(INTENSITY_MIN, INTENSITY_MAX, 0.8f),
         )
         prefs.edit().putString(KEY_PRESET, preset.name).apply()
     }
 
+    @Synchronized
     fun setAutoMode(context: Context, value: Boolean) {
-        hydrated = true
+        hydrate(context)
         _settings.value = _settings.value.copy(autoMode = value)
         prefs(context).edit().putBoolean(KEY_AUTO_MODE, value).apply()
     }
 
     /** Saved against the currently selected preset. */
+    @Synchronized
     fun setSpeed(context: Context, value: Float) {
-        hydrated = true
-        val clamped = value.coerceIn(SPEED_MIN, SPEED_MAX)
+        hydrate(context)
+        val clamped = value.finiteCoerceIn(SPEED_MIN, SPEED_MAX, 1f)
         _settings.value = _settings.value.copy(speed = clamped)
         prefs(context).edit().putFloat(speedKey(_settings.value.preset), clamped).apply()
     }
 
     /** Saved against the currently selected preset. */
+    @Synchronized
     fun setIntensity(context: Context, value: Float) {
-        hydrated = true
-        val clamped = value.coerceIn(INTENSITY_MIN, INTENSITY_MAX)
+        hydrate(context)
+        val clamped = value.finiteCoerceIn(INTENSITY_MIN, INTENSITY_MAX, 0.8f)
         _settings.value = _settings.value.copy(intensity = clamped)
         prefs(context).edit().putFloat(intensityKey(_settings.value.preset), clamped).apply()
     }

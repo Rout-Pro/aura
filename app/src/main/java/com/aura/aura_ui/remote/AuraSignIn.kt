@@ -26,7 +26,9 @@ import kotlinx.coroutines.tasks.await
  *   [signIn] returns [SignInOutcome.Misconfigured].
  * - Callers: `OnboardingScreen` and `MonoSettingsScreen`.
  */
-class AuraSignIn(private val context: Context) {
+class AuraSignIn(context: Context) {
+
+    private val context: Context = context.applicationContext
 
     /** What to do after a link attempt. */
     internal enum class Strategy { LINKED, SIGN_IN_INSTEAD, FAIL }
@@ -75,6 +77,8 @@ class AuraSignIn(private val context: Context) {
                 return SignInOutcome.Failed("Unexpected credential type: ${credential.type}")
             }
             GoogleIdTokenCredential.createFrom(credential.data).idToken
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: GetCredentialCancellationException) {
             return SignInOutcome.Cancelled
         } catch (e: NoCredentialException) {
@@ -87,7 +91,10 @@ class AuraSignIn(private val context: Context) {
         }
 
         val credential = GoogleAuthProvider.getCredential(idToken, null)
-        val auth = FirebaseAuth.getInstance()
+        val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull()
+            ?: return SignInOutcome.Misconfigured(
+                "Firebase is not configured for this build.",
+            )
 
         return try {
             val anonymous = auth.currentUser?.takeIf { it.isAnonymous }
@@ -113,6 +120,8 @@ class AuraSignIn(private val context: Context) {
                 email = user.email,
                 displayName = user.displayName,
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "firebase auth failed: ${e.message}", e)
             SignInOutcome.Failed(e.message ?: "Sign-in failed.")
@@ -143,12 +152,17 @@ sealed interface SignInOutcome {
 object AuthState {
 
     /** True once a Google (non-anonymous) account is attached. Onboarding requires this. */
+    private fun authOrNull(): FirebaseAuth? =
+        runCatching { FirebaseAuth.getInstance() }.getOrNull()
+
     fun isSignedIn(): Boolean =
-        FirebaseAuth.getInstance().currentUser?.let { !it.isAnonymous } ?: false
+        authOrNull()?.currentUser?.let { !it.isAnonymous } ?: false
 
-    fun email(): String? = FirebaseAuth.getInstance().currentUser?.email
+    fun email(): String? = authOrNull()?.currentUser?.email
 
-    fun uid(): String? = FirebaseAuth.getInstance().currentUser?.uid
+    fun uid(): String? = authOrNull()?.currentUser?.uid
 
-    fun signOut() = FirebaseAuth.getInstance().signOut()
+    fun signOut() {
+        authOrNull()?.signOut()
+    }
 }

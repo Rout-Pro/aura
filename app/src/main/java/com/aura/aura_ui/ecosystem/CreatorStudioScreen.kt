@@ -153,7 +153,7 @@ fun CreatorStudioScreen(onBack: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                             EcoChip("None", projectId.isEmpty()) { projectId = "" }
-                            projects.take(3).forEach { project ->
+                            projects.forEach { project ->
                                 EcoChip(project.name.take(16), projectId == project.id) {
                                     projectId = project.id
                                 }
@@ -168,8 +168,16 @@ fun CreatorStudioScreen(onBack: () -> Unit) {
                         busy = true
                         status = ""
                         scope.launch {
-                            status = create(context, mode, prompt.trim(), aspect, projectId)
-                            busy = false
+                            // finally: a thrown provider error must never
+                            // leave the button stuck on "Creating…".
+                            try {
+                                status = create(context, mode, prompt.trim(), aspect, projectId)
+                            } catch (t: Throwable) {
+                                if (t is kotlinx.coroutines.CancellationException) throw t
+                                status = "Creation failed: ${t.message ?: "unknown error"}"
+                            } finally {
+                                busy = false
+                            }
                         }
                     }
                     if (status.isNotBlank()) {
@@ -241,9 +249,14 @@ fun CreatorStudioScreen(onBack: () -> Unit) {
         // Caption pairing: a Post pack saves caption + image as siblings in
         // the same project; share them together instead of photo-only.
         val caption = item.output.ifBlank {
+            // Pair with the caption written for THIS prompt (post pack
+            // siblings share it); an unrelated older caption from the same
+            // project must never ride along on a post unnoticed. The
+            // confirmation dialog previews it either way.
             creative.firstOrNull {
                 it.kind == EcoCreativeKind.CAPTION.name &&
-                    item.projectId.isNotBlank() && it.projectId == item.projectId
+                    it.prompt == item.prompt &&
+                    (item.projectId.isBlank() || it.projectId == item.projectId)
             }?.output.orEmpty()
         }
         val draft = CreationSharer.draft(context, item.filePath, caption, shareTarget)
@@ -262,8 +275,15 @@ fun CreatorStudioScreen(onBack: () -> Unit) {
                     shareTarget = verdict.fallback
                 } else {
                     scope.launch {
-                        val outcome = withContext(Dispatchers.IO) {
-                            CreationSharer.execute(context, draft, userConfirmed = true)
+                        val outcome = try {
+                            withContext(Dispatchers.IO) {
+                                CreationSharer.execute(context, draft, userConfirmed = true)
+                            }
+                        } catch (t: Throwable) {
+                            if (t is kotlinx.coroutines.CancellationException) throw t
+                            CreationSharer.Outcome(
+                                false, "Share failed: ${t.message ?: "unknown error"}",
+                            )
                         }
                         status = outcome.message
                         EcosystemStore.audit(

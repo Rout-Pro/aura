@@ -61,7 +61,6 @@ object MarketplaceStore {
     @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
-        hydrated = true
         val store = dataStore(context)
         isEncrypted = store.isEncrypted
         _agentStates.value = store.read(KEY_AGENT_STATES, serializer<AgentUserState>())
@@ -74,6 +73,8 @@ object MarketplaceStore {
         _routines.value = store.read(KEY_ROUTINES, serializer<RoutineState>())
         _templates.value = store.read(KEY_TEMPLATES, serializer<WorkflowTemplate>())
             .take(MAX_TEMPLATES)
+        // Latch only after reads succeed (see EcosystemStore.hydrate).
+        hydrated = true
     }
 
     private fun dataStore(context: Context): EncryptedJsonStore =

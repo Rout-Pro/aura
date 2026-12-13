@@ -124,6 +124,46 @@ class BrainChatTest {
         assertNull(out)
     }
 
+    @Test
+    fun `cleartext http to a public host is blocked before any byte leaves`() {
+        val capture = Capture()
+        val brain = Brain(
+            endpoint(AuthScheme.BEARER).copy(baseUrl = "http://api.example.com"),
+            apiKey = "secret-key",
+            modelId = "m",
+        )
+
+        val out = runBlocking {
+            BrainChat.complete(brain, "hello", temperature = 0.3, httpClient = clientWith(capture))
+        }
+
+        assertNull(out)
+        assertNull("no request may be built for a public http endpoint", capture.request)
+        assertTrue(BrainChat.isCleartextBlocked("http://api.example.com/v1/chat/completions"))
+        assertTrue(BrainChat.isCleartextBlocked("http://8.8.8.8:8080/v1/chat/completions"))
+    }
+
+    @Test
+    fun `cleartext http to the home PC and https anywhere still work`() {
+        // Local model (Ollama/LM Studio on the LAN) is the one http case.
+        assertTrue(!BrainChat.isCleartextBlocked("http://192.168.1.5:11434/v1/chat/completions"))
+        assertTrue(!BrainChat.isCleartextBlocked("http://localhost:1234/v1/chat/completions"))
+        assertTrue(!BrainChat.isCleartextBlocked("https://api.example.com/v1/chat/completions"))
+
+        val capture = Capture()
+        val brain = Brain(
+            endpoint(AuthScheme.NONE, requiresKey = false)
+                .copy(baseUrl = "http://192.168.1.5:11434"),
+            apiKey = "",
+            modelId = "llama3",
+        )
+        val out = runBlocking {
+            BrainChat.complete(brain, "hello", temperature = 0.3, httpClient = clientWith(capture))
+        }
+        assertEquals("Paris.", out)
+        assertEquals("192.168.1.5", capture.request?.url?.host)
+    }
+
     private companion object {
         const val OK_BODY = """{"choices":[{"message":{"role":"assistant","content":"Paris."}}]}"""
     }

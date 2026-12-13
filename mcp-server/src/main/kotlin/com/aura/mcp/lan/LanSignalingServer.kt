@@ -80,7 +80,13 @@ class LanSignalingServer(
 
     @Volatile private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
-    private val workers = ThreadPoolExecutor(
+
+    // Recreated on every start (v19): stop() shuts the pool down, and a pool cannot be
+    // un-shut — a restarted instance used to bind its port, report itself listening, and
+    // then reject every single connection at execute().
+    @Volatile private var workers: ThreadPoolExecutor = newWorkerPool()
+
+    private fun newWorkerPool() = ThreadPoolExecutor(
         0, MAX_CONCURRENT, 30, TimeUnit.SECONDS, SynchronousQueue(),
     ) { r -> Thread(r, "aura-lan-signaling").apply { isDaemon = true } }
     private val perPeer = ConcurrentHashMap<InetAddress, Int>()
@@ -93,8 +99,10 @@ class LanSignalingServer(
      *
      * - Fails: throws [java.io.IOException] when every port in [ports] is taken.
      */
+    @Synchronized
     fun start(ports: IntRange = LanPolicy.PORTS): Int {
         check(serverSocket == null) { "already started" }
+        if (workers.isShutdown) workers = newWorkerPool()
         var lastError: Exception? = null
         for (p in ports) {
             val s = ServerSocket()
@@ -115,6 +123,7 @@ class LanSignalingServer(
     }
 
     /** Stops accepting and closes the socket. Idempotent. In-flight requests finish on their own. */
+    @Synchronized
     fun stop() {
         val s = serverSocket ?: return
         serverSocket = null
@@ -132,7 +141,15 @@ class LanSignalingServer(
                 log("accept failed: ${e.message}")
                 continue
             }
-            if (!acceptPeer(socket)) {
+            val accepted = try {
+                acceptPeer(socket)
+            } catch (e: Exception) {
+                // A throwing peer check must refuse this socket, not kill the accept
+                // thread and silently stop the server while it still reports listening.
+                log("Peer check failed: ${e.message}")
+                false
+            }
+            if (!accepted) {
                 log("Refused a non-LAN peer")
                 runCatching { socket.close() }
                 continue
@@ -237,10 +254,19 @@ class LanSignalingServer(
             val lines = head.toString(Charsets.ISO_8859_1.name()).trimEnd().split("\r\n")
             val start = lines.first().split(" ")
             if (start.size != 3 || !start[2].startsWith("HTTP/1.")) throw BadRequest("Malformed request line")
-            val headers = lines.drop(1).mapNotNull { line ->
+            val headerPairs = lines.drop(1).mapNotNull { line ->
                 val i = line.indexOf(':')
                 if (i <= 0) null else line.substring(0, i).trim().lowercase() to line.substring(i + 1).trim()
-            }.toMap()
+            }
+            // Duplicate framing headers are a smuggling shape (two parsers can disagree
+            // on which length wins); this server answers one request per connection and
+            // has no reason to accept them.
+            if (headerPairs.count { it.first == "content-length" } > 1 ||
+                headerPairs.count { it.first == "transfer-encoding" } > 1
+            ) {
+                throw BadRequest("Duplicate framing header")
+            }
+            val headers = headerPairs.toMap()
             if (headers["transfer-encoding"] != null) throw BadRequest("Chunked bodies are not supported")
             val length = headers["content-length"]?.toIntOrNull() ?: 0
             if (length < 0 || length > MAX_BODY_BYTES) throw BadRequest("Body too large")

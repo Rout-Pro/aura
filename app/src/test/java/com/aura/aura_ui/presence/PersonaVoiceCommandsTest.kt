@@ -136,4 +136,29 @@ class PersonaVoiceCommandsTest {
         assertTrue(gf.contains("nothing explicit or erotic"))
         assertNotNull(Persona.text(ownerName = null, style = PersonaStyle.DARK))
     }
+
+
+    @Test fun `persona off by voice and extra negations`() {
+        assertEquals(
+            PersonaCommand.SwitchOff(PersonaStyle.BUTLER),
+            PersonaVoiceCommands.parse("butler mode band karo"),
+        )
+        assertEquals(
+            PersonaCommand.SwitchOff(PersonaStyle.DOST),
+            PersonaVoiceCommands.parse("dost mode off karo"),
+        )
+        // Off without the mode word must not switch anything.
+        assertEquals(
+            PersonaCommand.None,
+            PersonaVoiceCommands.parse("butler band karo"),
+        )
+        assertEquals(
+            PersonaCommand.Declined(PersonaStyle.BUTLER),
+            PersonaVoiceCommands.parse("butler mode chalu mat karo"),
+        )
+        assertEquals(
+            PersonaCommand.Declined(PersonaStyle.DOST),
+            PersonaVoiceCommands.parse("dost mode nahi chahiye"),
+        )
+    }
 }

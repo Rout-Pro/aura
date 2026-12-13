@@ -9,15 +9,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeviceHub
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SmartToy
@@ -66,6 +70,11 @@ fun CommandCenterScreen(
     onOpenCharacter: () -> Unit = {},
     onOpenLiveVision: () -> Unit = {},
     onOpenHomeControl: () -> Unit = {},
+    // v19 entries; optional so existing call sites stay valid.
+    onOpenWorldMonitor: () -> Unit = {},
+    onOpenFileTools: () -> Unit = {},
+    onOpenBackgroundJobs: () -> Unit = {},
+    onOpenVideoEdit: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scheme = rememberMonoScheme()
@@ -197,6 +206,13 @@ fun CommandCenterScreen(
                     subtitle = "Research with sources and citations",
                     onClick = onOpenWebResearch,
                 )
+                MonoDivider()
+                MonoRow(
+                    icon = Icons.Outlined.Public,
+                    title = "World Monitor",
+                    subtitle = "Live headlines on a world map, with an AI news digest",
+                    onClick = onOpenWorldMonitor,
+                )
             }
         }
 
@@ -222,6 +238,27 @@ fun CommandCenterScreen(
                     title = "Model Manager",
                     subtitle = "Providers, keys, routing and fallback",
                     onClick = onOpenModelManager,
+                )
+                MonoDivider()
+                MonoRow(
+                    icon = Icons.Outlined.Schedule,
+                    title = "Background Jobs",
+                    subtitle = "Scheduled research you create — nothing runs until you do",
+                    onClick = onOpenBackgroundJobs,
+                )
+                MonoDivider()
+                MonoRow(
+                    icon = Icons.Outlined.FolderOpen,
+                    title = "File Tools",
+                    subtitle = "Organise, duplicates and large files — only in a folder you pick",
+                    onClick = onOpenFileTools,
+                )
+                MonoDivider()
+                MonoRow(
+                    icon = Icons.Outlined.Movie,
+                    title = "Video Auto-Edit",
+                    subtitle = "Pick a video and Iris edits it on this phone",
+                    onClick = onOpenVideoEdit,
                 )
             }
         }

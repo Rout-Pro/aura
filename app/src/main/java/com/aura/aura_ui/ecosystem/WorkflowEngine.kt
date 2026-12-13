@@ -2,6 +2,7 @@ package com.aura.aura_ui.ecosystem
 
 import android.content.Context
 import com.aura.aura_ui.agent.commands.NaturalCommandExecutor
+import com.aura.aura_ui.intelligence.PredictiveWorkflow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -10,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
 
@@ -26,6 +28,9 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object WorkflowEngine {
 
+    /** An approval nobody answers must not hang the run forever. */
+    const val APPROVAL_TIMEOUT_MS: Long = 10 * 60 * 1_000L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val jobs = ConcurrentHashMap<String, Job>()
 
@@ -33,6 +38,9 @@ object WorkflowEngine {
     private val approvals = ConcurrentHashMap<String, (Boolean) -> Unit>()
 
     fun isRunning(runId: String): Boolean = jobs[runId]?.isActive == true
+
+    /** True only while a live run is actually waiting on the user. */
+    fun isAwaitingApproval(runId: String): Boolean = approvals.containsKey(runId)
 
     fun cancel(runId: String) {
         jobs[runId]?.cancel()
@@ -82,11 +90,17 @@ object WorkflowEngine {
         onApprovalNeeded: (String, String, String) -> Unit,
     ) {
         var run = initialRun
+        var finished = false
         fun log(line: String) {
             run = run.copy(log = run.log + line)
             EcosystemStore.saveRun(context, run)
         }
         fun finish(status: WorkflowRunStatus, line: String) {
+            // Cancel can race the approval resume; the first finish wins so
+            // a cancelled run is never overwritten by a second verdict.
+            if (finished) return
+            finished = true
+            approvals.remove(run.id)
             run = run.copy(
                 status = status.name,
                 finishedAtEpochMs = System.currentTimeMillis(),
@@ -102,10 +116,29 @@ object WorkflowEngine {
 
         var lastAiOutput = ""
         try {
+            // An empty workflow "succeeding" would be a fake success; the
+            // builder validates too, but the engine never trusts callers.
+            val problems = EcosystemLogic.validateWorkflow(workflow)
+            if (problems.isNotEmpty()) {
+                finish(
+                    WorkflowRunStatus.FAILED,
+                    "Not run: " + problems.joinToString(" "),
+                )
+                return
+            }
             for ((index, step) in workflow.steps.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 val kind = runCatching { WorkflowStepKind.valueOf(step.kind) }
-                    .getOrDefault(WorkflowStepKind.RESULT)
+                    .getOrNull()
+                if (kind == null) {
+                    // Unknown kinds fail loudly; silently treating them as
+                    // RESULT would report a step done that never ran.
+                    finish(
+                        WorkflowRunStatus.FAILED,
+                        "Step ${index + 1} has an unknown kind \"${step.kind}\" — edit the workflow and retry.",
+                    )
+                    return
+                }
                 when (kind) {
                     WorkflowStepKind.TRIGGER -> log("Trigger: ${step.title} — ${step.detail}")
                     WorkflowStepKind.CONDITION -> {
@@ -124,11 +157,23 @@ object WorkflowEngine {
                         run = run.copy(status = WorkflowRunStatus.AWAITING_APPROVAL.name)
                         EcosystemStore.saveRun(context, run)
                         log("Waiting for your approval: ${step.title}")
-                        val approved = kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { cont ->
-                            approvals[run.id] = { decision ->
-                                if (cont.isActive) cont.resumeWith(Result.success(decision))
+                        val approved = withTimeoutOrNull(APPROVAL_TIMEOUT_MS) {
+                            kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { cont ->
+                                approvals[run.id] = { decision ->
+                                    if (cont.isActive) {
+                                        cont.resumeWith(Result.success(decision))
+                                    }
+                                }
+                                cont.invokeOnCancellation { approvals.remove(run.id) }
+                                onApprovalNeeded(run.id, step.title, step.detail)
                             }
-                            onApprovalNeeded(run.id, step.title, step.detail)
+                        }
+                        if (approved == null) {
+                            finish(
+                                WorkflowRunStatus.CANCELLED,
+                                "No approval within ${APPROVAL_TIMEOUT_MS / 60_000} minutes for step ${index + 1}, so the run stopped. Nothing after it ran.",
+                            )
+                            return
                         }
                         if (!approved) {
                             finish(WorkflowRunStatus.CANCELLED, "You did not approve step ${index + 1}. Nothing after it ran.")
@@ -168,6 +213,16 @@ object WorkflowEngine {
                                 WorkflowRunStatus.FAILED,
                                 "Step ${index + 1} failed: \"${step.detail}\" is not a deterministic " +
                                     "phone command Iris can run safely. Edit the step and retry.",
+                            )
+                            return
+                        }
+                        // A non-null reply can still be a refusal, a missing
+                        // permission or "confirm karo" — none of those is a
+                        // completed step, so the run must not claim success.
+                        if (!PredictiveWorkflow.verified(reply)) {
+                            finish(
+                                WorkflowRunStatus.FAILED,
+                                "Step ${index + 1} did not complete: $reply",
                             )
                             return
                         }

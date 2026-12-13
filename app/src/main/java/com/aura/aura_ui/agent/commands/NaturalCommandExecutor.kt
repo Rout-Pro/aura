@@ -86,6 +86,26 @@ object NaturalCommandExecutor {
         // patterns only, everything else falls through unchanged.
         com.aura.aura_ui.personal.MacroCommands.tryHandle(context, goal)
             ?.let { return it }
+        // Show-me-how (v19) before feature explain: "wallpaper kaise
+        // badlu sikhao" is a lesson request, not a feature question.
+        // The gate is teach-intent AND a known topic, so a plain
+        // "wifi on kar do" (do it for me) is never hijacked into a
+        // lesson, and a teach request about an unknown topic falls
+        // through to the feature/agent lanes unchanged.
+        guidedTeach(context.applicationContext, goal)?.let { return it }
+        // Game Hindi Dub before feature enable: "game commentary chalu
+        // karo" contains the Screen Commentary alias "commentary" plus
+        // an enable word, so FeatureCommands would start plain
+        // commentary and the dub mode would never engage. A parsed
+        // GameDub step is unambiguous — run the plan as parsed.
+        if ("dub" in goal.lowercase() || "game commentary" in goal.lowercase()) {
+            val early = NaturalCommandParser.parse(goal)
+            if (early is CommandParse.Plan &&
+                early.steps.any { it is CommandStep.GameDub }
+            ) {
+                return executePlan(context.applicationContext, early.steps)
+            }
+        }
         // Feature questions/commands first ("tumhare andar kya-kya hai",
         // "Edge Light kya hai", "use on kar do") — answered from the real
         // feature registry, never invented by a model.
@@ -220,6 +240,172 @@ object NaturalCommandExecutor {
         is CommandStep.DescribeScreen -> describeScreen(context, step.focus, step.picture)
         is CommandStep.Commentary -> commentary(context, step.on)
         is CommandStep.CameraVision -> cameraVision(context, step.question)
+        CommandStep.AiNews -> aiNews()
+        CommandStep.VideoEdit -> videoEdit(context)
+        CommandStep.GameDub -> gameDub(context)
+        is CommandStep.OpenInternalScreen -> openInternalScreen(context, step.screen)
+    }
+
+    // --- v19 show-me-how (guided) ------------------------------------------
+    // Iris opens the right Settings page and rings the control; the
+    // user's own finger taps. The overlay-permission page is opened
+    // ONLY after an explicit yes (silence is a no, broker rule).
+
+    private suspend fun guidedTeach(context: Context, goal: String): String? {
+        if (!com.aura.aura_ui.guided.GuidedTopics.isTeachRequest(goal)) return null
+        val topic = com.aura.aura_ui.guided.GuidedTopics.match(goal) ?: return null
+        status(AgentStatusRegistry.Kind.WORK, "Sikha rahi hoon: ${topic.title}")
+        val result = com.aura.aura_ui.guided.GuidedMode.showMeHow(context, topic)
+        if (result is com.aura.aura_ui.guided.GuidedMode.Result.NeedsOverlayPermission) {
+            status(AgentStatusRegistry.Kind.HOLD, "Permission page kholun?")
+            val yes = confirmViaAskUser(AskUserBroker.shared, CONFIRM_TIMEOUT_MS)(
+                "Ghaira dikhane ke liye \"Display over other apps\" permission " +
+                    "ka page kholun?",
+            )
+            if (!yes) {
+                status(AgentStatusRegistry.Kind.HOLD, "Guided: permission page nahi khola")
+                return result.spoken + " Theek hai, permission page nahi khola — " +
+                    "kadam upar bata diye hain, wahi se kar lo."
+            }
+            val opened = runCatching {
+                context.startActivity(result.permissionIntent)
+            }.isSuccess
+            status(
+                if (opened) AgentStatusRegistry.Kind.HOLD else AgentStatusRegistry.Kind.DONE,
+                if (opened) "Permission page khul gaya" else "Permission page nahi khula",
+            )
+            return result.spoken + if (opened) {
+                " Permission page khol diya hai — wahan Iris ke liye " +
+                    "\"Display over other apps\" ON karke wapas aao, phir dobara " +
+                    "bolo, ghaira dikha dungi."
+            } else {
+                " Permission page khul nahi paya — Settings → Check " +
+                    "Permissions se \"Display over other apps\" ON kar do."
+            }
+        }
+        status(AgentStatusRegistry.Kind.DONE, "Guided: ${topic.title}")
+        return result.spoken
+    }
+
+    // --- v19 AI khabar / video edit / game dub / Agent-tab screens ---------
+
+    /**
+     * "Aaj ki AI khabar batao": fetch the AI/tech digest (Google News
+     * RSS via newsroom.AiNewsFetcher, no key) and speak it with its
+     * pakki/reported/hype labels. Failure is said plainly; stale news
+     * is never dressed up as today's.
+     */
+    private suspend fun aiNews(): StepOutcome {
+        status(AgentStatusRegistry.Kind.SEARCH, "AI ki taaza khabar dhoondh rahi hoon…")
+        val result = com.aura.aura_ui.newsroom.AiNewsFetcher().fetchDigest()
+        return when (result) {
+            is com.aura.aura_ui.newsroom.AiNewsResult.Success -> {
+                status(
+                    AgentStatusRegistry.Kind.DONE,
+                    "AI khabar mil gayi — ${result.digest.items.size} khabrein",
+                )
+                StepOutcome(
+                    true,
+                    com.aura.aura_ui.newsroom.AiNewsDigest.formatForVoice(
+                        result.digest,
+                        System.currentTimeMillis(),
+                    ),
+                )
+            }
+            is com.aura.aura_ui.newsroom.AiNewsResult.Failure -> {
+                AgentLogger.Auto.d("$TAG ai news fetch failed: ${result.reason}")
+                status(AgentStatusRegistry.Kind.HOLD, "AI khabar nahi mil payi")
+                StepOutcome(false, com.aura.aura_ui.newsroom.AiNewsDigest.UNAVAILABLE_REPLY)
+            }
+        }
+    }
+
+    /** "Video edit karo": open Iris's editor; picking/export/share are the user's. */
+    private fun videoEdit(context: Context): StepOutcome {
+        status(AgentStatusRegistry.Kind.WORK, "Video Auto-Edit khol rahi hoon…")
+        return runCatching {
+            com.aura.aura_ui.videoedit.VideoEditActivity.open(context)
+            StepOutcome(
+                true,
+                "Video Auto-Edit khol diya — wahan apna video chuno. Silence " +
+                    "cut, 9:16 Shorts crop aur captions wahi honge; export aur " +
+                    "share tumhare confirmation se hi hoga, main khud kuch " +
+                    "post nahi karungi.",
+            )
+        }.getOrElse {
+            status(AgentStatusRegistry.Kind.HOLD, "Video Auto-Edit nahi khula")
+            StepOutcome(
+                false,
+                "Video edit screen khul nahi payi (${it.message}). Dobara " +
+                    "bolo \"video edit karo\" — main jhootha \"khol diya\" " +
+                    "nahi bolungi.",
+            )
+        }
+    }
+
+    /**
+     * "Game dubbing chalu karo": Screen Commentary in Hindi-dub andaaz,
+     * game audio ducking requested (the game decides whether to obey —
+     * the start line says so). Same stop phrase as commentary.
+     */
+    private fun gameDub(context: Context): StepOutcome {
+        val reply = com.aura.aura_ui.livevision.ScreenCommentary.start(
+            context,
+            com.aura.aura_ui.livevision.ScreenCommentary.Mode.GAME_DUB_HINDI,
+            duckGameAudio = true,
+        )
+        val running = com.aura.aura_ui.livevision.ScreenCommentary.isRunning
+        status(
+            if (running) AgentStatusRegistry.Kind.WORK else AgentStatusRegistry.Kind.HOLD,
+            if (running) "Game Hindi dub on" else "Game Hindi dub nahi chala",
+        )
+        return StepOutcome(true, reply)
+    }
+
+    /**
+     * World Monitor / File Tools / Background Jobs have no activity of
+     * their own — they live in the Agent tab. Foreground Iris so the
+     * user is one tap away, and say plainly that the screen itself
+     * opens from there; never claim it opened by voice.
+     */
+    private fun openInternalScreen(context: Context, screen: InternalScreen): StepOutcome {
+        val detail = when (screen) {
+            InternalScreen.WORLD_MONITOR ->
+                "Wahan duniya ki khabrein nakshay par dikhti hain — jis " +
+                    "khabar mein jagah ka naam nahi, woh alag list mein " +
+                    "rehti hai, nakli bindu nahi banta."
+            InternalScreen.FILE_TOOLS ->
+                "Wahan apna folder chuno — organize, duplicate aur badi " +
+                    "files wahi milengi, aur har move/delete tumhare " +
+                    "confirmation se hi hoga."
+            InternalScreen.BACKGROUND_JOBS ->
+                "Wahan apna background research job banao — job tum " +
+                    "banaoge tabhi chalega, pause/delete kabhi bhi kar " +
+                    "sakte ho."
+        }
+        val foregrounded = runCatching {
+            context.startActivity(
+                Intent(context, com.aura.aura_ui.MainActivity::class.java)
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                    ),
+            )
+        }.isSuccess
+        status(
+            AgentStatusRegistry.Kind.HOLD,
+            "${screen.displayName}: Agent tab se kholo",
+        )
+        return StepOutcome(
+            true,
+            (if (foregrounded) {
+                "Iris saamne le aayi hoon — "
+            } else {
+                ""
+            }) + "${screen.displayName} voice se seedha nahi khulta, ye " +
+                "Agent tab ke andar hai: Agent tab → ${screen.displayName} " +
+                "khol lo. $detail",
+        )
     }
 
     // --- v18 live vision ---------------------------------------------------

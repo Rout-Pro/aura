@@ -45,22 +45,47 @@ class CameraEngine(private val context: Context) {
     private var sensorOrientation: Int = 90
     private var captureCallback: ((Bitmap?) -> Unit)? = null
 
+    /**
+     * Open generation: close() during the async openCamera must win.
+     * Without it, onOpened arrived after close and left the camera
+     * running with no preview on screen — background camera, exactly
+     * what Camera Vision promises never happens.
+     */
+    @Volatile private var generation: Long = 0L
+    @Volatile private var starting: Boolean = false
+
     /** Open the back camera and preview into [textureView]. */
     @SuppressLint("MissingPermission") // permission gated by the screen flow
     fun start(textureView: TextureView, onError: (String) -> Unit) {
-        if (isOpen) return
+        // isOpen only flips in onConfigured; a second start() during the
+        // async open leaked a thread/reader pair per call.
+        synchronized(this) {
+            if (isOpen || starting) return
+            starting = true
+        }
+        val gen = ++generation
+        try {
+            startLocked(textureView, onError, gen)
+        } catch (e: Exception) {
+            starting = false
+            onError("Camera khul nahi paya: ${e.message}")
+            close()
+        }
+    }
+
+    private fun startLocked(textureView: TextureView, onError: (String) -> Unit, gen: Long) {
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
-            ?: run { onError("Camera service is phone par nahi mili."); return }
+            ?: run { starting = false; onError("Camera service is phone par nahi mili."); return }
         val cameraId = runCatching {
             manager.cameraIdList.firstOrNull { id ->
                 manager.getCameraCharacteristics(id)
                     .get(CameraCharacteristics.LENS_FACING) ==
                     CameraCharacteristics.LENS_FACING_BACK
             } ?: manager.cameraIdList.firstOrNull()
-        }.getOrNull() ?: run { onError("Is phone par camera nahi mila."); return }
+        }.getOrNull() ?: run { starting = false; onError("Is phone par camera nahi mila."); return }
 
         val characteristics = runCatching { manager.getCameraCharacteristics(cameraId) }
-            .getOrElse { onError("Camera ki jaankari nahi mili."); return }
+            .getOrElse { starting = false; onError("Camera ki jaankari nahi mili."); return }
         sensorOrientation =
             characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
         val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
@@ -113,21 +138,30 @@ class CameraEngine(private val context: Context) {
         runCatching {
             manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
+                    if (gen != generation) {
+                        // close() won the race: never keep this camera.
+                        camera.close()
+                        return
+                    }
                     device = camera
-                    createSession(camera, surface, imageReader.surface, onError)
+                    createSession(camera, surface, imageReader.surface, onError, gen)
                 }
 
                 override fun onDisconnected(camera: CameraDevice) {
                     camera.close()
-                    isOpen = false
-                    onError("Camera disconnect ho gaya — dobara kholo.")
+                    if (gen == generation) {
+                        close()
+                        onError("Camera disconnect ho gaya — dobara kholo.")
+                    }
                 }
 
                 override fun onError(camera: CameraDevice, error: Int) {
                     camera.close()
-                    isOpen = false
-                    onError("Camera khul nahi paya (error $error). Koi aur app " +
-                        "camera use kar raha ho to use band karke try karo.")
+                    if (gen == generation) {
+                        close()
+                        onError("Camera khul nahi paya (error $error). Koi aur app " +
+                            "camera use kar raha ho to use band karke try karo.")
+                    }
                 }
             }, bgHandler)
         }.onFailure {
@@ -142,14 +176,20 @@ class CameraEngine(private val context: Context) {
         preview: Surface,
         still: Surface,
         onError: (String) -> Unit,
+        gen: Long,
     ) {
         @Suppress("DEPRECATION")
         camera.createCaptureSession(
             listOf(preview, still),
             object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(s: CameraCaptureSession) {
+                    if (gen != generation) {
+                        s.close()
+                        return
+                    }
                     session = s
                     isOpen = true
+                    starting = false
                     runCatching {
                         val request = camera
                             .createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
@@ -167,7 +207,10 @@ class CameraEngine(private val context: Context) {
                 }
 
                 override fun onConfigureFailed(s: CameraCaptureSession) {
-                    onError("Camera preview configure nahi hua — dobara try karo.")
+                    if (gen == generation) {
+                        close()
+                        onError("Camera preview configure nahi hua — dobara try karo.")
+                    }
                 }
             },
             handler,
@@ -183,7 +226,15 @@ class CameraEngine(private val context: Context) {
             callback(null)
             return
         }
-        captureCallback = callback
+        synchronized(this) {
+            if (captureCallback != null) {
+                // One capture at a time: overwriting the callback orphaned
+                // the first caller forever.
+                callback(null)
+                return
+            }
+            captureCallback = callback
+        }
         runCatching {
             val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
                 .apply {
@@ -202,8 +253,12 @@ class CameraEngine(private val context: Context) {
     }
 
     fun close() {
+        generation++
+        starting = false
         isOpen = false
+        val pending = captureCallback
         captureCallback = null
+        pending?.invoke(null)
         runCatching { session?.close() }
         session = null
         runCatching { device?.close() }

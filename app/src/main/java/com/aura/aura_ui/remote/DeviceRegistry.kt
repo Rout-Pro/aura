@@ -14,6 +14,11 @@ import com.google.firebase.firestore.SetOptions
 import com.google.firebase.installations.FirebaseInstallations
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
+import com.aura.aura_ui.data.preferences.safeLong
+import com.aura.aura_ui.data.preferences.safeString
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.TimeZone
 import javax.inject.Inject
@@ -52,12 +57,23 @@ class DeviceRegistry @Inject constructor(
      * - The launch counter increments even when the write is throttled, so `launches` counts
      *   launches, not writes.
      */
+    private val reportMutex = Mutex()
+
     suspend fun reportLaunch() {
+        if (!reportMutex.tryLock()) return
+        try {
+            reportLaunchLocked()
+        } finally {
+            reportMutex.unlock()
+        }
+    }
+
+    private suspend fun reportLaunchLocked() {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val versionCode = BuildConfig.VERSION_CODE.toLong()
 
-            val launches = prefs.getLong(KEY_LAUNCHES, 0L) + 1L
+            val launches = (prefs.safeLong(KEY_LAUNCHES, 0L) + 1L).coerceAtLeast(1L)
             prefs.edit().putLong(KEY_LAUNCHES, launches).apply()
             if (!DiagnosticsStore.isEnabled(context)) return
 
@@ -70,26 +86,26 @@ class DeviceRegistry @Inject constructor(
             // deliberately excluded: they change only on reinstall/sign-in,
             // and sign-in changes the email half. When nothing local changed
             // and the daily interval has not passed, there is nothing to do.
-            val localFp = localFingerprint()
-            val lastReportMs = prefs.getLong(KEY_LAST_REPORT_MS, 0L)
+            val localFp = hashFingerprint(localFingerprint())
+            val lastReportMs = prefs.safeLong(KEY_LAST_REPORT_MS, 0L)
             val throttled = !shouldReport(
                 diagnosticsEnabled = true,
                 nowMs = System.currentTimeMillis(),
                 lastReportMs = lastReportMs,
-                lastReportedVersionCode = prefs.getLong(KEY_LAST_VERSION_CODE, -1L),
+                lastReportedVersionCode = prefs.safeLong(KEY_LAST_VERSION_CODE, -1L),
                 currentVersionCode = versionCode,
-                rowChanged = prefs.getString(KEY_LOCAL_FINGERPRINT, null) != localFp,
+                rowChanged = prefs.safeString(KEY_LOCAL_FINGERPRINT, null) != localFp,
             )
             if (throttled) return
 
             // FirebaseAuth persists the account, so the uid is stable for the life of the install
             // and the same document is updated on every report.
             val auth = FirebaseAuth.getInstance()
-            val uid = (auth.currentUser ?: auth.signInAnonymously().await().user)?.uid
+            val uid = (auth.currentUser ?: withTimeoutOrNull(NETWORK_TIMEOUT_MS) { auth.signInAnonymously().await().user })?.uid
                 ?: return
 
-            val installId = runCatching { FirebaseInstallations.getInstance().id.await() }
-                .getOrDefault("")
+            val installId = runCatching { withTimeoutOrNull(NETWORK_TIMEOUT_MS) { FirebaseInstallations.getInstance().id.await() } }
+                .getOrDefault(null) ?: ""
 
             // Everything except the counters, so a real change is reported at once.
             val stable = linkedMapOf<String, Any>(
@@ -115,15 +131,17 @@ class DeviceRegistry @Inject constructor(
                 "locale" to Locale.getDefault().toString().take(32),
                 "timeZone" to TimeZone.getDefault().id.take(64),
             )
-            val fingerprint = "$uid|$stable"
+            // Hashed: the raw fingerprint embeds email + display name and
+            // must not sit in plaintext prefs.
+            val fingerprint = hashFingerprint("$uid|$stable")
 
             val allowed = shouldReport(
                 diagnosticsEnabled = true,
                 nowMs = System.currentTimeMillis(),
-                lastReportMs = prefs.getLong(KEY_LAST_REPORT_MS, 0L),
-                lastReportedVersionCode = prefs.getLong(KEY_LAST_VERSION_CODE, -1L),
+                lastReportMs = prefs.safeLong(KEY_LAST_REPORT_MS, 0L),
+                lastReportedVersionCode = prefs.safeLong(KEY_LAST_VERSION_CODE, -1L),
                 currentVersionCode = versionCode,
-                rowChanged = prefs.getString(KEY_FINGERPRINT, null) != fingerprint,
+                rowChanged = prefs.safeString(KEY_FINGERPRINT, null) != fingerprint,
             )
             if (!allowed) return
 
@@ -138,14 +156,14 @@ class DeviceRegistry @Inject constructor(
             // change). Instead of paying a read to find out, remember which uid we created and,
             // if a create is refused because the document already exists (the same Google account
             // on a reinstall), write again without it.
-            if (prefs.getString(KEY_CREATED_UID, null) == uid) {
-                docRef.set(row, SetOptions.merge()).await()
+            if (prefs.safeString(KEY_CREATED_UID, null) == uid) {
+                withTimeoutOrNull(NETWORK_TIMEOUT_MS) { docRef.set(row, SetOptions.merge()).await() }
             } else {
                 try {
-                    docRef.set(row + ("firstSeen" to FieldValue.serverTimestamp()), SetOptions.merge()).await()
+                    withTimeoutOrNull(NETWORK_TIMEOUT_MS) { docRef.set(row + ("firstSeen" to FieldValue.serverTimestamp()), SetOptions.merge()).await() }
                 } catch (e: FirebaseFirestoreException) {
                     if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
-                    docRef.set(row, SetOptions.merge()).await()
+                    withTimeoutOrNull(NETWORK_TIMEOUT_MS) { docRef.set(row, SetOptions.merge()).await() }
                 }
                 prefs.edit().putString(KEY_CREATED_UID, uid).apply()
             }
@@ -167,9 +185,13 @@ class DeviceRegistry @Inject constructor(
      * Email comes from the locally persisted Firebase user (a disk-backed
      * read, no network); everything else is Build/prefs/locale.
      */
+    private fun hashFingerprint(raw: String): String =
+        MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
     private fun localFingerprint(): String {
         val email = runCatching { FirebaseAuth.getInstance().currentUser?.email.orEmpty() }
-            .getOrDefault("")
+            .getOrDefault(null) ?: ""
         return listOf(
             DeviceIdentity.deviceHash(context) ?: "",
             email.take(128),
@@ -197,5 +219,6 @@ class DeviceRegistry @Inject constructor(
         private const val KEY_FINGERPRINT = "row_fingerprint"
         private const val KEY_LOCAL_FINGERPRINT = "local_row_fingerprint"
         private const val KEY_CREATED_UID = "created_uid"
+        private const val NETWORK_TIMEOUT_MS = 30_000L
     }
 }

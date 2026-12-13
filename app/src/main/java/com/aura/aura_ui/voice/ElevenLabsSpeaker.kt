@@ -154,6 +154,13 @@ object ElevenLabsSpeaker {
     private const val TAG = "ElevenLabsSpeaker"
     private const val MODEL = "eleven_multilingual_v2"
     private const val MAX_CHUNK_CHARS = 1500
+    /** First chunk cap: one short sentence downloads fast, so speech starts sooner. */
+    private const val FIRST_CHUNK_CHARS = 280
+    /** Prefetched sentence downloads kept warm; beyond this, prefetch is skipped. */
+    private const val MAX_PREFETCH = 4
+    private const val MAX_AUDIO_BYTES = 25 * 1024 * 1024
+    /** ~30k chars of speech; beyond this the caller is not a reply. */
+    private const val MAX_CHUNKS = 20
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -163,6 +170,14 @@ object ElevenLabsSpeaker {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "elevenlabs-play") }
     private val generation = AtomicInteger()
     @Volatile private var player: MediaPlayer? = null
+
+    /**
+     * Sentence downloads warmed by [prefetch] while the previous sentence
+     * plays (streaming-reply pipeline). Keyed by voice+speed+text; [speak]
+     * consumes an entry instead of downloading again, [stop] discards all.
+     */
+    private val prefetched =
+        java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.Future<File>>()
 
     fun speak(
         context: Context,
@@ -185,6 +200,9 @@ object ElevenLabsSpeaker {
         val apiKey = ElevenLabsSettings.apiKey(app) ?: return false
         val voiceId = voiceIdOverride?.takeIf { it.isNotBlank() }
             ?: ElevenLabsSettings.voiceId(app)
+        // The id goes into the URL path: a custom id with '/' or '..' must
+        // not reshape the request.
+        if (!voiceId.matches(Regex("[A-Za-z0-9_-]+"))) return false
         val chunks = chunk(text)
         if (chunks.isEmpty()) return false
         val gen = generation.incrementAndGet()
@@ -197,8 +215,11 @@ object ElevenLabsSpeaker {
         worker.execute {
             var playedAny = false
             var failure: String? = null
+            // Stale queued utterance: do not even download (wasted quota +
+            // leaked temp file) for speech nobody will hear.
+            if (gen != generation.get()) return@execute
             try {
-                var next = fetch.submit<File> { download(app, chunks[0], voiceId, apiKey, speed) }
+                var next = obtain(app, chunks[0], voiceId, apiKey, speed)
                 for (i in chunks.indices) {
                     if (gen != generation.get()) return@execute
                     val file = try {
@@ -209,7 +230,7 @@ object ElevenLabsSpeaker {
                     }
                     if (i + 1 < chunks.size) {
                         val upcoming = chunks[i + 1]
-                        next = fetch.submit<File> { download(app, upcoming, voiceId, apiKey, speed) }
+                        next = obtain(app, upcoming, voiceId, apiKey, speed)
                     }
                     if (gen != generation.get()) {
                         file.delete()
@@ -224,11 +245,17 @@ object ElevenLabsSpeaker {
                     }
                     file.delete()
                     if (!ok) {
-                        if (gen != generation.get()) return@execute
+                        if (gen != generation.get()) {
+                            discard(next)
+                            return@execute
+                        }
                         failure = "ElevenLabs audio could not be played"
                         break
                     }
+                    if (i == chunks.lastIndex) break
                 }
+                // Prefetched-but-unplayed chunk (failure path): delete its file.
+                if (failure != null) discard(next)
             } catch (t: Throwable) {
                 failure = reasonOf(t)
             }
@@ -252,6 +279,56 @@ object ElevenLabsSpeaker {
     fun stop() {
         generation.incrementAndGet()
         stopPlayer()
+        // Warmed downloads belong to the utterance just cancelled; delete the
+        // files instead of leaking them in cacheDir.
+        prefetched.values.forEach { discard(it) }
+        prefetched.clear()
+    }
+
+    /**
+     * Warm the download for [text] (one sentence) ahead of its turn, so the
+     * sentence pipeline has audio ready when the previous sentence ends.
+     * Best-effort and silent: no key / offline / cache full simply means
+     * [speak] downloads it in its turn, exactly as before.
+     */
+    fun prefetch(
+        context: Context,
+        text: String,
+        speed: Float = 1.0f,
+        voiceIdOverride: String? = null,
+    ) {
+        val app = context.applicationContext
+        if (!ElevenLabsSettings.isActive(app) || !hasNetwork(app)) return
+        val apiKey = ElevenLabsSettings.apiKey(app) ?: return
+        val voiceId = voiceIdOverride?.takeIf { it.isNotBlank() }
+            ?: ElevenLabsSettings.voiceId(app)
+        if (!voiceId.matches(Regex("[A-Za-z0-9_-]+"))) return
+        val clean = chunk(text).singleOrNull() ?: return
+        if (prefetched.size >= MAX_PREFETCH) return
+        prefetched.putIfAbsent(prefetchKey(voiceId, speed, clean), fetch.submit<File> {
+            download(app, clean, voiceId, apiKey, speed)
+        })
+    }
+
+    private fun prefetchKey(voiceId: String, speed: Float, text: String): String =
+        "$voiceId|$speed|${text.length}|${text.hashCode()}"
+
+    /** Prefetched download for [chunk] if one was warmed, else a fresh download. */
+    private fun obtain(
+        app: Context,
+        chunk: String,
+        voiceId: String,
+        apiKey: String,
+        speed: Float,
+    ): java.util.concurrent.Future<File> =
+        prefetched.remove(prefetchKey(voiceId, speed, chunk))
+            ?: fetch.submit<File> { download(app, chunk, voiceId, apiKey, speed) }
+
+    /** Delete a prefetched chunk file we will never play. */
+    private fun discard(future: java.util.concurrent.Future<File>) {
+        fetch.execute {
+            runCatching { future.get(65, TimeUnit.SECONDS).delete() }
+        }
     }
 
     private fun hasNetwork(context: Context): Boolean {
@@ -367,8 +444,15 @@ object ElevenLabsSpeaker {
                     }
                 )
             }
-            val bytes = response.body?.bytes()
+            val body = response.body
                 ?: throw IllegalStateException("ElevenLabs returned no audio")
+            if (body.contentLength() > MAX_AUDIO_BYTES) {
+                throw IllegalStateException("ElevenLabs audio too large")
+            }
+            val bytes = body.bytes()
+            if (bytes.size > MAX_AUDIO_BYTES) {
+                throw IllegalStateException("ElevenLabs audio too large")
+            }
             if (bytes.isEmpty()) throw IllegalStateException("ElevenLabs returned empty audio")
             val file = File.createTempFile("elevenlabs-", ".mp3", context.cacheDir)
             file.writeBytes(bytes)
@@ -393,24 +477,49 @@ object ElevenLabsSpeaker {
         return "ElevenLabs unavailable"
     }
 
-    /** Sentence-aware chunks under the API's per-request limit; markdown stripped. */
-    private fun chunk(text: String): List<String> {
-        val clean = text.replace(Regex("[*_#`>|]+"), " ").replace(Regex("\\s+"), " ").trim()
-        if (clean.isEmpty()) return emptyList()
-        if (clean.length <= MAX_CHUNK_CHARS) return listOf(clean)
+    /**
+     * Sentence-packed chunks under the API's per-request limit; markdown stripped.
+     * The first chunk is capped small ([FIRST_CHUNK_CHARS]) so the first
+     * sentence starts speaking after a short download while [speak] prefetches
+     * the rest behind playback — a long reply no longer waits for one giant
+     * download before making a sound.
+     */
+    internal fun chunk(text: String): List<String> {
+        val sentences = SentenceSplitter.splitAll(text)
+        if (sentences.isEmpty()) return emptyList()
         val out = mutableListOf<String>()
-        var rest = clean
-        while (rest.length > MAX_CHUNK_CHARS) {
-            val window = rest.substring(0, MAX_CHUNK_CHARS)
-            val cut = maxOf(
-                window.lastIndexOf(". "), window.lastIndexOf("! "),
-                window.lastIndexOf("? "), window.lastIndexOf("। "),
-                window.lastIndexOf(' '),
-            ).takeIf { it > MAX_CHUNK_CHARS / 2 } ?: MAX_CHUNK_CHARS
-            out += rest.substring(0, cut).trim()
-            rest = rest.substring(cut).trim()
+        var current = StringBuilder()
+        fun cap() = if (out.isEmpty()) FIRST_CHUNK_CHARS else MAX_CHUNK_CHARS
+        fun flushCurrent() {
+            if (current.isNotEmpty()) {
+                out += current.toString()
+                current = StringBuilder()
+            }
         }
-        if (rest.isNotEmpty()) out += rest
-        return out
+        for (sentence in sentences) {
+            // A single sentence over the hard cap is cut at clause/word breaks.
+            var rest = sentence
+            while (rest.length > MAX_CHUNK_CHARS) {
+                flushCurrent()
+                val window = rest.substring(0, MAX_CHUNK_CHARS)
+                val cut = maxOf(
+                    window.lastIndexOf(". "), window.lastIndexOf("! "),
+                    window.lastIndexOf("? "), window.lastIndexOf("। "),
+                    window.lastIndexOf(' '),
+                ).takeIf { it > MAX_CHUNK_CHARS / 2 } ?: MAX_CHUNK_CHARS
+                out += rest.substring(0, cut).trim()
+                rest = rest.substring(cut).trim()
+            }
+            if (current.isNotEmpty() && current.length + 1 + rest.length > cap()) {
+                flushCurrent()
+            }
+            if (current.isNotEmpty()) current.append(' ')
+            current.append(rest)
+        }
+        flushCurrent()
+        if (out.size > MAX_CHUNKS) {
+            Log.w(TAG, "text truncated to $MAX_CHUNKS chunks for speech")
+        }
+        return out.take(MAX_CHUNKS)
     }
 }

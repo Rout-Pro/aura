@@ -9,6 +9,7 @@ import io.modelcontextprotocol.kotlin.sdk.shared.serializeMessage
 import io.modelcontextprotocol.kotlin.sdk.types.JSONRPCMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
@@ -59,6 +60,13 @@ class WebRtcMcpTransport(
         webRtcTransport.onDisconnected = {
             synchronized(readBuffer) { readBuffer.clear() }
             closeHandler?.invoke()
+            // The client is gone: cancel the session scope so an in-flight tool call
+            // stops driving the phone for a PC that is no longer there, and the SDK
+            // session coroutine does not linger until the next client replaces it.
+            // (On replacement this fires for the OLD transport/scope before the new
+            // session is bound — see WebRtcTransport.promote — so it cannot cancel
+            // the incoming client's scope.)
+            scope.cancel()
         }
     }
 

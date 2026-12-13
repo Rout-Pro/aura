@@ -202,6 +202,32 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Share-to-Iris (v19, sharein/): Iris in every app's share sheet.
+             Arrival alone does nothing — ShareReceiveActivity captures the
+             payload into Iris's private inbox and asks the user what to do
+             (summarise / remember / OCR / task). Exported because the system
+             share sheet launches it; the payload is treated as untrusted. -->
+        <activity
+            android:name=".sharein.ShareReceiveActivity"
+            android:exported="true"
+            android:label="Iris"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop">
+            <intent-filter android:label="Iris">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/html" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter android:label="Iris">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         
 <!-- Invisible instant-finish activity that turns the display ON when an
              automation run starts against a dark phone (setTurnScreenOn path —
@@ -231,6 +257,16 @@
              capture only on the user's tap. Not exported. -->
         <activity
             android:name=".livevision.CameraVisionActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true" />
+
+        <!-- v19 Video Auto-Edit: voice entry ("video edit karo") into the
+             editor screen; the user picks the video there and export/share
+             stay behind their confirmation. Not exported. -->
+        <activity
+            android:name=".videoedit.VideoEditActivity"
             android:exported="false"
             android:label="@string/app_name"
             android:launchMode="singleTop"

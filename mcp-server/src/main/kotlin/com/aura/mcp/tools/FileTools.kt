@@ -83,6 +83,9 @@ private fun Server.registerFindFiles(bridge: FilesBridge) {
                             "(Settings > Apps > Iris > Permissions), then stop."
                     FileSearchResult.STATUS_INVALID_KIND ->
                         "Retry with kind = image, video, audio, document, or any."
+                    FileSearchResult.STATUS_QUERY_FAILED ->
+                        "The media search itself failed on the phone. Retry once; if it " +
+                            "fails again, tell the user — do not claim the file does not exist."
                     else ->
                         if (r.files.isEmpty()) {
                             "No match. Broaden the query, or ask the user where the file is."
@@ -94,7 +97,8 @@ private fun Server.registerFindFiles(bridge: FilesBridge) {
         }
         CallToolResult(
             content = listOf(TextContent(payload.toString())),
-            isError = r.status == FileSearchResult.STATUS_PERMISSION_DENIED,
+            isError = r.status == FileSearchResult.STATUS_PERMISSION_DENIED ||
+                r.status == FileSearchResult.STATUS_QUERY_FAILED,
         )
     }
 }

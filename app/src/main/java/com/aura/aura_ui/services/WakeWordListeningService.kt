@@ -165,7 +165,7 @@ class WakeWordListeningService : Service() {
             // Not fatal: the wake word simply stays off until something starts us from a
             // foreground-eligible state (opening the app, or the Settings toggle).
             Log.w(TAG, "wake word unavailable in this state — stopping without crashing")
-            instance = null
+            if (instance === this) instance = null
             stopSelf()
             return
         }
@@ -186,13 +186,18 @@ class WakeWordListeningService : Service() {
      * propagates out of onCreate and takes the whole process down — the app died on roughly every
      * other cold start. Degrade to "no wake word" instead.
      */
-    private fun startForegroundSafely(): Boolean = try {
-        startForeground(NOTIFICATION_ID, createNotification(false))
-        true
-    } catch (e: Exception) {
-        Log.w(TAG, "startForeground(microphone) rejected: ${e.message}")
-        false
-    }
+    private fun startForegroundSafely(): Boolean =
+        // Compat helper narrows the microphone type away when RECORD_AUDIO
+        // is not granted (Android 14+ rejects the claim otherwise) and
+        // falls back to specialUse instead of dying.
+        with(ForegroundServiceCompat) {
+            startForegroundSafely(
+            notificationId = NOTIFICATION_ID,
+            notification = createNotification(false),
+            declaredTypes = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            )
+        }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d(TAG, "onStartCommand: action=${intent?.action}, isEnabled=$isWakeWordEnabled")
@@ -235,8 +240,10 @@ class WakeWordListeningService : Service() {
         
         disableWakeWord(persist = false)
         releaseWakeLock()
+        watchdogJob?.cancel()
+        watchdogJob = null
         serviceScope.cancel()
-        instance = null
+        if (instance === this) instance = null
         
         Log.i(TAG, "WakeWordListeningService destroyed")
     }

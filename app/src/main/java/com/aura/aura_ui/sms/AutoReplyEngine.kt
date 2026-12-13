@@ -25,16 +25,18 @@ object AutoReplyEngine {
         val now = System.currentTimeMillis()
         val last = SmsConfig.lastAutoReplyAt(sender)
         if (last > 0L && now - last < cooldownMs) {
-            Log.i(TAG, "cooldown active for $sender")
+            Log.i(TAG, "auto-reply cooldown active")
             return
         }
 
         val prefix = SmsConfig.replyPrefix
         val text = if (prefix.isBlank()) rule.reply else "$prefix ${rule.reply}"
+        // Mark BEFORE sending: if the process dies mid-send, the cooldown
+        // still prevents a duplicate auto-reply on the next matching SMS.
+        SmsConfig.markAutoReply(sender, now)
         val result = SmsSender.send(context, sender, text)
         if (result.success) {
-            SmsConfig.markAutoReply(sender, now)
-            Log.i(TAG, "auto-replied to $sender for keyword '${rule.keyword}'")
+            Log.i(TAG, "auto-reply sent")
         } else {
             Log.w(TAG, "auto-reply failed: ${result.message}")
         }

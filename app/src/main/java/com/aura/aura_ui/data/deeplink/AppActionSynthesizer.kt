@@ -54,13 +54,15 @@ object AppActionSynthesizer {
         val byTemplate = LinkedHashMap<String, DeepLinkEntry>()
 
         for (capability in capabilities) {
-            val template = capability.urlTemplate?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val template = capability.urlTemplate?.trim()
+                ?.takeIf { it.isNotEmpty() && it.length <= 2_048 && it.none { c -> c.isWhitespace() } }
+                ?: continue
             if (byTemplate.containsKey(template)) continue
 
             val scheme = template.substringBefore("://", missingDelimiterValue = "")
-                .takeIf { it.isNotEmpty() && it.none { c -> c == '{' } }
+                .lowercase()
+                .takeIf { DiscoveredLinkSynthesizer.isValidScheme(it) }
                 ?: continue
-            if (scheme.lowercase() in DiscoveredLinkSynthesizer.BLOCKED_SCHEMES) continue
 
             // Everything before the first {slot} is a concrete, openable URI.
             val example = template.substringBefore('{').trimEnd('?', '&', '/')
@@ -72,10 +74,12 @@ object AppActionSynthesizer {
                 uriTemplate = template,
                 scheme = scheme,
                 host = example.substringAfter("://", "").substringBefore('/')
-                    .takeIf { it.isNotEmpty() },
+                    .substringAfter('@').substringBefore(':').lowercase()
+                    .takeIf { DiscoveredLinkSynthesizer.isValidHost(it) },
                 label = labelFor(capability),
                 source = "app_action",
-                requiresConfirmation = isConsequential(capability.name),
+                requiresConfirmation = isConsequential(capability.name) ||
+                    scheme in DiscoveredLinkSynthesizer.CONFIRMATION_SCHEMES,
             )
         }
 
@@ -89,7 +93,8 @@ object AppActionSynthesizer {
             .filter { it.isNotBlank() }
             .joinToString(" ") { it.lowercase() }
             .replaceFirstChar { it.uppercase() }
-        val slots = capability.parameterKeys.filter { it.isNotBlank() }
+        val slots = capability.parameterKeys.filter { it.isNotBlank() }.take(8)
+            .map { it.take(40) }
         return if (slots.isEmpty()) verb else "$verb (${slots.joinToString(", ")})"
     }
 

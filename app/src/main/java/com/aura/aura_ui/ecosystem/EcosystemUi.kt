@@ -279,6 +279,31 @@ fun EcoChip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Display-only chip (counts, categories). Unlike [EcoChip] it is not
+ * clickable, so it never looks like a dead button.
+ */
+@Composable
+fun EcoInfoChip(label: String) {
+    Box(
+        modifier = Modifier
+            .clip(LiquidGlass.ShapePill)
+            .background(Color(0x14FFFFFF))
+            .border(1.dp, LiquidGlass.StrokeSoft, LiquidGlass.ShapePill)
+            .padding(horizontal = 13.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            color = LiquidGlass.InkDim,
+            maxLines = 1,
+        )
+    }
+}
+
 /** Decode a local image file off the main thread, downsampled for the list. */
 @Composable
 fun EcoLocalImage(path: String, modifier: Modifier = Modifier) {

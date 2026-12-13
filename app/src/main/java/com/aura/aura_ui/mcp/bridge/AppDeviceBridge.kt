@@ -4,11 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
-import android.util.DisplayMetrics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import android.view.WindowManager
 import com.aura.aura_ui.accessibility.AuraAccessibilityService
 import com.aura.aura_ui.utils.AgentLogger
 import com.aura.mcp.bridge.AppCandidate
@@ -82,7 +80,9 @@ class AppDeviceBridge(
             VolumeDirection.DOWN -> "volume_down"
             VolumeDirection.MUTE -> "mute"
         }
-        return runCatching { svc.executeSystemAction(action) }.isSuccess
+        // executeSystemAction returns the real Boolean result; isSuccess would
+        // report success even when the action was refused (fake success).
+        return runCatching { svc.executeSystemAction(action) }.getOrDefault(false)
     }
 
     override fun getDeviceStatus(): DeviceStatus {

@@ -20,8 +20,9 @@ class PermissionManager(private val logger: Logger) {
 
         private val REQUIRED_PERMISSIONS = buildList {
             add(Manifest.permission.RECORD_AUDIO)
-            add(Manifest.permission.INTERNET)
-            add(Manifest.permission.ACCESS_NETWORK_STATE)
+            // INTERNET / ACCESS_NETWORK_STATE are normal permissions, granted
+            // at install; requesting them at runtime is a no-op that can
+            // still confuse the permission flow.
             // POST_NOTIFICATIONS required for Android 13+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
@@ -65,6 +66,7 @@ class PermissionManager(private val logger: Logger) {
     }
 
     fun requestAllPermissions(activity: Activity) {
+        if (activity.isFinishing || activity.isDestroyed) return
         val permissionsToRequest = mutableListOf<String>()
 
         REQUIRED_PERMISSIONS.forEach { permission ->

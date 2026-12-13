@@ -28,8 +28,8 @@ sealed interface McpServerHealth {
      * @param host always `"LAN"`: the server is reachable only from the phone's local networks
      * @param reachableAddresses the phone's LAN IPv4 addresses (Wi-Fi, hotspot, VPN such as
      *   Tailscale). Updated when the phone changes network.
-     * @param webRtcPin the current pairing PIN. Single use: it changes after each pairing and
-     *   after too many wrong guesses.
+     * @param webRtcPin the current pairing PIN. Single use and short-lived: it changes after
+     *   each pairing, after too many wrong guesses, and on expiry (PinGate.PIN_TTL_MS).
      */
     data class Listening(
         val port: Int,

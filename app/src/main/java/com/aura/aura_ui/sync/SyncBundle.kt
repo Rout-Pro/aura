@@ -163,13 +163,56 @@ object SyncExportLogic {
     fun encodeBundle(bundle: SyncBundle): ByteArray =
         json.encodeToString(serializer<SyncBundle>(), bundle).toByteArray(Charsets.UTF_8)
 
-    /** Null on corrupt/foreign plaintext — caller reports it, applies nothing. */
-    fun decodeBundle(plaintext: ByteArray): SyncBundle? =
-        runCatching {
+    /** Null on corrupt/foreign/poisoned plaintext — caller applies nothing. */
+    fun decodeBundle(plaintext: ByteArray): SyncBundle? {
+        if (plaintext.size > MAX_BUNDLE_BYTES) return null
+        val bundle = runCatching {
             json.decodeFromString(
                 serializer<SyncBundle>(), plaintext.toString(Charsets.UTF_8),
             )
-        }.getOrNull()?.takeIf { it.bundleVersion <= SyncBundle.BUNDLE_VERSION }
+        }.getOrNull() ?: return null
+        if (bundle.bundleVersion !in 1..SyncBundle.BUNDLE_VERSION) return null
+        if (bundle.records.size > MAX_RECORDS || bundle.tasks.size > MAX_TASKS ||
+            bundle.executedActions.size > MAX_LEDGER
+        ) {
+            return null
+        }
+        // Drop individually poisoned entries instead of rejecting the file:
+        // blank/huge ids, negative versions, oversized payloads, and records
+        // whose category the bundle itself does not claim to carry.
+        val claimed = bundle.categories.toSet()
+        val records = bundle.records.filter { r ->
+            r.id.isNotBlank() && r.id.length <= MAX_ID_CHARS &&
+                r.version >= 0L && r.payloadJson.length <= MAX_PAYLOAD_CHARS &&
+                r.category in claimed &&
+                ExportCategory.entries.any { it.name == r.category }
+        }.distinctBy { it.id }
+        val tasks = if (ExportCategory.TASKS.name in claimed) {
+            bundle.tasks.filter { t ->
+                t.id.isNotBlank() && t.id.length <= MAX_ID_CHARS &&
+                    t.title.length <= MAX_TITLE_CHARS && t.detail.length <= MAX_PAYLOAD_CHARS &&
+                    t.version >= 0L
+            }.distinctBy { it.id }
+        } else {
+            emptyList()
+        }
+        val ledger = if (ExportCategory.TASKS.name in claimed) {
+            bundle.executedActions.filter {
+                it.actionId.isNotBlank() && it.actionId.length <= MAX_ID_CHARS * 2
+            }.distinctBy { it.actionId }
+        } else {
+            emptyList()
+        }
+        return bundle.copy(records = records, tasks = tasks, executedActions = ledger)
+    }
+
+    private const val MAX_BUNDLE_BYTES = 16_000_000
+    private const val MAX_RECORDS = 2_000
+    private const val MAX_TASKS = 500
+    private const val MAX_LEDGER = 2_000
+    private const val MAX_ID_CHARS = 128
+    private const val MAX_TITLE_CHARS = 500
+    private const val MAX_PAYLOAD_CHARS = 256_000
 
     /**
      * Classify one incoming record against the local copy. Version is the
@@ -178,7 +221,10 @@ object SyncExportLogic {
      */
     fun classify(local: SyncRecord?, incoming: SyncRecord): RecordVerdict = when {
         local == null -> RecordVerdict.NEW
-        local.contentHash == incoming.contentHash && local.deleted == incoming.deleted ->
+        // Compare payloads, not claimed hashes: a crafted record copying
+        // the local hash over different content must surface as a conflict,
+        // never pass as IDENTICAL.
+        local.payloadJson == incoming.payloadJson && local.deleted == incoming.deleted ->
             RecordVerdict.IDENTICAL
         incoming.version > local.version -> RecordVerdict.INCOMING_NEWER
         incoming.version < local.version -> RecordVerdict.LOCAL_NEWER
@@ -198,7 +244,11 @@ object SyncExportLogic {
             if (incoming.updatedAtEpochMs > local.updatedAtEpochMs) incoming else local
         MemoryConflictPolicy.KEEP_BOTH -> incoming.copy(
             id = incoming.id + "#conflict-" + incoming.originDeviceId.take(8),
-            version = incoming.version + 1,
+            version = if (incoming.version == Long.MAX_VALUE) {
+                incoming.version
+            } else {
+                incoming.version + 1
+            },
         )
     }
 
@@ -226,7 +276,7 @@ object SyncExportLogic {
         for (incoming in bundle.records) {
             val local = localById[incoming.id]
             when (classify(local, incoming)) {
-                RecordVerdict.NEW, RecordVerdict.INCOMING_NEWER -> toApply += incoming
+                RecordVerdict.NEW, RecordVerdict.INCOMING_NEWER -> toApply += stamped(incoming)
                 RecordVerdict.IDENTICAL -> identical++
                 RecordVerdict.LOCAL_NEWER -> localNewer++
                 RecordVerdict.CONFLICT -> {
@@ -236,7 +286,7 @@ object SyncExportLogic {
                             conflicts += RecordDecision(incoming, local, RecordVerdict.CONFLICT)
                         // KEEP_LOCAL / LWW-local: nothing to write.
                         resolved == local -> localNewer++
-                        else -> toApply += resolved
+                        else -> toApply += stamped(resolved)
                     }
                 }
             }

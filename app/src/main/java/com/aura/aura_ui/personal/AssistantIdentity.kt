@@ -43,8 +43,8 @@ object AssistantIdentity {
     @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
-        hydrated = true
         _name.value = read(context)
+        hydrated = true
     }
 
     /** Current name, straight from prefs (safe before [hydrate]). */

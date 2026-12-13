@@ -8,18 +8,8 @@ import com.aura.aura_ui.agent.llm.AgentPerceptionTap
 import com.aura.aura_ui.agent.llm.AgentTraceTap
 import com.aura.mcp.bridge.CaptureResult
 import com.aura.mcp.bridge.ScreenshotBridge
-import kotlinx.coroutines.CoroutineExceptionHandler
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import org.json.JSONObject
 import java.io.File
-import java.util.UUID
 
 /**
  * Forensic logger for the **on-device Koog agent** ([com.aura.aura_ui.agent.AuraAgent]).

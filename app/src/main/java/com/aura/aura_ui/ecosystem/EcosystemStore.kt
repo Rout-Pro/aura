@@ -84,7 +84,6 @@ object EcosystemStore {
     @Synchronized
     fun hydrate(context: Context) {
         if (hydrated) return
-        hydrated = true
         val store = dataStore(context)
         isEncrypted = store.isEncrypted
         _projects.value = store.read(KEY_PROJECTS, serializer<EcoProject>())
@@ -94,9 +93,19 @@ object EcosystemStore {
         _creative.value = store.read(KEY_CREATIVE, serializer<EcoCreative>())
         _documents.value = store.read(KEY_DOCUMENTS, serializer<EcoDocument>())
         _workflows.value = store.read(KEY_WORKFLOWS, serializer<EcoWorkflow>())
-        _runs.value = store.read(KEY_RUNS, serializer<WorkflowRun>())
+        val loadedRuns = store.read(KEY_RUNS, serializer<WorkflowRun>())
+        _runs.value = EcosystemLogic.recoverInterruptedRuns(
+            loadedRuns, System.currentTimeMillis(),
+        )
+        if (_runs.value != loadedRuns) {
+            persist(context, KEY_RUNS, _runs.value, serializer<WorkflowRun>())
+        }
         _links.value = store.read(KEY_LINKS, serializer<EcoGraphLink>())
         _audit.value = store.read(KEY_AUDIT, serializer<EcoAuditEntry>())
+        // Set only after every read succeeded: latching the flag first
+        // would leave the store permanently empty if a read threw, and
+        // the next write would overwrite real data with that emptiness.
+        hydrated = true
     }
 
     private fun dataStore(context: Context): EncryptedJsonStore =

@@ -31,6 +31,15 @@ interface AuraContactDao {
     @Query("DELETE FROM aura_contacts WHERE contactId NOT IN (:activeIds)")
     suspend fun deleteStale(activeIds: List<String>)
 
+    /**
+     * Stale-row sweep by sync stamp instead of an IN list: SQLite caps bound
+     * variables (~999), so [deleteStale] crashes on phones with more
+     * contacts than that. Rows not re-stamped by the latest sync are gone
+     * from the device.
+     */
+    @Query("DELETE FROM aura_contacts WHERE lastSyncedAt < :syncStamp")
+    suspend fun deleteStaleBefore(syncStamp: Long)
+
     @Query("DELETE FROM aura_contacts")
     suspend fun deleteAll()
 

@@ -47,7 +47,27 @@ data class ManifestFilterInfo(
 object DiscoveredLinkSynthesizer {
 
     /** Schemes `open_deeplink` refuses — never worth surfacing. Single source for the bridge too. */
-    val BLOCKED_SCHEMES = setOf("intent", "file", "content", "javascript", "data", "android-app")
+    val BLOCKED_SCHEMES = setOf(
+        "intent", "file", "content", "javascript", "data", "android-app",
+        "blob", "about", "view-source",
+    )
+
+    /** Schemes that contact/call someone: surface only with confirmation. */
+    val CONFIRMATION_SCHEMES = setOf("tel", "sms", "smsto", "mailto", "geo", "market")
+
+    private val SCHEME_REGEX = Regex("^[a-z][a-z0-9+.-]{1,31}$")
+    private val HOST_REGEX = Regex("^[a-z0-9][a-z0-9.-]*[a-z0-9]$|^[a-z0-9]$")
+
+    internal fun isValidScheme(scheme: String): Boolean =
+        SCHEME_REGEX.matches(scheme) && scheme !in BLOCKED_SCHEMES
+
+    internal fun isValidHost(host: String): Boolean =
+        host.length <= 253 && HOST_REGEX.matches(host.lowercase()) &&
+            ".." !in host && !host.startsWith(".") && !host.endsWith(".")
+
+    internal fun isValidPath(path: String): Boolean =
+        path.length <= 512 && path.startsWith("/") &&
+            path.none { it.isWhitespace() || it == '?' || it == '#' || it == '\\' }
 
     const val DEFAULT_MAX_ENTRIES = 20
 
@@ -74,6 +94,7 @@ object DiscoveredLinkSynthesizer {
         filters: List<ManifestFilterInfo>,
         maxEntries: Int = DEFAULT_MAX_ENTRIES,
     ): List<DeepLinkEntry> {
+        if (maxEntries <= 0) return emptyList()
         val byUri = LinkedHashMap<String, DeepLinkEntry>()
         // Per (scheme, host), how many paths we've already emitted — keeps one
         // sprawling app (Spotify declares 92 prefixes) from eating the whole budget.
@@ -84,11 +105,13 @@ object DiscoveredLinkSynthesizer {
             if (ACTION_VIEW !in filter.actions) continue
 
             for (rawScheme in filter.schemes) {
-                val scheme = rawScheme.lowercase()
-                if (scheme in BLOCKED_SCHEMES) continue
+                val scheme = rawScheme.trim().lowercase()
+                if (!isValidScheme(scheme)) continue
 
                 val hosts: List<String?> = filter.hosts.ifEmpty { listOf(null) }
-                for (host in hosts) {
+                for (rawHost in hosts) {
+                    val host = rawHost?.trim()?.lowercase()
+                    if (host != null && !isValidHost(host)) continue
                     if (scheme in WEB_SCHEMES && host == null) continue
                     // "*" is a wildcard host: it always resolves to a browser and
                     // is never a real destination.
@@ -98,7 +121,7 @@ object DiscoveredLinkSynthesizer {
                     // (/search, /album) beat plumbing (/account/parental-consent/...).
                     // No prefixes at all → the bare host, as before.
                     val paths: List<String?> = filter.pathPrefixes
-                        .filter { it.isNotBlank() }
+                        .filter { isValidPath(it) }
                         .distinct()
                         .sortedWith(compareBy({ if (isPlumbing(it)) 1 else 0 }, { depthOf(it) }))
                         .ifEmpty { listOf(null) }
@@ -130,7 +153,7 @@ object DiscoveredLinkSynthesizer {
                             host = host,
                             label = "Open $uri",
                             source = "discovered",
-                            requiresConfirmation = false,
+                            requiresConfirmation = scheme in CONFIRMATION_SCHEMES,
                         )
                         perHostCount[hostKey] = (perHostCount[hostKey] ?: 0) + 1
                     }

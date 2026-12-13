@@ -44,7 +44,8 @@ import androidx.compose.material3.Text
 import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,6 +105,7 @@ import com.aura.aura_ui.presentation.components.rememberMonoScheme
 import com.aura.aura_ui.presentation.components.ambientGlow
 import com.aura.aura_ui.presentation.components.DockGeometry
 import com.aura.aura_ui.presentation.components.frostedGlass
+import com.aura.aura_ui.presentation.components.rememberTapGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.aura.aura_ui.presentation.screens.home.AuraHomeScreen
@@ -144,6 +146,10 @@ import com.aura.aura_ui.ecosystem.WorkflowBuilderScreen
 import com.aura.aura_ui.ecosystem.WorkspaceScreen
 import com.aura.aura_ui.homecontrol.HomeControlScreen
 import com.aura.aura_ui.livevision.LiveVisionScreen
+import com.aura.aura_ui.backgroundjobs.BackgroundJobsScreen
+import com.aura.aura_ui.filetools.FileToolsScreen
+import com.aura.aura_ui.newsroom.WorldMonitorScreen
+import com.aura.aura_ui.videoedit.VideoEditActivity
 
 // ============================================================================
 // APP SHELL — the single-activity navigation host that replaces both the old
@@ -186,6 +192,10 @@ object AuraRoutes {
     // v18 live vision + home control.
     const val AGENT_LIVE_VISION = "agent/live_vision"
     const val AGENT_HOME_CONTROL = "agent/home_control"
+    // v19 tools. Video Auto-Edit is its own activity, so it has no route.
+    const val AGENT_WORLD_MONITOR = "agent/world_monitor"
+    const val AGENT_FILE_TOOLS = "agent/file_tools"
+    const val AGENT_BACKGROUND_JOBS = "agent/background_jobs"
     // AURA 5.0-11.0 ambient/universal layers — inside Agent, no new bottom tab.
     const val AGENT_AMBIENT = "agent/ambient"
     const val AGENT_PRIVACY_CENTER = "agent/privacy_center"
@@ -222,7 +232,10 @@ object AuraRoutes {
     const val ACTIVITY_SESSION = "activity/session/{sessionId}"
     const val ACTIVITY_RETENTION = "activity/retention"
 
-    fun sessionDetail(sessionId: String) = "activity/session/$sessionId"
+    // Encoded: a session id containing '/' or '?' would otherwise split
+    // into extra route segments and the destination would never match.
+    fun sessionDetail(sessionId: String) =
+        "activity/session/${android.net.Uri.encode(sessionId)}"
 }
 
 private data class BottomTab(
@@ -264,7 +277,7 @@ fun AuraAppShell(
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val analyticsContext = LocalContext.current
+    val shellContext = LocalContext.current
     LaunchedEffect(currentRoute) {
         val route = currentRoute ?: return@LaunchedEffect
         // Off the main thread: Firebase init/log work must never sit in the
@@ -272,7 +285,7 @@ fun AuraAppShell(
         // when Firebase failed to initialise (placeholder google-services.json).
         withContext(Dispatchers.IO) {
             runCatching {
-                FirebaseAnalytics.getInstance(analyticsContext).logEvent(
+                FirebaseAnalytics.getInstance(shellContext).logEvent(
                     FirebaseAnalytics.Event.SCREEN_VIEW,
                     Bundle().apply { putString(FirebaseAnalytics.Param.SCREEN_NAME, route) },
                 )
@@ -281,10 +294,9 @@ fun AuraAppShell(
         }
     }
     val scheme = rememberMonoScheme()
-    val warm = com.aura.aura_ui.ui.theme.rememberWarmScheme()
 
     val gateViewModel: RemoteGateViewModel = hiltViewModel()
-    val gateState by gateViewModel.gateState.collectAsState()
+    val gateState by gateViewModel.gateState.collectAsStateWithLifecycle()
 
     when (val state = gateState) {
         is GateState.KillSwitchBlocked ->
@@ -294,23 +306,12 @@ fun AuraAppShell(
         else -> {
             // Allowed or UpdateAvailable: render the app; overlay a dismissible
             // update banner above the nav content when an update is available.
-            var updateDismissed by remember { mutableStateOf(false) }
-            val edgeContext = LocalContext.current
-            remember(edgeContext) { EdgeLightPrefs.hydrate(edgeContext) }
-            val edgeSettings by EdgeLightPrefs.settings.collectAsState()
-            val voiceStatus by VoiceStatusRegistry.status.collectAsState()
-            // State, not a delegated value: reading the level here recomposed
-            // the entire shell on every audio-level update while speaking.
-            val edgeAudioLevel = VoiceStatusRegistry.audioLevel.collectAsState()
-            val automationActive by AutomationPillRegistry.active.collectAsState()
-            val edgeState = when (voiceStatus) {
-                AuraStatus.Listening -> EdgeLightAgentState.LISTENING
-                AuraStatus.Thinking -> EdgeLightAgentState.THINKING
-                AuraStatus.Speaking -> EdgeLightAgentState.SPEAKING
-                AuraStatus.Acting, AuraStatus.Verifying -> EdgeLightAgentState.ACTING
-                AuraStatus.Idle ->
-                    if (automationActive) EdgeLightAgentState.ACTING else EdgeLightAgentState.IDLE
-            }
+            // Saveable: rotation must not resurrect a banner the user dismissed.
+            var updateDismissed by rememberSaveable { mutableStateOf(false) }
+            // Edge-light state is collected inside ShellEdgeLight below,
+            // NOT here: voice status / automation / edge settings changing
+            // used to recompose this whole shell — NavHost and dock included
+            // — on every listening/thinking/speaking transition.
             // Launcher-shortcut deep link: push the subpage once the NavHost
             // below is composed (this effect runs after that composition, so
             // the graph exists). Inside the allowed branch on purpose — while
@@ -401,6 +402,14 @@ fun AuraAppShell(
                     onOpenSimulation = { navController.navigate(AuraRoutes.AGENT_STUDIO_SIMULATION) },
                     onOpenCreation = { navController.navigate(AuraRoutes.AGENT_STUDIO_CREATION) },
                     onOpenIdentity = { navController.navigate(AuraRoutes.AGENT_IDENTITY) },
+                    onOpenWorldMonitor = {
+                        navController.navigate(AuraRoutes.AGENT_WORLD_MONITOR)
+                    },
+                    onOpenFileTools = { navController.navigate(AuraRoutes.AGENT_FILE_TOOLS) },
+                    onOpenBackgroundJobs = {
+                        navController.navigate(AuraRoutes.AGENT_BACKGROUND_JOBS)
+                    },
+                    onOpenVideoEdit = { VideoEditActivity.open(shellContext) },
                 )
             }
             composable(AuraRoutes.ACTIVITY) {
@@ -522,7 +531,25 @@ fun AuraAppShell(
                     onOpenCharacter = { navController.navigate(AuraRoutes.AGENT_CHARACTER) },
                     onOpenLiveVision = { navController.navigate(AuraRoutes.AGENT_LIVE_VISION) },
                     onOpenHomeControl = { navController.navigate(AuraRoutes.AGENT_HOME_CONTROL) },
+                    onOpenWorldMonitor = {
+                        navController.navigate(AuraRoutes.AGENT_WORLD_MONITOR)
+                    },
+                    onOpenFileTools = { navController.navigate(AuraRoutes.AGENT_FILE_TOOLS) },
+                    onOpenBackgroundJobs = {
+                        navController.navigate(AuraRoutes.AGENT_BACKGROUND_JOBS)
+                    },
+                    onOpenVideoEdit = { VideoEditActivity.open(shellContext) },
                 )
+            }
+            // v19 tools (entries in Agent Hub + Command Center).
+            composable(AuraRoutes.AGENT_WORLD_MONITOR) {
+                WorldMonitorScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_FILE_TOOLS) {
+                FileToolsScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_BACKGROUND_JOBS) {
+                BackgroundJobsScreen(onBack = { navController.navigateUp() })
             }
             composable(AuraRoutes.AGENT_LIVE_VISION) {
                 LiveVisionScreen(onBack = { navController.navigateUp() })
@@ -737,14 +764,40 @@ fun AuraAppShell(
             onBack = onCapsuleBack,
         )
     }
+    ShellEdgeLight()
+    }
+        }
+    }
+}
+
+/**
+ * Edge light with its state collected in isolation: only this leaf
+ * recomposes when the voice status, automation pill or edge settings
+ * change — never the NavHost or dock above it. The audio level stays a
+ * State read in the overlay's draw phase, so level updates recompose
+ * nothing at all.
+ */
+@Composable
+private fun ShellEdgeLight() {
+    val edgeContext = LocalContext.current
+    remember(edgeContext) { EdgeLightPrefs.hydrate(edgeContext) }
+    val edgeSettings by EdgeLightPrefs.settings.collectAsStateWithLifecycle()
+    val voiceStatus by VoiceStatusRegistry.status.collectAsStateWithLifecycle()
+    val edgeAudioLevel = VoiceStatusRegistry.audioLevel.collectAsStateWithLifecycle()
+    val automationActive by AutomationPillRegistry.active.collectAsStateWithLifecycle()
+    val edgeState = when (voiceStatus) {
+        AuraStatus.Listening -> EdgeLightAgentState.LISTENING
+        AuraStatus.Thinking -> EdgeLightAgentState.THINKING
+        AuraStatus.Speaking -> EdgeLightAgentState.SPEAKING
+        AuraStatus.Acting, AuraStatus.Verifying -> EdgeLightAgentState.ACTING
+        AuraStatus.Idle ->
+            if (automationActive) EdgeLightAgentState.ACTING else EdgeLightAgentState.IDLE
+    }
     EdgeLightOverlay(
         settings = edgeSettings,
         agentState = edgeState,
         audioLevel = edgeAudioLevel,
     )
-    }
-        }
-    }
 }
 
 /**
@@ -793,6 +846,12 @@ private val routeTitles = mapOf(
     AuraRoutes.SETTINGS_VOICE_GUARDIAN to "Voice Guardian",
     AuraRoutes.SETTINGS_CALL_CONTROL to "Call Control",
     AuraRoutes.NOTES to "Quick Notes",
+    AuraRoutes.SETTINGS_MCP_CENTER to "MCP Center",
+    AuraRoutes.SETTINGS_TRUSTED_DEVICES to "Trusted devices",
+    AuraRoutes.SETTINGS_RESTRICTED_APPS to "Restricted apps",
+    AuraRoutes.AGENT_MEMORY_GRAPH to "Memory Graph",
+    AuraRoutes.AGENT_CHARACTER to "Character",
+    AuraRoutes.EVAL_SUITE to "Eval suite",
     AuraRoutes.SETTINGS_PRIVACY to "Privacy",
     AuraRoutes.SETTINGS_TERMS to "Terms",
     AuraRoutes.SETTINGS_LICENSES to "Licences",
@@ -874,6 +933,9 @@ private fun CapsuleContext(
     onBack: () -> Unit,
 ) {
     val haptic = rememberHapticFeedback()
+    // Two fast taps used to pop two screens (navigateUp twice before the
+    // capsule morphed back to tabs). One back per guard window.
+    val backGuard = rememberTapGuard()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -892,8 +954,10 @@ private fun CapsuleContext(
                     interactionSource = backInteraction,
                     indication = ripple(color = Color.White.copy(alpha = 0.35f)),
                     onClick = {
-                        haptic(AuraHapticType.LIGHT)
-                        onBack()
+                        if (backGuard.tryAcquire()) {
+                            haptic(AuraHapticType.LIGHT)
+                            onBack()
+                        }
                     },
                 ),
             contentAlignment = Alignment.Center,

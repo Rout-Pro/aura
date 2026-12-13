@@ -47,4 +47,17 @@ class BrowserUrlGateTest {
         assertFalse(isSupportedUrl("https://"))
         assertFalse(isSupportedUrl("https:///path"))
     }
+
+    @Test
+    fun `userinfo, whitespace and hostless authorities are rejected`() {
+        // The displayed host must be the connected host.
+        assertFalse(isSupportedUrl("https://bank.example@evil.example/"))
+        assertFalse(isSupportedUrl("https://user:pass@example.com/"))
+        assertFalse(isSupportedUrl("https://@"))
+        assertFalse(isSupportedUrl("https://exa mple.com"))
+        assertFalse(isSupportedUrl("https://example.com\n.evil.example"))
+        assertFalse(isSupportedUrl(" https://example.com"))
+        assertTrue(isSupportedUrl("https://example.com:8443/path?q=1#frag"))
+        assertTrue(isSupportedUrl("http://192.168.1.1/admin"))
+    }
 }

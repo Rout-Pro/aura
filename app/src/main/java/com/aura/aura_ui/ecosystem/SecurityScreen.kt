@@ -36,11 +36,26 @@ fun SecurityScreen(
     val documents by EcosystemStore.documents.collectAsStateWithLifecycle()
     val links by EcosystemStore.links.collectAsStateWithLifecycle()
     val mcpHealth by McpHealthRegistry.health.collectAsStateWithLifecycle()
-    val device = remember { DeviceIntelligence.snapshot(context) }
-    val duplicates = remember(documents, links) {
-        EcosystemLogic.findDuplicates(EcosystemStore.allItemRefs())
+    // Snapshot + duplicate/injection scans are IO/heavy: off the main
+    // thread, and the permission verdict refreshes on resume instead of
+    // going stale after a trip to system settings.
+    val device by produceStateOnResume<DeviceIntelligence.Snapshot?>(initial = null) {
+        DeviceIntelligence.snapshot(context)
     }
-    val injectionDocs = documents.filter { EcosystemLogic.looksLikeInjection(it.text) }
+    var duplicates by remember {
+        mutableStateOf<List<EcosystemLogic.DuplicatePair>>(emptyList())
+    }
+    var injectionDocs by remember { mutableStateOf<List<EcoDocument>>(emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(documents, links) {
+        val computed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            EcosystemLogic.findDuplicates(EcosystemStore.allItemRefs()) to
+                documents.filter {
+                    EcosystemLogic.looksLikeInjection(it.text.take(30_000))
+                }
+        }
+        duplicates = computed.first
+        injectionDocs = computed.second
+    }
     var dismissedDuplicates by remember { mutableStateOf<Set<String>>(emptySet()) }
     val now = System.currentTimeMillis()
 
@@ -65,8 +80,8 @@ fun SecurityScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             EcoTitle("Permissions")
                             EcoBody(
-                                "${device.permissionsGranted} of ${device.permissionsTotal} granted · " +
-                                    if (device.corePermissionsHealthy) {
+                                "${device?.permissionsGranted ?: 0} of ${device?.permissionsTotal ?: 0} granted · " +
+                                    if (device?.corePermissionsHealthy == true) {
                                         "core permissions healthy"
                                     } else {
                                         "some core permissions missing"
@@ -75,8 +90,8 @@ fun SecurityScreen(
                             )
                         }
                         EcoStatusPill(
-                            label = if (device.corePermissionsHealthy) "HEALTHY" else "CHECK",
-                            ready = device.corePermissionsHealthy,
+                            label = if (device?.corePermissionsHealthy == true) "HEALTHY" else "CHECK",
+                            ready = device?.corePermissionsHealthy == true,
                         )
                     }
                     Spacer(Modifier.height(12.dp))

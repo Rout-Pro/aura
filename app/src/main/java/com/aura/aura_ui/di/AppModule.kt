@@ -46,10 +46,16 @@ object AppModule {
     @Singleton
     fun provideAuraDatabase(@ApplicationContext context: Context): AuraDatabase {
         return Room.databaseBuilder(
-            context,
+            context.applicationContext,
             AuraDatabase::class.java,
             "aura_database"
-        ).build()
+        )
+            // Downgrade (older APK over newer data) must not crash-loop the
+            // app; the contacts cache is rebuildable from ContactsContract.
+            // Upgrades still require an explicit Migration — never silently
+            // wipe on a schema bump (see AuraDatabase).
+            .fallbackToDestructiveMigrationOnDowngrade()
+            .build()
     }
 
     @Provides
@@ -107,6 +113,9 @@ object AppModule {
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
+            // Whole-call ceiling: a slow-drip response must not hold a
+            // health check open past its read timeouts.
+            .callTimeout(20, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
 
@@ -134,6 +143,13 @@ object AppModule {
             builder.addInterceptor(
                 HttpLoggingInterceptor().apply {
                     level = HttpLoggingInterceptor.Level.HEADERS
+                    // HEADERS would otherwise print Authorization / api-key
+                    // headers verbatim into logcat, even in debug builds.
+                    redactHeader("Authorization")
+                    redactHeader("x-api-key")
+                    redactHeader("api-key")
+                    redactHeader("x-goog-api-key")
+                    redactHeader("Cookie")
                 },
             )
         }

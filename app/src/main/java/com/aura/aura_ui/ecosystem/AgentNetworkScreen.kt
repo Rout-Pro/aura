@@ -128,15 +128,21 @@ fun AgentNetworkScreen(onBack: () -> Unit) {
                         resultText = ""
                         resultSources = emptyList()
                         scope.launch {
-                            val result = AgentNetwork.run(context, selectedRole, request)
-                            resultText = when (result) {
-                                is AgentNetwork.RoleResult.Ok -> result.text
-                                is AgentNetwork.RoleResult.NotConfigured -> result.message
-                                is AgentNetwork.RoleResult.Failed -> result.message
+                            try {
+                                val result = AgentNetwork.run(context, selectedRole, request)
+                                resultText = when (result) {
+                                    is AgentNetwork.RoleResult.Ok -> result.text
+                                    is AgentNetwork.RoleResult.NotConfigured -> result.message
+                                    is AgentNetwork.RoleResult.Failed -> result.message
+                                }
+                                resultSources = (result as? AgentNetwork.RoleResult.Ok)?.sources
+                                    ?: emptyList()
+                            } catch (t: Throwable) {
+                                if (t is kotlinx.coroutines.CancellationException) throw t
+                                resultText = "Run failed: ${t.message ?: "unknown error"}"
+                            } finally {
+                                running = false
                             }
-                            resultSources = (result as? AgentNetwork.RoleResult.Ok)?.sources
-                                ?: emptyList()
-                            running = false
                         }
                     }
                 }

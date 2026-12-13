@@ -26,6 +26,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +67,7 @@ internal fun RawBodyDialog(file: File, title: String, onDismiss: () -> Unit) {
     val scheme = rememberMonoScheme()
     val context = LocalContext.current
     var lines by remember(file) { mutableStateOf<List<String>?>(null) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(file) {
         lines = withContext(Dispatchers.IO) { readableLines(file) }

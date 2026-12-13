@@ -13,6 +13,7 @@ class PhoneHomeTest {
         dndAccess: Boolean = true,
         dndOn: Boolean = false,
         canWrite: Boolean = true,
+        brightness: Int? = 60,
         wifi: Boolean? = true,
         bluetooth: Boolean? = null,
     ) = PhoneHome.Facts(
@@ -20,7 +21,7 @@ class PhoneHomeTest {
         dndAccessGranted = dndAccess,
         dndOn = dndOn,
         canWriteSettings = canWrite,
-        brightnessPct = 60,
+        brightnessPct = brightness,
         musicVolumePct = 40,
         wifiOn = wifi,
         bluetoothOn = bluetooth,
@@ -60,5 +61,11 @@ class PhoneHomeTest {
         assertTrue(PhoneHome.NOT_CONFIGURED_DEVICES.isNotEmpty())
         assertTrue(PhoneHome.CONNECTION_ROUTES.any { it.contains("Home Assistant") })
         assertTrue(PhoneHome.CONNECTION_ROUTES.any { it.contains("Matter") })
+    }
+
+    @Test
+    fun `unreadable brightness is unknown, never a fake zero percent`() {
+        val controls = PhoneHome.controls(facts(brightness = null)).associateBy { it.id }
+        assertEquals("Unknown", controls.getValue("brightness").stateLabel)
     }
 }

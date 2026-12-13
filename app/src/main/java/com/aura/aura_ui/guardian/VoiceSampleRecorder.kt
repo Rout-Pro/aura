@@ -70,6 +70,13 @@ object VoiceSampleRecorder {
                 var read = 0
                 recorder.startRecording()
                 while (read < totalSamples) {
+                    // Honour cancellation between reads instead of holding
+                    // the mic for the full sample after the UI went away.
+                    if (!kotlinx.coroutines.currentCoroutineContext()
+                            .let { it[kotlinx.coroutines.Job]?.isActive != false }
+                    ) {
+                        throw kotlinx.coroutines.CancellationException("recording cancelled")
+                    }
                     val n = recorder.read(shorts, read, totalSamples - read)
                     if (n <= 0) break
                     read += n
@@ -79,6 +86,8 @@ object VoiceSampleRecorder {
                 }
                 val pcm = FloatArray(read) { shorts[it] / 32768f }
                 RecordResult.Ok(pcm)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 RecordResult.Failed(e.message ?: "recording failed")
             } finally {

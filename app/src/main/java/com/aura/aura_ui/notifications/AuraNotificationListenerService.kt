@@ -81,17 +81,24 @@ class AuraNotificationListenerService : NotificationListenerService() {
                 }
                 .filterNot { it.packageName == packageName }
                 .map { sbn ->
+                    // Title only, capped. A title that itself looks like an
+                    // OTP/bank alert is dropped: this brief leaves the
+                    // device in the Live prompt.
+                    val title = sbn.notification.extras
+                        ?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+                        ?.trim()?.take(MAX_TITLE_CHARS)
+                        ?.takeIf { it.isNotBlank() }
+                        ?.takeUnless { com.aura.aura_ui.sms.SmsKeywords.looksLikeOtp(it) }
                     NotificationBrief(
-                        app = appLabel(sbn.packageName),
-                        sender = sbn.notification.extras
-                            ?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
-                            ?.takeIf { it.isNotBlank() },
+                        app = appLabel(sbn.packageName).take(MAX_TITLE_CHARS),
+                        sender = title,
                     )
                 }
                 .distinct()
+                .take(MAX_BRIEFS)
                 .toList()
             AuraStateStore.onNotifications(briefs)
-        }.onFailure { Log.w(TAG, "notification state feed failed: ${it.message}") }
+        }.onFailure { Log.w(TAG, "notification state feed failed: ${it.javaClass.simpleName}") }
     }
 
     // PackageManager label lookups are IPC; the same few packages post most
@@ -134,7 +141,7 @@ class AuraNotificationListenerService : NotificationListenerService() {
             ?: return "notification no longer active"
         val action = sbn.notification.actions.orEmpty().firstOrNull {
             it.title?.toString()?.trim()?.equals(actionTitle.trim(), ignoreCase = true) == true
-        } ?: return "action '$actionTitle' not found"
+        } ?: return "action not found"
         val pendingIntent = action.actionIntent ?: return "action has no intent"
 
         return runCatching {
@@ -143,7 +150,7 @@ class AuraNotificationListenerService : NotificationListenerService() {
                     ?: return "action does not accept reply text"
                 val fillIn = Intent()
                 val results = Bundle()
-                remoteInputs.forEach { results.putCharSequence(it.resultKey, replyText) }
+                remoteInputs.forEach { results.putCharSequence(it.resultKey, replyText.take(2_000)) }
                 RemoteInput.addResultsToIntent(remoteInputs, fillIn, results)
                 pendingIntent.send(this, 0, fillIn)
             } else {
@@ -153,7 +160,7 @@ class AuraNotificationListenerService : NotificationListenerService() {
         }.getOrElse { t ->
             when (t) {
                 is PendingIntent.CanceledException -> "action intent was cancelled by its app"
-                else -> t.message ?: "failed to fire action"
+                else -> "failed to fire action (${t.javaClass.simpleName})"
             }
         }
     }
@@ -162,12 +169,14 @@ class AuraNotificationListenerService : NotificationListenerService() {
     fun dismiss(key: String): String? = runCatching {
         cancelNotification(key)
         null as String?
-    }.getOrElse { it.message ?: "failed to dismiss" }
+    }.getOrElse { "failed to dismiss (${it.javaClass.simpleName})" }
 
     companion object {
         private const val TAG = "AuraNotifListener"
         private const val FEED_DEBOUNCE_MS = 300L
         private const val MAX_CACHED_LABELS = 64
+        private const val MAX_BRIEFS = 10
+        private const val MAX_TITLE_CHARS = 60
 
         /**
          * Whether a notification is something a person is waiting on, as opposed to app chrome.

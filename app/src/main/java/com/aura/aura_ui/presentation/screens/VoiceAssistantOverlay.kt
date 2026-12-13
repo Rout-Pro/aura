@@ -13,15 +13,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +29,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.aura.aura_ui.agent.hitl.AskUserBroker
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -55,9 +54,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -233,41 +238,15 @@ fun VoiceAssistantOverlay(
     callbacks: VoiceAssistantCallbacks,
     modifier: Modifier = Modifier,
 ) {
-    val configuration = LocalConfiguration.current
-    val screenHeight = configuration.screenHeightDp.dp
     val density = LocalDensity.current
-    
+
     // Get theme-aware colors
     val colors = rememberOverlayColors()
     
-    // Sheet expansion state
-    var sheetExpanded by remember { mutableStateOf(false) }
-    val collapsedHeight = screenHeight * 0.35f
-    val expandedHeight = screenHeight * 0.75f
-    
-    // Drag offset for sheet
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    val currentSheetHeight by animateDpAsState(
-        targetValue = if (sheetExpanded) expandedHeight else collapsedHeight,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "sheet_height"
-    )
-    
-    // Draggable state for the response sheet
-    val draggableState = rememberDraggableState { delta ->
-        dragOffset += delta
-        // Determine if we should expand or collapse based on drag direction
-        if (dragOffset < -100) {
-            sheetExpanded = true
-            dragOffset = 0f
-        } else if (dragOffset > 100) {
-            sheetExpanded = false
-            dragOffset = 0f
-        }
-    }
+    // (The old response-sheet expansion state — sheetExpanded, its height
+    // spring and draggable — was never applied to any modifier: dead state
+    // that still ran an animation. The pill + cards above it are the whole
+    // overlay now; swipe-down on the pill dismisses.)
 
     // Open animation — an elastic, physics-based rise (spring → 60fps) with a slight
     // scale-up + overshoot so it feels alive rather than a slide/PPT transition. Fires in
@@ -275,18 +254,19 @@ fun VoiceAssistantOverlay(
     // content doesn't ghost during the bounce.
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
-    val rise by animateFloatAsState(
+    // Kept as State and read only inside graphicsLayer below: delegating
+    // them recomposed the whole overlay column on every spring frame.
+    val rise = animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.58f, stiffness = 240f),
         label = "overlayRise",
     )
-    val fade by animateFloatAsState(
+    val fade = animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
         animationSpec = tween(durationMillis = 420, easing = LinearOutSlowInEasing),
         label = "overlayFade",
     )
-    val riseTranslation = with(density) { (1f - rise) * 96.dp.toPx() }
-    val openScale = 0.88f + 0.12f * rise
+    val riseDistancePx = with(density) { 96.dp.toPx() }
 
     AnimatedVisibility(
         visible = state.isVisible,
@@ -317,8 +297,10 @@ fun VoiceAssistantOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
-                        alpha = fade
-                        translationY = riseTranslation
+                        val r = rise.value
+                        alpha = fade.value
+                        translationY = (1f - r) * riseDistancePx
+                        val openScale = 0.88f + 0.12f * r
                         scaleX = openScale
                         scaleY = openScale
                         transformOrigin = TransformOrigin(0.5f, 1f)
@@ -1160,7 +1142,7 @@ private fun LiveThinkingSection(
     colors: OverlayColorScheme,
     modifier: Modifier = Modifier,
 ) {
-    var isExpanded by remember { mutableStateOf(true) } // Open by default
+    var isExpanded by rememberSaveable { mutableStateOf(true) } // Open by default; survives rotation
     
     val infiniteTransition = rememberInfiniteTransition(label = "thinking_live")
     
@@ -1194,10 +1176,28 @@ private fun LiveThinkingSection(
         label = "rotation"
     )
     
-    // Auto-scroll to latest output
+    // Smart auto-scroll: follow the stream only while the user is at (or
+    // near) the bottom. The old version animated to the last item on every
+    // new output, yanking the list away from anyone who had scrolled up to
+    // read an earlier step. Scrolling back to the bottom re-engages follow.
     val listState = rememberLazyListState()
-    LaunchedEffect(agentOutputs.size) {
-        if (agentOutputs.isNotEmpty() && isExpanded) {
+    var followStream by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            Triple(
+                listState.isScrollInProgress,
+                info.visibleItemsInfo.lastOrNull()?.index ?: -1,
+                info.totalItemsCount,
+            )
+        }.collect { (scrolling, lastVisible, total) ->
+            if (scrolling && total > 0) {
+                followStream = isNearListBottom(lastVisible, total)
+            }
+        }
+    }
+    LaunchedEffect(agentOutputs.size, isExpanded) {
+        if (agentOutputs.isNotEmpty() && isExpanded && followStream) {
             listState.animateScrollToItem(agentOutputs.size - 1)
         }
     }
@@ -1330,7 +1330,7 @@ private fun LiveThinkingSection(
                         contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(agentOutputs.size) { index ->
+                        items(agentOutputs.size, key = { index -> "$index-${agentOutputs[index].agent}" }) { index ->
                             val output = agentOutputs[index]
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1370,6 +1370,14 @@ private fun LiveThinkingSection(
     }
 }
 
+/**
+ * True when the last visible row is the final row or one above it — close
+ * enough that following the stream feels like staying put, not a yank.
+ * Split out as pure logic so the follow/unfollow rule is unit-tested.
+ */
+internal fun isNearListBottom(lastVisibleIndex: Int, totalItems: Int): Boolean =
+    totalItems <= 0 || lastVisibleIndex >= totalItems - 2
+
 // Custom easing functions for premium animations
 private val EaseInOutBack = CubicBezierEasing(0.68f, -0.2f, 0.32f, 1.2f)
 private val EaseOutSine = CubicBezierEasing(0.39f, 0.575f, 0.565f, 1f)
@@ -1394,8 +1402,23 @@ private fun InputBar(
     questionPending: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    var textInput by remember { mutableStateOf("") }
+    var textInput by rememberSaveable { mutableStateOf("") } // draft survives rotation
     val hapticFeedback = rememberHapticFeedback()
+    // Rapid taps: mic start/stop and send must fire once per intent. The
+    // send button stays clickable through its exit animation, and the mic
+    // toggle's state catches up a service round-trip after the tap, so a
+    // double-tap used to submit twice / start-then-stop the session.
+    val micGuard = rememberTapGuard()
+    val sendGuard = rememberTapGuard()
+    fun submitText() {
+        val text = textInput.trim()
+        if (text.isEmpty() || !sendGuard.tryAcquire()) return
+        hapticFeedback(AuraHapticType.MEDIUM)
+        textInput = ""
+        onTextSubmit(text)
+        // Restore the non-focusable overlay window + hide the IME.
+        onInputDeactivate()
+    }
 
     // (The old mic_glow infinite transition animated a glowAlpha nothing read —
     // a per-frame recomposition of the whole pill for a value never drawn.
@@ -1537,7 +1560,11 @@ private fun InputBar(
                             unfocusedTextColor = colors.textPrimary
                         ),
                         textStyle = MaterialTheme.typography.bodyMedium,
-                        singleLine = true
+                        singleLine = true,
+                        // Keyboard Send key submits like the send button;
+                        // before this it did nothing at all.
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { submitText() })
                     )
                     // Tap-to-activate scrim — present only until the window is focusable.
                     // Touches reach views even in a FLAG_NOT_FOCUSABLE window, so this
@@ -1557,15 +1584,27 @@ private fun InputBar(
             
             // Primary action — the colored Aura logo on a white round (replaces the mic).
             // Static; tap to start/stop listening or end an active Gemini Live session.
+            val micInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .size(48.dp)
+                    .auraPressScale(micInteraction, pressedScale = 0.92f)
                     .clip(CircleShape)
                     .background(Color.White)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription =
+                            if (state.isGeminiLiveSession || state.isListening) {
+                                "Stop listening"
+                            } else {
+                                "Start listening"
+                            }
+                    }
                     .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
+                        interactionSource = micInteraction,
                         indication = null,
                     ) {
+                        if (!micGuard.tryAcquire()) return@clickable
                         if (state.isGeminiLiveSession || state.isListening) {
                             hapticFeedback(AuraHapticType.RECORDING_STOP)
                         } else {
@@ -1581,13 +1620,7 @@ private fun InputBar(
             // Send button (shown when text is entered)
             AnimatedVisibility(visible = textInput.isNotBlank()) {
                 IconButton(
-                    onClick = {
-                        hapticFeedback(AuraHapticType.MEDIUM)
-                        onTextSubmit(textInput)
-                        textInput = ""
-                        // Restore the non-focusable overlay window + hide the IME.
-                        onInputDeactivate()
-                    },
+                    onClick = { submitText() },
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
@@ -1950,7 +1983,7 @@ private fun HorizontalSuggestions(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp)
             ) {
-                items(suggestedCommands) { command ->
+                itemsIndexed(suggestedCommands, key = { i, c -> "$i-$c" }) { _, command ->
                     SuggestionChip(
                         text = command,
                         colors = colors,
@@ -1972,7 +2005,7 @@ private fun HorizontalSuggestions(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp)
             ) {
-                items(recentCommands) { command ->
+                itemsIndexed(recentCommands, key = { i, c -> "$i-$c" }) { _, command ->
                     RecentCommandChip(
                         text = command,
                         colors = colors,

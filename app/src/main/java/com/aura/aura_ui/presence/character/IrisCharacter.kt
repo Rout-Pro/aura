@@ -46,8 +46,15 @@ fun IrisCharacter(
     state: AuraOrbState,
     modifier: Modifier = Modifier,
     size: Dp = 96.dp,
+    /**
+     * Live voice level 0f..1f as [State] (read in draw phase). When given,
+     * the speaking mouth follows the real voice — lip-sync feel. Null keeps
+     * the original gentle loop, so existing callers are unchanged.
+     */
+    voiceLevel: androidx.compose.runtime.State<Float>? = null,
 ) {
     val reducedMotion = rememberReducedMotion()
+    val lipSync = androidx.compose.runtime.remember { LipSyncSmoother() }
     val accent = Color(PersonaCatalog.info(persona).accentArgb)
     val name = PersonaCatalog.info(persona).personaName
 
@@ -216,18 +223,44 @@ fun IrisCharacter(
             }
         }
         val mouthY = bodyCentre.y + bodyR * 0.34f
+        // Let the lip-sync mouth settle shut whenever Iris is not speaking.
+        if (state != AuraOrbState.SPEAKING) lipSync.next(0f, speaking = false)
         when (state) {
             AuraOrbState.SPEAKING -> {
-                val open = 0.5f + 0.5f * sin(clock * 9f)
+                // Lip-sync: mouth openness from the real voice level when the
+                // caller provides it; the old soft loop otherwise. Under
+                // reduced motion the mouth rests at a calm half-open instead
+                // of chasing every syllable.
+                val open = when {
+                    reducedMotion -> 0.45f
+                    voiceLevel != null -> lipSync.next(voiceLevel.value, speaking = true)
+                    else -> 0.5f + 0.5f * sin(clock * 9f)
+                }
                 drawOval(
                     color = Color(0xFF10182E),
-                    topLeft = Offset(cx - bodyR * 0.13f, mouthY - bodyR * 0.05f),
-                    size = Size(bodyR * 0.26f, bodyR * (0.1f + 0.16f * open)),
+                    topLeft = Offset(
+                        cx - bodyR * (0.09f + 0.05f * open),
+                        mouthY - bodyR * 0.05f,
+                    ),
+                    size = Size(
+                        bodyR * (0.18f + 0.1f * open),
+                        bodyR * (0.06f + 0.2f * open),
+                    ),
                 )
             }
-            AuraOrbState.LISTENING -> drawCircle(
-                Color(0xFF10182E), bodyR * 0.055f, Offset(cx, mouthY),
-            )
+            AuraOrbState.LISTENING -> {
+                // A small attentive "o", swelling a touch with your voice.
+                val heard = if (reducedMotion) {
+                    0f
+                } else {
+                    voiceLevel?.value?.coerceIn(0f, 1f) ?: 0f
+                }
+                drawCircle(
+                    Color(0xFF10182E),
+                    bodyR * (0.05f + 0.03f * heard),
+                    Offset(cx, mouthY),
+                )
+            }
             AuraOrbState.PROCESSING -> drawLine(
                 color = Color(0xFF10182E),
                 start = Offset(cx - bodyR * 0.12f, mouthY),

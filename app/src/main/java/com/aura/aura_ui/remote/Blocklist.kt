@@ -7,6 +7,10 @@ import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
+import com.aura.aura_ui.data.preferences.safeBoolean
+import com.aura.aura_ui.data.preferences.safeLong
+import com.aura.aura_ui.data.preferences.safeString
 
 /**
  * Whether the owner has blocked this device or account: an entry in `blocklist/{hash}`, or a
@@ -38,6 +42,7 @@ object Blocklist {
     private const val KEY_CHECKED_KEYS = "checked_keys"
 
     const val CHECK_INTERVAL_MS: Long = 24L * 60L * 60L * 1000L
+    private const val LOOKUP_TIMEOUT_MS = 30_000L
 
     const val DEFAULT_MESSAGE: String = "Iris has been disabled on this device."
     private const val SUSPENDED_MESSAGE = "This device has been suspended by the owner."
@@ -54,7 +59,7 @@ object Blocklist {
      */
     suspend fun check(context: Context): Verdict {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val cached = Verdict(prefs.getBoolean(KEY_BLOCKED, false), prefs.getString(KEY_MESSAGE, null))
+        val cached = Verdict(prefs.safeBoolean(KEY_BLOCKED, false), prefs.safeString(KEY_MESSAGE, null))
 
         // Guarded: with a placeholder google-services.json FirebaseApp may never
         // initialise, and getInstance() then throws — that must not crash launch.
@@ -67,8 +72,8 @@ object Blocklist {
         // itself is throttled to once a day. Sign-in now happens only when a
         // lookup is actually due (below).
         var uid = auth?.currentUser?.uid
-        val cachedKeyTag = prefs.getString(KEY_CHECKED_KEYS, null)
-        val lastCheckMs = prefs.getLong(KEY_CHECKED_AT, 0L)
+        val cachedKeyTag = prefs.safeString(KEY_CHECKED_KEYS, null)
+        val lastCheckMs = prefs.safeLong(KEY_CHECKED_AT, 0L)
 
         fun keyTagFor(uid: String?): String = listOfNotNull(
             DeviceIdentity.deviceHash(context),
@@ -86,7 +91,7 @@ object Blocklist {
         }
 
         if (uid == null) {
-            uid = auth?.let { runCatching { it.signInAnonymously().await().user?.uid }.getOrNull() }
+            uid = auth?.let { runCatching { withTimeoutOrNull(LOOKUP_TIMEOUT_MS) { it.signInAnonymously().await().user?.uid } }.getOrNull() }
         }
         val keys = listOfNotNull(DeviceIdentity.deviceHash(context), DeviceIdentity.accountHash(uid))
         val keyTag = keys.joinToString(",")
@@ -98,7 +103,9 @@ object Blocklist {
         )
         if (!due || keys.isEmpty()) return decide(null, cached.blocked, cached.message)
 
-        val remote = runCatching { lookup(keys, uid) }
+        val remote = runCatching {
+            withTimeoutOrNull(LOOKUP_TIMEOUT_MS) { lookup(keys, uid) }
+        }
             .onFailure { Log.w(TAG, "blocklist lookup failed: ${it.message}") }
             .getOrNull()
         val decided = decide(remote, cached.blocked, cached.message)
@@ -116,7 +123,7 @@ object Blocklist {
     /** The last verdict a completed lookup produced, without any network. Not blocked if never checked. */
     fun cached(context: Context): Verdict {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return decide(null, prefs.getBoolean(KEY_BLOCKED, false), prefs.getString(KEY_MESSAGE, null))
+        return decide(null, prefs.safeBoolean(KEY_BLOCKED, false), prefs.safeString(KEY_MESSAGE, null))
     }
 
     /**
@@ -131,12 +138,12 @@ object Blocklist {
             .await()
         hits.documents.firstOrNull()?.let { doc ->
             Log.w(TAG, "blocked by blocklist entry ${doc.id.take(12)}…")
-            return Verdict(true, doc.getString("message")?.takeIf { it.isNotBlank() } ?: DEFAULT_MESSAGE)
+            return Verdict(true, doc.getString("message")?.trim()?.take(500)?.takeIf { it.isNotBlank() } ?: DEFAULT_MESSAGE)
         }
         if (uid != null) {
             val row = db.collection("devices").document(uid).get(Source.SERVER).await()
             if (row.getBoolean("blocked") == true) {
-                return Verdict(true, row.getString("blocked_message")?.takeIf { it.isNotBlank() } ?: SUSPENDED_MESSAGE)
+                return Verdict(true, row.getString("blocked_message")?.trim()?.take(500)?.takeIf { it.isNotBlank() } ?: SUSPENDED_MESSAGE)
             }
         }
         return Verdict(false, null)
