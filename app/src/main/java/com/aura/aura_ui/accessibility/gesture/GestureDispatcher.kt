@@ -33,7 +33,13 @@ internal val GestureType.selfActionKind: SelfActionWindow.ActionKind
 
 class GestureDispatcher(private val service: AccessibilityService) {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val pendingGestures = ConcurrentHashMap<String, Job>()
+
+    private class Pending(
+        val timeoutJob: Job,
+        val resume: (DispatchResult) -> Unit,
+    )
+
+    private val pendingGestures = ConcurrentHashMap<String, Pending>()
 
     /**
      * @param kind what this gesture *is*, so the control lock knows how long the device
@@ -50,13 +56,23 @@ class GestureDispatcher(private val service: AccessibilityService) {
         suspendCancellableCoroutine { cont ->
             val timeoutJob =
                 CoroutineScope(Dispatchers.Main).launch {
-                    delay(timeoutMs)
+                    delay(timeoutMs.coerceAtLeast(100L))
                     if (cont.isActive) {
                         AgentLogger.Auto.w("Gesture timeout", mapOf("commandId" to commandId))
                         cont.resume(DispatchResult.TIMEOUT)
                     }
                 }
-            pendingGestures[commandId] = timeoutJob
+            // Duplicate commandIds: the earlier waiter must not be orphaned
+            // by the map overwrite — cancel it honestly.
+            pendingGestures.put(
+                commandId,
+                Pending(timeoutJob) { result ->
+                    if (cont.isActive) cont.resume(result)
+                },
+            )?.let { previous ->
+                previous.timeoutJob.cancel()
+                previous.resume(DispatchResult.CANCELLED)
+            }
 
             val callback =
                 object : AccessibilityService.GestureResultCallback() {
@@ -97,7 +113,9 @@ class GestureDispatcher(private val service: AccessibilityService) {
             // grabbing the phone — so AURA would pause on its own tap.
             ControlLockStore.shared.noteDispatch(kind)
 
-            val dispatched = service.dispatchGesture(gesture, callback, mainHandler)
+            val dispatched = runCatching {
+                service.dispatchGesture(gesture, callback, mainHandler)
+            }.getOrDefault(false)
             if (!dispatched) {
                 timeoutJob.cancel()
                 pendingGestures.remove(commandId)
@@ -107,8 +125,14 @@ class GestureDispatcher(private val service: AccessibilityService) {
         }
 
     fun cancelAll() {
-        pendingGestures.values.forEach { it.cancel() }
+        // Cancelling only the timeout jobs left every waiter suspended
+        // forever. Resume each with CANCELLED so callers unwind.
+        val pending = pendingGestures.values.toList()
         pendingGestures.clear()
+        pending.forEach {
+            it.timeoutJob.cancel()
+            it.resume(DispatchResult.CANCELLED)
+        }
         AgentLogger.Auto.i("All pending gestures cancelled")
     }
 }
