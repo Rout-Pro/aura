@@ -35,6 +35,8 @@ class CompanionPromptAssembler(
      * and refusing tasks that never needed accessibility (v16 audit).
      */
     private val accessibilityOn: () -> Boolean? = { null },
+    /** User-chosen assistant name (v18); default keeps the prompt unchanged. */
+    private val assistantName: String = "Iris",
 ) {
     /**
      * @param pendingResume Build 3: the [ResumeOffer.voicePrompt] for an interrupted run, if one
@@ -67,7 +69,7 @@ class CompanionPromptAssembler(
         // user talks is an instruction about AURA's own voice, not a fact for it to recite back.
         val style = runCatching { memory.styleNotes() }.getOrDefault(emptyList())
         return buildString {
-            append(Persona.text(ownerName, style, languages, style = personaStyle))
+            append(Persona.text(ownerName, style, languages, style = personaStyle, assistantName = assistantName))
             append("\n\n").append(
                 com.aura.aura_ui.agent.features.AuraFeatureCatalog.promptSection(
                     accessibilityOn = runCatching { accessibilityOn() }.getOrNull(),
