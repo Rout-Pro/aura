@@ -161,6 +161,23 @@ object PermissionRegistry {
             isGranted = { it.has(Manifest.permission.READ_CONTACTS) },
         ),
         AuraPermission(
+            id = "call_control",
+            title = "Call Control (answer/end calls)",
+            why = "Lets Iris answer and end calls by voice and announce who is calling. Calls are never recorded.",
+            tier = 2,
+            kind = PermissionKind.RUNTIME,
+            runtimePermissions = listOf(
+                Manifest.permission.ANSWER_PHONE_CALLS,
+                Manifest.permission.READ_PHONE_STATE,
+                Manifest.permission.READ_CALL_LOG,
+            ),
+            isGranted = { ctx ->
+                ctx.has(Manifest.permission.ANSWER_PHONE_CALLS) &&
+                    ctx.has(Manifest.permission.READ_PHONE_STATE) &&
+                    ctx.has(Manifest.permission.READ_CALL_LOG)
+            },
+        ),
+        AuraPermission(
             id = "files",
             title = "Photos, media & files",
             why = "Lets Iris search and open your photos and files when you ask.",
