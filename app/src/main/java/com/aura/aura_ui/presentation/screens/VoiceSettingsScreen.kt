@@ -78,6 +78,7 @@ import com.aura.aura_ui.data.preferences.AudioOutputMode
 import com.aura.aura_ui.data.preferences.ThemeManager
 import com.aura.aura_ui.data.preferences.VoiceLanguage
 import com.aura.aura_ui.data.preferences.VoicePreferences
+import com.aura.aura_ui.agent.conversation.PersonaStyle
 import com.aura.aura_ui.data.preferences.VoiceProfile
 import com.aura.aura_ui.presentation.components.MonoSegmented
 import com.aura.aura_ui.presentation.components.MonoSwitch
@@ -561,6 +562,7 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
     var speed by remember { mutableStateOf(VoicePreferences.speed(context)) }
     var pitch by remember { mutableStateOf(VoicePreferences.pitch(context)) }
     var intensity by remember { mutableStateOf(VoicePreferences.personaIntensity(context)) }
+    var personaStyle by remember { mutableStateOf(VoicePreferences.personaStyle(context)) }
     var playing by remember { mutableStateOf<VoiceProfile?>(null) }
     // Preview through the same voice order replies use: ElevenLabs (when switched on
     // with a key), then the profile's Piper voice, and the system voice only as the
@@ -664,6 +666,43 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
             scheme,
         )
 
+        MonoSectionLabel("Conversation mode", scheme)
+        MonoCardGroup(scheme) {
+            val modes = listOf(
+                Triple(
+                    PersonaStyle.STANDARD, "Standard",
+                    "Warm, friendly companion",
+                ),
+                Triple(
+                    PersonaStyle.PROFESSIONAL, "Professional Mode",
+                    "Formal and expert-like; answer first, then reasoning",
+                ),
+                Triple(
+                    PersonaStyle.GF, "GF Mode",
+                    "Romantic, caring and playful Hinglish",
+                ),
+            )
+            modes.forEachIndexed { i, (mode, title, subtitle) ->
+                if (i > 0) MonoDivider()
+                MonoRow(
+                    icon = if (mode == personaStyle) Icons.Default.CheckCircle
+                    else Icons.Default.RecordVoiceOver,
+                    title = title,
+                    subtitle = subtitle,
+                    onClick = {
+                        haptic(AuraHapticType.LIGHT)
+                        personaStyle = mode
+                        VoicePreferences.setPersonaStyle(context, mode)
+                    },
+                )
+            }
+        }
+        Hint(
+            "The mode changes how AURA speaks, not the voice itself. " +
+                "Gemini Live picks it up on the next session.",
+            scheme,
+        )
+
         MonoSectionLabel("Persona", scheme)
         MonoCardGroup(scheme) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -685,7 +724,7 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
             }
         }
         Hint(
-            "Saved and sent with the system prompt. Warmth stays friendly and platonic. " +
+            "Saved and sent with the system prompt. " +
                 "Gemini Live picks it up on the next session.",
             scheme,
         )
