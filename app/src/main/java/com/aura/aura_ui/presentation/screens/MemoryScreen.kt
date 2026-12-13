@@ -21,7 +21,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
-import com.aura.aura_ui.presentation.components.AuraScreenScaffold
+import com.aura.aura_ui.presentation.components.AuraLazyScreenScaffold
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -34,7 +35,7 @@ import com.aura.aura_ui.presentation.components.AuraSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,33 +65,36 @@ fun MemoryScreen(
 ) {
     val context = LocalContext.current
     val vm = remember { MemoryViewModel(context) }
-    val state by vm.state.collectAsState()
+    val state by vm.state.collectAsStateWithLifecycle()
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
 
-    AuraScreenScaffold(
+    // Lazy body: sections below the fold (and each learned-app card) compose
+    // only when scrolled near, instead of the whole memory store up front.
+    // Same 16dp rhythm and 4dp top inset as the old scrolling Column.
+    AuraLazyScreenScaffold(
         title = "Memory",
         subtitle = "Memories, commitments & learnings",
         onBack = onNavigateBack,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentTopPadding = 4.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        item {
             Text(
                 "Everything on this screen is stored encrypted on this device. You can search, " +
                     "edit, pin, mark sensitive or delete any memory, and pause saving at any time.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
+        }
+        item {
             Text(
                 "${state.totalMemories} memories · ${state.commitments.count { !it.done }} pending reminders",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
-            if (!state.memoryEncrypted) {
+        }
+        if (!state.memoryEncrypted) {
+            item {
                 // The fail-closed store is silently dropping writes on this device. Without this
                 // line the only symptom the user ever sees is AURA forgetting everything.
                 Text(
@@ -100,9 +104,15 @@ fun MemoryScreen(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-
-            ProfileCard(profile = state.profile, vm = vm)
-
+        }
+        item {
+            // Label + card pairs keep their old 16dp internal gap.
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                ProfileCard(profile = state.profile, vm = vm)
+            }
+        }
+        item {
+          Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("PRIVACY", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
             Surface(shape = RoundedCornerShape(26.dp), color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp))) {
                 Column {
@@ -142,7 +152,9 @@ fun MemoryScreen(
                     }
                 }
             }
-
+          }
+        }
+        item {
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = { vm.setSearchQuery(it) },
@@ -156,12 +168,18 @@ fun MemoryScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
-
-            AddMemoryCard(vm = vm)
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                AddMemoryCard(vm = vm)
+            }
+        }
 
             // M3/M13 — commitments used to be invisible here: the user couldn't see why
             // the companion kept reminding, nor stop it. Pending ones get a Done control.
-            if (state.commitments.isNotEmpty()) {
+        if (state.commitments.isNotEmpty()) {
+            item {
+              Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("REMINDERS", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                 Surface(shape = RoundedCornerShape(26.dp), color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(26.dp))) {
                     Column {
@@ -173,31 +191,58 @@ fun MemoryScreen(
                         }
                     }
                 }
+              }
             }
-
-            if (state.appLessons.isNotEmpty()) {
+        }
+        if (state.appLessons.isNotEmpty()) {
+            item {
                 Text("LEARNED · BY APP", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-                state.appLessons.forEach { app ->
-                    AppLessonsCard(app, vm)
-                }
             }
+            items(state.appLessons) { app ->
+                AppLessonsCard(app, vm)
+            }
+        }
 
             // Assistant memory, grouped exactly as the model receives it. The old single
             // "REMEMBERED" list showed facts, past-chat summaries and task outcomes as one
             // undifferentiated pile — which is also how the model used to be handed them.
-            MemorySection("ABOUT YOU", state.assistant.facts, vm)
-            MemorySection("HOW YOU WANT AURA TO BEHAVE", state.assistant.preferences, vm)
-            MemorySection("HOW YOU SPEAK", state.assistant.style, vm)
-            MemorySection("PAST CONVERSATIONS", state.assistant.episodes, vm)
-            MemorySection("TASK LOG · ONLY WHEN ASKED", state.assistant.other, vm)
+        // Guarded items: an empty section must not leave a phantom gap.
+        if (state.assistant.facts.isNotEmpty()) item {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                MemorySection("ABOUT YOU", state.assistant.facts, vm)
+            }
+        }
+        if (state.assistant.preferences.isNotEmpty()) item {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                MemorySection("HOW YOU WANT AURA TO BEHAVE", state.assistant.preferences, vm)
+            }
+        }
+        if (state.assistant.style.isNotEmpty()) item {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                MemorySection("HOW YOU SPEAK", state.assistant.style, vm)
+            }
+        }
+        if (state.assistant.episodes.isNotEmpty()) item {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                MemorySection("PAST CONVERSATIONS", state.assistant.episodes, vm)
+            }
+        }
+        if (state.assistant.other.isNotEmpty()) item {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                MemorySection("TASK LOG · ONLY WHEN ASKED", state.assistant.other, vm)
+            }
+        }
 
-            if (state.searchQuery.isNotBlank() && state.assistant.isEmpty) {
+        if (state.searchQuery.isNotBlank() && state.assistant.isEmpty) {
+            item {
                 Text(
                     "No memories match \"${state.searchQuery}\".",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } else if (state.appLessons.isEmpty() && state.assistant.isEmpty) {
+            }
+        } else if (state.appLessons.isEmpty() && state.assistant.isEmpty) {
+            item {
                 Text(
                     "Nothing learned yet. Talk to AURA or run a task to completion, and what it " +
                         "remembers will appear here. You can also add a memory yourself above.",
@@ -205,8 +250,8 @@ fun MemoryScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-
-            var confirmClear by rememberSaveable { mutableStateOf(false) }
+        }
+        item {
             Button(
                 onClick = { confirmClear = true },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
@@ -234,9 +279,9 @@ fun MemoryScreen(
                     },
                 )
             }
-
-            Spacer(Modifier.height(8.dp))
         }
+        // 8dp end spacer + the old Column's 4dp bottom inset.
+        item { Spacer(Modifier.height(12.dp)) }
     }
 }
 
