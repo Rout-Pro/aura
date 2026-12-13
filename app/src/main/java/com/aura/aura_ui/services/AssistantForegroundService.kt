@@ -554,7 +554,7 @@ class AssistantForegroundService : LifecycleService() {
             if (RemoteGateManager.isBlocked()) {
                 // Blocked (kill switch, blocklist, version floor): no MCP server. GateEnforcer
                 // also stops this service; this covers the start that races it.
-                Log.w("AssistantService", "Remote gate blocks AURA — not starting the MCP server")
+                Log.w("AssistantService", "Remote gate blocks Iris — not starting the MCP server")
             } else {
                 runCatching { controller.startWebRtc(this@AssistantForegroundService) }
                     .onFailure { Log.w("AssistantService", "WebRTC MCP auto-start failed (non-fatal)", it) }
