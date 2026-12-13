@@ -4,6 +4,12 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -20,6 +26,10 @@ import com.aura.aura_ui.automation.registry.RegisteredApp
 import com.aura.aura_ui.data.deeplink.DeepLinkManager
 import com.aura.aura_ui.mcp.bridge.AppDeepLinkBridge
 import com.aura.aura_ui.mcp.bridge.AppDeviceBridge
+import com.aura.aura_ui.mcp.bridge.AppSystemIntentBridge
+import com.aura.aura_ui.utils.ContactResolver
+import com.aura.mcp.bridge.SystemIntentSpec
+import java.util.concurrent.atomic.AtomicBoolean
 import com.aura.aura_ui.services.AgentStatusRegistry
 import com.aura.aura_ui.services.ControlLockStore
 import com.aura.aura_ui.services.keepawake.ScreenWakeActivity
@@ -134,12 +144,34 @@ object NaturalCommandExecutor {
         is CommandStep.OpenWebsite -> openWebsite(context, step.domain)
         is CommandStep.WhatsAppMessage -> whatsAppMessage(context, step.contact, step.text)
         is CommandStep.AskAiApp -> askAiApp(context, step.appQuery, step.prompt)
+        is CommandStep.CloseApp -> closeApp(context, step.query)
+        is CommandStep.VolumeChange -> volumeChange(context, step.mode)
+        is CommandStep.BrightnessChange -> brightnessChange(context, step.mode)
+        is CommandStep.Torch -> torch(context, step.on)
+        is CommandStep.SetAlarm -> setAlarm(context, step.hour, step.minute)
+        is CommandStep.SetTimer -> setTimer(context, step.seconds)
+        is CommandStep.CallContact -> callContact(context, step.name)
     }
 
     // --- open app ----------------------------------------------------------
 
-    private suspend fun openApp(context: Context, query: String): StepOutcome =
-        resolveAndLaunch(context, query).second
+    private suspend fun openApp(context: Context, query: String): StepOutcome {
+        // AURA is excluded from its own registry (launching itself is never
+        // the task), so "AURA Assistant kholo" is answered, not resolved.
+        if (query in SELF_QUERIES) {
+            status(AgentStatusRegistry.Kind.DONE, "Already here")
+            return StepOutcome(true, "Main yahi hoon — AURA Assistant tumhare saamne hi hai.")
+        }
+        if (query == "lock") {
+            // Exact app match wins ("Lock kholo" opens the Lock app); only
+            // when no such app exists does it mean wake-to-lock-screen.
+            val resolution = AppCapabilityRegistry.shared(context).resolve(query)
+            if (resolution is AppResolution.NotInstalled) return wakeToLockScreen(context)
+        }
+        return resolveAndLaunch(context, query).second
+    }
+
+    private val SELF_QUERIES = setOf("aura assistant", "aura", "aura app")
 
     /**
      * Resolve a spoken name and launch it. Returns the app (null on failure)
@@ -166,9 +198,45 @@ object NaturalCommandExecutor {
                         "Kaunsa wala? " + resolution.candidates.joinToString(", ") { it.label } +
                             " — naam bolkar batao.",
                     )
-                chosen to launch(context, chosen)
+                launchWithRefresh(context, chosen, query)
             }
-            is AppResolution.Found -> resolution.app to launch(context, resolution.app)
+            is AppResolution.Found -> launchWithRefresh(context, resolution.app, query)
+        }
+    }
+
+    /**
+     * Launch, and on failure force-refresh the registry and re-resolve once.
+     * A launch that fails because the app was uninstalled after the last
+     * scan must say exactly that ("ye app ab phone mein nahi hai"), not a
+     * generic "khol nahi payi" that sends the user hunting. If the refresh
+     * finds a different app for the name (reinstall under a new package),
+     * that one is launched instead.
+     */
+    private suspend fun launchWithRefresh(
+        context: Context,
+        app: RegisteredApp,
+        query: String,
+    ): Pair<RegisteredApp?, StepOutcome> {
+        val outcome = launch(context, app)
+        if (outcome.success) return app to outcome
+        val registry = AppCapabilityRegistry.shared(context)
+        val fresh = registry.apps(forceRefresh = true)
+        if (fresh.none { it.packageName == app.packageName }) {
+            status(AgentStatusRegistry.Kind.RECOVER, "${app.label} is no longer installed")
+            return null to StepOutcome(
+                false,
+                "${app.label} ab is phone mein nahi hai — lagta hai uninstall ho gaya hai, " +
+                    "isliye khol nahi payi.",
+            )
+        }
+        return when (val again = AppCapabilityRegistry.resolveIn(fresh, query)) {
+            is AppResolution.Found ->
+                if (again.app.packageName != app.packageName) {
+                    again.app to launch(context, again.app)
+                } else {
+                    app to outcome
+                }
+            else -> app to outcome
         }
     }
 
@@ -261,11 +329,28 @@ object NaturalCommandExecutor {
             val result = AppDeepLinkBridge(context, DeepLinkManager(context))
                 .openUri(link, foreground)
             if (result.success) {
-                delay(STEP_SETTLE_MS)
-                status(AgentStatusRegistry.Kind.DONE, "Action completed — $description")
-                return StepOutcome(true, "$description khul gaya.")
+                // Dispatched is not done: the target app must actually come
+                // to front (or, for a browser-handled link, the screen must
+                // change) before we claim it opened. Otherwise fall through
+                // to the label tap instead of reporting a phantom success.
+                val target = result.resolvedPackage
+                val arrived = if (target != null) {
+                    waitForForeground(target, 2_500)
+                } else {
+                    delay(STEP_SETTLE_MS + 250)
+                    foregroundPackage() != foreground
+                }
+                if (arrived) {
+                    status(AgentStatusRegistry.Kind.DONE, "Action completed — $description")
+                    return StepOutcome(true, "$description khul gaya.")
+                }
+                AgentLogger.Auto.w(
+                    "$TAG deep link for $actionId dispatched but foreground did not " +
+                        "become $target; falling back to label tap",
+                )
+            } else {
+                AgentLogger.Auto.w("$TAG deep link for $actionId failed, falling back to label tap")
             }
-            AgentLogger.Auto.w("$TAG deep link for $actionId failed, falling back to label tap")
         }
 
         status(AgentStatusRegistry.Kind.ACT, "Tapping $description…")
@@ -547,25 +632,53 @@ object NaturalCommandExecutor {
         appQuery: String?,
         query: String,
     ): StepOutcome {
+        // "web par X search karo" is an explicit web search, not an app.
+        if (appQuery == "web" || appQuery == "internet") return webSearch(context, query)
         val service = AuraAccessibilityService.instance
-        if (appQuery == null && service == null) return webSearch(context, query)
+        if (appQuery == null && service == null) {
+            return webSearch(
+                context, query,
+                prefix = "Accessibility off hai, isliye app ke andar search nahi kar payi — ",
+            )
+        }
         if (service == null) return permissionRequired("app mein search karne")
 
         var appLabel: String? = null
         if (appQuery != null) {
             val (app, outcome) = resolveAndLaunch(context, appQuery)
-            if (!outcome.success || app == null) return outcome
+            if (!outcome.success || app == null) {
+                // Named app missing: say so, and offer the web explicitly
+                // instead of silently searching it.
+                return if (outcome.summary.contains("installed nahi")) {
+                    StepOutcome(
+                        false,
+                        outcome.summary +
+                            " Web par search karna hai to bolo: \"web par $query search karo\".",
+                    )
+                } else {
+                    outcome
+                }
+            }
             appLabel = app.label
             delay(STEP_SETTLE_MS)
         } else {
-            // Bare "<query> search karo": in-app only when the foreground
-            // app is one we know has a search; otherwise it is a web search,
-            // and the status/reply say so instead of guessing an app.
+            // Bare "<query> search karo" in an app we do not know: do NOT
+            // jump straight to the web — the user is looking at an app and
+            // most likely means its search. Try the generic Search control
+            // first; the web is the last resort and the reply says so.
             val foreground = foregroundPackage()
             val known = foreground?.let {
                 AppCapabilityRegistry.shared(context).byPackage(it)
             }
-            if (known?.action("open_search") == null) return webSearch(context, query)
+            if (known?.action("open_search") == null) {
+                val generic = genericForegroundSearch(context, service, query)
+                if (generic != null) return generic
+                return webSearch(
+                    context, query,
+                    prefix = "Is app mein search button nahi mila, isliye last option ke " +
+                        "taur par web par search kar rahi hoon — ",
+                )
+            }
             appLabel = known.label
         }
 
@@ -621,14 +734,65 @@ object NaturalCommandExecutor {
         }
     }
 
-    private suspend fun webSearch(context: Context, query: String): StepOutcome {
+    /**
+     * Bare search in an unknown foreground app: tap a generic Search/Explore
+     * control, type, submit. Null when no such control/field exists — the
+     * caller then falls back to the web and says so. Never taps in AURA
+     * itself or on the launcher (no app search exists there to mean).
+     */
+    private suspend fun genericForegroundSearch(
+        context: Context,
+        service: AuraAccessibilityService,
+        query: String,
+    ): StepOutcome? {
+        val foreground = foregroundPackage() ?: return null
+        if (foreground == context.packageName) return null
+        if (foreground.contains("launcher", ignoreCase = true)) return null
+        val appLabel = AppDeviceBridge(context).appLabelFor(foreground) ?: "app"
+        status(AgentStatusRegistry.Kind.ACT, "Searching $appLabel…")
+        var field = findEditable(service, listOf("search", "खोज"))
+        if (field == null) {
+            val tap = tapByLabel(
+                service,
+                listOf("Search", "Explore", "Search and explore", "खोजें"),
+                "open_search",
+            )
+            if (tap !is TapOutcome.Clicked) return null
+            delay(STEP_SETTLE_MS)
+            field = findEditable(service, listOf("search", "खोज"))
+        }
+        if (field == null) return null
+        if (!typeInto(service, field, query)) return null
+        val before = screenSignature(service)
+        val submitted = withContext(Dispatchers.IO) {
+            runCatching { service.performEnterAction() }.getOrDefault(false)
+        }
+        delay(STEP_SETTLE_MS + 250)
+        return if (submitted && before != screenSignature(service)) {
+            status(AgentStatusRegistry.Kind.DONE, "Action completed — search")
+            StepOutcome(true, "$appLabel mein \"$query\" search kar diya.")
+        } else {
+            status(AgentStatusRegistry.Kind.ACT, "Typed — could not verify results")
+            StepOutcome(
+                false,
+                "\"$query\" $appLabel ke search box mein likh diya, lekin results screen " +
+                    "confirm nahi hui — search button dabakar dekh lo.",
+            )
+        }
+    }
+
+    private suspend fun webSearch(
+        context: Context,
+        query: String,
+        prefix: String = "",
+    ): StepOutcome {
         status(AgentStatusRegistry.Kind.ACT, "Searching the web…")
         val uri = Uri.parse(
             "https://www.google.com/search?q=" + URLEncoder.encode(query, "UTF-8"),
         )
         return openUriVerified(
             context, uri,
-            doneSummary = "Web par \"$query\" search kar diya.",
+            doneSummary = prefix + "Web par \"$query\" search kar diya.",
             failSummary = "Browser kholkar \"$query\" search nahi kar payi.",
         )
     }
@@ -739,15 +903,20 @@ object NaturalCommandExecutor {
 
         // Verify we are really in that chat before typing a word: title at
         // the top naming the contact + a message composer at the bottom.
+        // The confirmation shows the ACTUAL chat title read off the screen
+        // ("Rahul Sharma"), not the spoken fragment ("rahul") — the title
+        // is what the user can sanity-check against the wrong-chat risk.
         val screenHeight = ScreenGeometry.realSizePx(service).second
-        val titleOk = runCatching { service.findNodesByText(contact) }
+        val actualTitle = runCatching { service.findNodesByText(contact) }
             .getOrDefault(emptyList())
-            .any { node ->
+            .filter { node ->
                 !node.isEditable &&
                     Rect().also { node.getBoundsInScreen(it) }.top < screenHeight / 4
             }
+            .mapNotNull { it.text?.toString()?.trim()?.takeIf { t -> t.isNotEmpty() } }
+            .firstOrNull()
         val composer = findEditable(service, listOf("message", "संदेश"), preferBottom = true)
-        if (!titleOk || composer == null) {
+        if (actualTitle == null || composer == null) {
             status(AgentStatusRegistry.Kind.RECOVER, "Could not verify the chat")
             return StepOutcome(
                 false,
@@ -763,23 +932,25 @@ object NaturalCommandExecutor {
         }
         status(AgentStatusRegistry.Kind.HOLD, "Waiting for you: confirm WhatsApp send?")
         val confirmed = confirmViaAskUser(AskUserBroker.shared, CONFIRM_TIMEOUT_MS)(
-            "WhatsApp par \"$contact\" ko ye bhejoon? \"$text\"",
+            "WhatsApp par \"$actualTitle\" ko ye bhejoon? \"$text\"",
         )
         if (!confirmed) {
             status(AgentStatusRegistry.Kind.HOLD, "Cancelled — draft left unsent")
             return StepOutcome(
                 false,
-                "Theek hai, nahi bheja. Message \"$contact\" ki chat mein draft likha hai.",
+                "Theek hai, nahi bheja. Message \"$actualTitle\" ki chat mein draft likha hai.",
             )
         }
         val send = tapKnownAction(context, "send", "Send", listOf("Send", "भेजें"))
         if (!send.success) return send
         delay(STEP_SETTLE_MS)
         val composerAfter = findEditable(service, listOf("message", "संदेश"), preferBottom = true)
-        val cleared = composerAfter?.text?.toString().isNullOrBlank()
+        // Strict: the composer must be found AND empty. A missing composer
+        // (chat closed, screen moved) proves nothing about the send.
+        val cleared = composerAfter != null && composerAfter.text?.toString().isNullOrBlank()
         return if (cleared) {
             status(AgentStatusRegistry.Kind.DONE, "Action completed — message sent")
-            StepOutcome(true, "\"$contact\" ko WhatsApp par message bhej diya: \"$text\"")
+            StepOutcome(true, "\"$actualTitle\" ko WhatsApp par message bhej diya: \"$text\"")
         } else {
             status(AgentStatusRegistry.Kind.ACT, "Send tapped — could not verify")
             StepOutcome(
@@ -852,7 +1023,7 @@ object NaturalCommandExecutor {
             listOf("ask", "message", "type", "prompt", "पूछें"),
             preferBottom = true,
         )
-        val cleared = fieldAfter?.text?.toString().isNullOrBlank()
+        val cleared = fieldAfter != null && fieldAfter.text?.toString().isNullOrBlank()
         return if (cleared) {
             status(AgentStatusRegistry.Kind.DONE, "Action completed — prompt sent")
             StepOutcome(true, "${app.label} ko prompt bhej diya. Jawaab screen par aayega.")
@@ -863,6 +1034,443 @@ object NaturalCommandExecutor {
                 "Send dabaa diya, lekin screen se confirm nahi hua — ${app.label} mein dekh lo.",
             )
         }
+    }
+
+    // --- deterministic device commands ---------------------------------------
+    //
+    // Volume / brightness / torch / alarm / timer / call / close-app, wired
+    // to the same backends the agent tools use (AudioManager,
+    // Settings.System, CameraManager torch, AppSystemIntentBridge's
+    // AlarmClock/ACTION_DIAL intents). Every one read-back verifies before
+    // claiming success; a limit already reached is said plainly.
+
+    /**
+     * "<app> band karo". Android gives no force-stop to a normal app, so
+     * the honest routes are: swipe the app's card out of Recents (verified
+     * by the card being found and swiped), or go Home and say the app may
+     * still be in the background. Never a bare "band ho gaya".
+     */
+    private suspend fun closeApp(context: Context, query: String?): StepOutcome {
+        if (query != null && query in SELF_QUERIES) {
+            return StepOutcome(false, "Main khud ko band nahi karungi — rukna hai to \"ruk jao\" bolo.")
+        }
+        val service = AuraAccessibilityService.instance
+            ?: return permissionRequired("app band karne")
+        val registry = AppCapabilityRegistry.shared(context)
+        val app: RegisteredApp? = when {
+            query != null -> when (val resolution = registry.resolve(query)) {
+                is AppResolution.Found -> resolution.app
+                is AppResolution.Ambiguous -> askWhichApp(resolution.candidates)
+                    ?: return StepOutcome(
+                        false,
+                        "Kaunsa wala band karoon? " +
+                            resolution.candidates.joinToString(", ") { it.label } +
+                            " — naam bolkar batao.",
+                    )
+                AppResolution.NotInstalled -> return StepOutcome(
+                    false,
+                    "\"$query\" naam ka koi app is phone mein installed nahi hai, " +
+                        "band karne ko kuch nahi.",
+                )
+            }
+            else -> foregroundPackage()?.let { registry.byPackage(it) }
+        }
+        val label = app?.label ?: query ?: "ye app"
+        if (app != null && app.packageName == context.packageName) {
+            return StepOutcome(false, "Main khud ko band nahi karungi — rukna hai to \"ruk jao\" bolo.")
+        }
+
+        status(AgentStatusRegistry.Kind.ACT, "Closing $label…")
+        // Recents + swipe the card: the closest thing to "band karo" Android
+        // allows, and the swipe target is verified by the card's own label.
+        val recentsOpened = runCatching { service.performRecentsResult() }.getOrDefault(false)
+        if (recentsOpened) {
+            delay(STEP_SETTLE_MS + 350)
+            val card = app?.let { findRecentsCard(service, it.label) }
+                ?: if (query == null) findRecentsCard(service, label) else null
+            if (card != null) {
+                val bounds = Rect().also { card.getBoundsInScreen(it) }
+                val swiped = runCatching {
+                    service.swipeAwait(
+                        bounds.centerX(), bounds.centerY(),
+                        bounds.centerX(), (bounds.top - bounds.height() / 2).coerceAtLeast(40),
+                        280,
+                    )
+                }.getOrDefault(false)
+                delay(STEP_SETTLE_MS)
+                runCatching { service.performHomeResult() }
+                if (swiped) {
+                    status(AgentStatusRegistry.Kind.DONE, "Removed $label from recents")
+                    return StepOutcome(
+                        true,
+                        "$label ka card recents se swipe karke hata diya — app band ho gaya " +
+                            "hona chahiye. (Android mujhe force-stop nahi karne deta, isliye " +
+                            "\"pakka band\" nahi keh sakti.)",
+                    )
+                }
+            }
+        }
+        // Fallback: Home, said honestly.
+        val wentHome = runCatching { service.performHomeResult() }.getOrDefault(false)
+        return if (wentHome) {
+            status(AgentStatusRegistry.Kind.ACT, "Went home — $label may still run in background")
+            StepOutcome(
+                true,
+                "$label ko screen se hata diya, home screen par aa gaye. Lekin app background " +
+                    "mein reh sakta hai — Android mujhe use force-stop nahi karne deta. Pakka " +
+                    "band karna hai to recents se uska card swipe kar do.",
+            )
+        } else {
+            status(AgentStatusRegistry.Kind.RECOVER, "Could not close $label")
+            StepOutcome(false, "$label band nahi kar payi — recents/home dono nahi chale.")
+        }
+    }
+
+    /** The recents card carrying [label]: a large node whose text names the app. */
+    private fun findRecentsCard(
+        service: AuraAccessibilityService,
+        label: String,
+    ): AccessibilityNodeInfo? =
+        runCatching { service.findNodesByText(label) }.getOrDefault(emptyList())
+            .filter { node ->
+                node.packageName?.toString() != service.packageName &&
+                    Rect().also { node.getBoundsInScreen(it) }.let {
+                        it.width() > 200 && it.height() > 120
+                    }
+            }
+            .maxByOrNull { Rect().also { r -> it.getBoundsInScreen(r) }.height() }
+
+    private fun volumeChange(context: Context, mode: LevelMode): StepOutcome {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return StepOutcome(false, "Volume control nahi mila is phone par.")
+        val stream = AudioManager.STREAM_MUSIC
+        val max = am.getStreamMaxVolume(stream)
+        val before = am.getStreamVolume(stream)
+        when (mode) {
+            LevelMode.UP -> repeat(2) {
+                am.adjustStreamVolume(stream, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+            }
+            LevelMode.DOWN -> repeat(2) {
+                am.adjustStreamVolume(stream, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            }
+            LevelMode.MUTE ->
+                am.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+            LevelMode.MAX -> am.setStreamVolume(stream, max, AudioManager.FLAG_SHOW_UI)
+            LevelMode.MIN -> am.setStreamVolume(
+                stream,
+                // getStreamMinVolume is API 28+; minSdk is 26.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    am.getStreamMinVolume(stream)
+                } else {
+                    0
+                },
+                AudioManager.FLAG_SHOW_UI,
+            )
+        }
+        val after = am.getStreamVolume(stream)
+        val percent = if (max > 0) after * 100 / max else 0
+        return when {
+            mode == LevelMode.MUTE && after == 0 -> {
+                status(AgentStatusRegistry.Kind.DONE, "Muted")
+                StepOutcome(true, "Awaaz mute kar di.")
+            }
+            after != before -> {
+                status(AgentStatusRegistry.Kind.DONE, "Volume $percent%")
+                StepOutcome(
+                    true,
+                    when (mode) {
+                        LevelMode.UP, LevelMode.MAX -> "Volume badha diya — ab $percent% hai."
+                        LevelMode.DOWN, LevelMode.MIN -> "Volume kam kar diya — ab $percent% hai."
+                        LevelMode.MUTE -> "Awaaz mute kar di."
+                    },
+                )
+            }
+            mode == LevelMode.UP || mode == LevelMode.MAX -> {
+                status(AgentStatusRegistry.Kind.DONE, "Volume already full")
+                StepOutcome(true, "Volume pehle se full hai ($percent%) — aur nahi badhega.")
+            }
+            else -> {
+                status(AgentStatusRegistry.Kind.DONE, "Volume already minimum")
+                StepOutcome(true, "Volume pehle se sabse kam hai ($percent%).")
+            }
+        }
+    }
+
+    private fun brightnessChange(context: Context, mode: LevelMode): StepOutcome {
+        if (!Settings.System.canWrite(context)) {
+            status(AgentStatusRegistry.Kind.HOLD, "Permission required — write settings")
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            return StepOutcome(
+                false,
+                "Brightness badalne ke liye \"modify system settings\" permission chahiye — " +
+                    "settings khol di hai, wahan AURA ko allow kar do, phir dobara bolo.",
+            )
+        }
+        val resolver = context.contentResolver
+        val before = runCatching {
+            Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS)
+        }.getOrDefault(128)
+        // Relative step ~20% of the 0–255 range; floor keeps the screen usable.
+        val target = when (mode) {
+            LevelMode.UP -> (before + 51).coerceAtMost(255)
+            LevelMode.DOWN -> (before - 51).coerceAtLeast(10)
+            LevelMode.MAX -> 255
+            LevelMode.MIN, LevelMode.MUTE -> 10
+        }
+        // Auto-brightness would immediately override a manual value; the
+        // user asked for a level, so manual mode is part of the command.
+        runCatching {
+            Settings.System.putInt(
+                resolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
+            )
+        }
+        val written = runCatching {
+            Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, target)
+        }.getOrDefault(false)
+        val after = runCatching {
+            Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS)
+        }.getOrNull()
+        val percent = target * 100 / 255
+        return when {
+            written && after != null && kotlin.math.abs(after - target) <= 2 && target != before -> {
+                status(AgentStatusRegistry.Kind.DONE, "Brightness $percent%")
+                StepOutcome(
+                    true,
+                    when (mode) {
+                        LevelMode.UP, LevelMode.MAX ->
+                            "Brightness badha di — ab lagbhag $percent% hai (auto-brightness band kar di)."
+                        else ->
+                            "Brightness kam kar di — ab lagbhag $percent% hai (auto-brightness band kar di)."
+                    },
+                )
+            }
+            target == before -> {
+                status(AgentStatusRegistry.Kind.DONE, "Brightness already there")
+                StepOutcome(
+                    true,
+                    if (mode == LevelMode.UP || mode == LevelMode.MAX) {
+                        "Brightness pehle se full hai."
+                    } else {
+                        "Brightness pehle se sabse kam par hai."
+                    },
+                )
+            }
+            else -> {
+                status(AgentStatusRegistry.Kind.RECOVER, "Brightness did not change")
+                StepOutcome(
+                    false,
+                    "Brightness badalne ki koshish ki, lekin system ne value wapas nahi di — " +
+                        "confirm nahi ho paya ki badli ya nahi.",
+                )
+            }
+        }
+    }
+
+    /**
+     * Torch via CameraManager, verified by the torch callback reporting the
+     * requested state — not by the absence of an exception. No camera is
+     * opened and nothing is captured; setTorchMode is a light switch only.
+     */
+    private suspend fun torch(context: Context, on: Boolean): StepOutcome {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+            ?: return StepOutcome(false, "Is phone par torch control nahi mila.")
+        val camId = runCatching {
+            manager.cameraIdList.firstOrNull {
+                manager.getCameraCharacteristics(it)
+                    .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+        }.getOrNull() ?: return StepOutcome(false, "Is phone mein flashlight nahi hai jo main chala sakoon.")
+
+        val confirmed = AtomicBoolean(false)
+        val callback = object : CameraManager.TorchCallback() {
+            override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                if (cameraId == camId && enabled == on) confirmed.set(true)
+            }
+        }
+        runCatching {
+            manager.registerTorchCallback(callback, Handler(Looper.getMainLooper()))
+        }
+        val issued = runCatching { manager.setTorchMode(camId, on) }.isSuccess
+        if (!issued) {
+            runCatching { manager.unregisterTorchCallback(callback) }
+            status(AgentStatusRegistry.Kind.RECOVER, "Torch did not switch")
+            return StepOutcome(
+                false,
+                "Torch ${if (on) "on" else "off"} nahi ho paya — shayad camera app flash use kar raha hai.",
+            )
+        }
+        repeat(10) {
+            if (confirmed.get()) return@repeat
+            delay(100)
+        }
+        runCatching { manager.unregisterTorchCallback(callback) }
+        return if (confirmed.get()) {
+            status(AgentStatusRegistry.Kind.DONE, if (on) "Torch on" else "Torch off")
+            StepOutcome(true, if (on) "Torch on kar diya." else "Torch off kar diya.")
+        } else {
+            status(AgentStatusRegistry.Kind.ACT, "Torch sent — could not verify")
+            StepOutcome(
+                true,
+                "Torch ${if (on) "on" else "off"} karne ko keh diya, lekin phone ne state " +
+                    "confirm nahi ki — ek baar dekh lo.",
+            )
+        }
+    }
+
+    private fun setAlarm(context: Context, hour: Int, minute: Int): StepOutcome {
+        val bridge = AppSystemIntentBridge(context)
+        val result = bridge.dispatch(SystemIntentSpec.SetAlarm(hour, minute, null))
+        val shown = "%02d:%02d".format(hour, minute)
+        if (!result.success) {
+            status(AgentStatusRegistry.Kind.RECOVER, "Alarm not set")
+            return StepOutcome(
+                false,
+                "$shown ka alarm nahi laga — clock app ne nahi liya (${result.error ?: "unknown"}).",
+            )
+        }
+        // SKIP_UI leaves nothing on screen; AlarmManager's next alarm is the
+        // read-back. An earlier existing alarm masks ours, and that is said.
+        val next = bridge.nextAlarm()
+        return when {
+            next != null && next.startsWith(shown) -> {
+                status(AgentStatusRegistry.Kind.DONE, "Alarm set for $shown")
+                StepOutcome(true, "$shown ka alarm laga diya — phone ka agla alarm yahi hai.")
+            }
+            next != null -> {
+                status(AgentStatusRegistry.Kind.ACT, "Alarm sent — earlier alarm exists")
+                StepOutcome(
+                    true,
+                    "$shown ka alarm clock app ko bhej diya. Phone ka sabse pehla alarm $next " +
+                        "hai, isliye ye wala alag se confirm nahi ho paya — clock app mein dekh lo.",
+                )
+            }
+            else -> {
+                status(AgentStatusRegistry.Kind.ACT, "Alarm sent — could not verify")
+                StepOutcome(
+                    true,
+                    "$shown ka alarm clock app ko bhej diya, lekin phone se confirm nahi ho " +
+                        "paya — clock app mein ek baar dekh lo.",
+                )
+            }
+        }
+    }
+
+    private fun setTimer(context: Context, seconds: Int): StepOutcome {
+        val result = AppSystemIntentBridge(context)
+            .dispatch(SystemIntentSpec.SetTimer(seconds, null))
+        val shown = when {
+            seconds % 3600 == 0 -> "${seconds / 3600} ghante"
+            seconds % 60 == 0 -> "${seconds / 60} minute"
+            seconds > 60 -> "${seconds / 60} minute ${seconds % 60} second"
+            else -> "$seconds second"
+        }
+        return if (result.success) {
+            status(AgentStatusRegistry.Kind.DONE, "Timer set — $shown")
+            StepOutcome(true, "$shown ka timer laga diya — clock app mein chal raha hoga.")
+        } else {
+            status(AgentStatusRegistry.Kind.RECOVER, "Timer not set")
+            StepOutcome(
+                false,
+                "$shown ka timer nahi laga — clock app ne nahi liya (${result.error ?: "unknown"}).",
+            )
+        }
+    }
+
+    /**
+     * "<naam> ko call karo": resolve the contact, pre-fill the dialer via
+     * ACTION_DIAL, and say plainly the call button is the user's to press.
+     * No CALL_PHONE, no auto-dial, ever. Ambiguous names ask; the number
+     * itself is only ever shown masked.
+     */
+    private suspend fun callContact(context: Context, name: String): StepOutcome {
+        val digits = name.replace(" ", "")
+        if (digits.all { it.isDigit() } && digits.length >= 10) {
+            return dialPrefill(context, name = null, number = digits)
+        }
+        if (context.checkSelfPermission("android.permission.READ_CONTACTS") !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            status(AgentStatusRegistry.Kind.HOLD, "Permission required — contacts")
+            return StepOutcome(
+                false,
+                "Contacts padhne ki permission nahi hai, isliye \"$name\" ka number nahi dhoondh " +
+                    "payi. Number bol do to dialer mein bhar dungi.",
+            )
+        }
+        val matches = withContext(Dispatchers.IO) {
+            runCatching { ContactResolver.searchContacts(context, name) }.getOrDefault(emptyList())
+        }
+        if (matches.isEmpty()) {
+            status(AgentStatusRegistry.Kind.RECOVER, "Contact not found")
+            return StepOutcome(
+                false,
+                "\"$name\" naam ka contact nahi mila — naam check karke bolo, ya number bol do.",
+            )
+        }
+        // Exact name beats partials; several distinct people means ask.
+        val exact = matches.filter { it.name.equals(name, ignoreCase = true) }
+        val pool = exact.ifEmpty { matches }
+        val distinctNames = pool.map { it.name }.distinct()
+        val chosen = if (distinctNames.size == 1) {
+            pool.first()
+        } else {
+            status(AgentStatusRegistry.Kind.HOLD, "Waiting for you: which contact?")
+            val answer = AskUserBroker.shared.ask(
+                question = "Kaun se \"$name\" ko call karoon?",
+                options = distinctNames.take(4),
+                timeoutMs = CONFIRM_TIMEOUT_MS,
+            )
+            val text = (answer as? AskUserAnswer.Answered)?.text?.trim()
+            pool.firstOrNull { it.name.equals(text, ignoreCase = true) }
+                ?: return StepOutcome(false, "Theek hai, call nahi lagaya — kaun sa wala, ye clear nahi hua.")
+        }
+        return dialPrefill(
+            context,
+            name = chosen.name,
+            number = ContactResolver.cleanPhoneNumber(chosen.phoneNumber),
+        )
+    }
+
+    private suspend fun dialPrefill(
+        context: Context,
+        name: String?,
+        number: String,
+    ): StepOutcome {
+        val before = foregroundPackage()
+        val result = AppSystemIntentBridge(context).dispatch(SystemIntentSpec.Dial(number))
+        val who = name ?: "is number"
+        val masked = if (number.length > 4) "…" + number.takeLast(4) else number
+        if (!result.success) {
+            status(AgentStatusRegistry.Kind.RECOVER, "Dialer did not open")
+            return StepOutcome(
+                false,
+                "Dialer khol nahi payi (${result.error ?: "unknown"}) — call nahi laga.",
+            )
+        }
+        // Verify the dialer actually came to front when we can read it.
+        var verified = false
+        if (AuraAccessibilityService.isServiceRunning()) {
+            repeat(15) {
+                if (verified) return@repeat
+                delay(150)
+                val now = foregroundPackage()
+                if (now != null && now != before && now != context.packageName) verified = true
+            }
+        }
+        status(AgentStatusRegistry.Kind.DONE, "Dialer ready — press call")
+        return StepOutcome(
+            true,
+            "$who ka number ($masked) dialer mein bhar diya hai" +
+                (if (verified) "" else " (screen par verify nahi ho paya)") +
+                " — call lagane ke liye call button tumhe dabana hoga, main khud call nahi lagati.",
+        )
     }
 
     // --- scroll / navigation ------------------------------------------------
@@ -891,17 +1499,32 @@ object NaturalCommandExecutor {
         }
     }
 
-    private fun back(context: Context): StepOutcome {
+    private suspend fun back(context: Context): StepOutcome {
         val service = AuraAccessibilityService.instance
             ?: return permissionRequired("back jaane")
         status(AgentStatusRegistry.Kind.NAV, "Going back…")
+        val beforePackage = foregroundPackage()
+        val beforeSignature = screenSignature(service)
         val ok = runCatching { service.performBackResult() }.getOrDefault(false)
-        return if (ok) {
+        if (!ok) {
+            status(AgentStatusRegistry.Kind.RECOVER, "Back did not work")
+            return StepOutcome(false, "Back nahi ho paya.")
+        }
+        // Strict verify: the screen (or foreground app) must actually move.
+        // Back on a root screen is swallowed by many apps; claiming "back
+        // chale gaye" then would mislead every following step.
+        delay(STEP_SETTLE_MS)
+        val moved = foregroundPackage() != beforePackage ||
+            screenSignature(service) != beforeSignature
+        return if (moved) {
             status(AgentStatusRegistry.Kind.DONE, "Action completed — back")
             StepOutcome(true, "Back chale gaye.")
         } else {
-            status(AgentStatusRegistry.Kind.RECOVER, "Back did not work")
-            StepOutcome(false, "Back nahi ho paya.")
+            status(AgentStatusRegistry.Kind.RECOVER, "Back sent — screen did not change")
+            StepOutcome(
+                false,
+                "Back dabaa diya, lekin screen wahi hai — shayad ye app ki pehli screen hai.",
+            )
         }
     }
 
