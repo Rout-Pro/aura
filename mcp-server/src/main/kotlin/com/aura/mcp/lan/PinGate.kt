@@ -66,6 +66,23 @@ class PinGate(
         return result
     }
 
+    /**
+     * Replaces the current PIN on the user's request (MCP Center "New Code") and returns it.
+     *
+     * - Contract: the old PIN stops working immediately. The failure counter, the lockout
+     *   level and any running lockout are deliberately NOT reset — rotating must never be a
+     *   way to buy fresh guesses, or an attacker who can tap the button (or race the user)
+     *   could bypass the lockout. [onPinChanged] fires outside the lock, as in [tryPin].
+     */
+    fun rotate(): String {
+        val changed = synchronized(lock) {
+            current = newPin()
+            current
+        }
+        onPinChanged?.invoke(changed)
+        return changed
+    }
+
     companion object {
         const val MAX_FAILURES = 5
         const val BASE_LOCK_MS = 60_000L
