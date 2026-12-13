@@ -1,5 +1,7 @@
 package com.aura.aura_ui.agent.commands
 
+import com.aura.aura_ui.utils.HindiTextNormalizer
+
 /**
  * One deterministic step of a natural-language command.
  *
@@ -83,7 +85,40 @@ sealed interface CommandStep {
      * confirm, then tap send. Typing alone never submits.
      */
     data class AskAiApp(val appQuery: String, val prompt: String) : CommandStep
+
+    /**
+     * "<app> band karo" — close an app. [query] null = whatever is in front
+     * ("ye app band karo"). The executor swipes the recents card when it can
+     * find it, else goes home and says plainly the app may still be in the
+     * background; it never claims a force-stop Android does not allow.
+     */
+    data class CloseApp(val query: String?) : CommandStep
+
+    /** Volume up/down/mute/full/min — executor read-back verifies. */
+    data class VolumeChange(val mode: LevelMode) : CommandStep
+
+    /** Brightness up/down/full/min (relative) — executor read-back verifies. */
+    data class BrightnessChange(val mode: LevelMode) : CommandStep
+
+    /** Torch/flashlight on/off — verified via the torch callback. */
+    data class Torch(val on: Boolean) : CommandStep
+
+    /** Alarm via the clock app's SET_ALARM intent (24h [hour]). */
+    data class SetAlarm(val hour: Int, val minute: Int) : CommandStep
+
+    /** Timer via the clock app's SET_TIMER intent. */
+    data class SetTimer(val seconds: Int) : CommandStep
+
+    /**
+     * "<naam> ko call karo" — resolve the contact, pre-fill the dialer, and
+     * tell the user the call button is theirs to press. Never auto-dials.
+     * [name] may also be a dictated number (digits).
+     */
+    data class CallContact(val name: String) : CommandStep
 }
+
+/** Direction for volume/brightness commands. */
+enum class LevelMode { UP, DOWN, MUTE, MAX, MIN }
 
 /** What the parser made of an utterance. */
 sealed interface CommandParse {
@@ -139,13 +174,26 @@ object NaturalCommandParser {
     private val SEPARATORS = Regex("""\s*(?:,|;|\baur\b|\band\b|\bphir\b|\bthen\b|\buske baad\b|\biske baad\b)\s*""")
 
     fun parse(utterance: String): CommandParse {
-        val cleaned = normalize(utterance)
+        // Hindi STT gives Devanagari ("इंस्टाग्राम खोलो"); fold known command
+        // and app words to Roman so every pattern below sees one script.
+        val cleaned = HindiTextNormalizer.toRoman(normalize(utterance))
         if (cleaned.isBlank()) return CommandParse.NotACommand
 
         refusalFor(cleaned)?.let { return CommandParse.Refused(it) }
 
         val words = cleaned.split(' ')
         if (words.size > MAX_WORDS) return CommandParse.NotACommand
+
+        // Payload commands first, on the WHOLE utterance: a dictated message
+        // or prompt legitimately contains "aur"/"and" ("…bolo ki main aa raha
+        // hoon aur khana kha liya"), and splitting first would shred it into
+        // unknown segments and unclaim the command. The patterns are anchored
+        // and guarded (app part must be a plausible app name, bare-search
+        // query must carry no command verbs), so a real multi-step command
+        // still falls through to segmenting below.
+        val whole = cleaned.split(' ').filter { it !in FILLER }.joinToString(" ")
+        val payload = whatsAppMessageFor(whole) ?: askAiFor(whole) ?: searchFor(whole)
+        if (payload != null) return CommandParse.Plan(listOf(payload))
 
         val segments = cleaned.split(SEPARATORS).map { it.trim() }.filter { it.isNotEmpty() }
         if (segments.isEmpty() || segments.size > MAX_STEPS) return CommandParse.NotACommand
@@ -168,6 +216,12 @@ object NaturalCommandParser {
     }
 
     private fun parseSegment(rawSegment: String): SegmentResult {
+        // "AURA Assistant kholo" must be checked before filler stripping
+        // eats "aura" and leaves a nameless "assistant". The executor
+        // answers "main yahi hoon" — AURA is excluded from its own registry.
+        if (rawSegment.trim() in AURA_SELF_PHRASES) {
+            return SegmentResult.Step(CommandStep.OpenApp("aura assistant"))
+        }
         val segment = rawSegment.split(' ').filter { it !in FILLER }.joinToString(" ")
         if (segment.isBlank()) return SegmentResult.Unknown
 
@@ -261,6 +315,11 @@ object NaturalCommandParser {
             )
         }
 
+        // --- deterministic device commands ---
+        // Before close/open-app: "torch band karo" is the flashlight, not an
+        // app called Torch; "awaaz band karo" is mute, not a close.
+        deviceCommandFor(segment)?.let { return SegmentResult.Step(it) }
+
         // --- dictated WhatsApp message / AI prompt / in-app search ---
         // Checked before sections and open-app: these carry free-text
         // payloads that must never be mistaken for an app name.
@@ -268,8 +327,14 @@ object NaturalCommandParser {
         askAiFor(segment)?.let { return SegmentResult.Step(it) }
         searchFor(segment)?.let { return SegmentResult.Step(it) }
 
+        // --- call a contact (dialer pre-fill; user presses call) ---
+        callFor(segment)?.let { return SegmentResult.Step(it) }
+
         // --- known in-app sections ("reels kholo", "reels mein jao") ---
         sectionFor(segment)?.let { return SegmentResult.Step(it) }
+
+        // --- close app: "<app> band karo" (bare "band karo" stayed Stop) ---
+        closeAppFor(segment)?.let { return SegmentResult.Step(it) }
 
         // --- ambiguous reference: "isko kholo" names nothing we can resolve ---
         if (AMBIGUOUS_OPEN_REGEX.matches(segment)) {
@@ -305,7 +370,7 @@ object NaturalCommandParser {
 
     private val SECTION_SUFFIXES = listOf(
         "kholo", "khol do", "khol", "mein jao", "me jao", "par jao", "pe jao",
-        "dikhao", "chalao", "open karo", "open", "tab kholo",
+        "dikhao", "chalao", "open karo", "open", "tab kholo", "karo",
     )
 
     private val SECTION_WORDS: Map<String, List<String>> = mapOf(
@@ -357,23 +422,60 @@ object NaturalCommandParser {
                 ?.let { segment.removePrefix("$it ").trim() }
                 ?: return null
         }
-        if (query.isBlank() || query.split(' ').size > 3) return null
-        if (query.split(' ').any { it in NON_APP_WORDS }) return null
-        return query
+        return query.takeIf { isPlausibleAppQuery(it) }
     }
 
     private val OPEN_SUFFIXES = listOf(
-        "khol do", "kholo", "khol", "open karo", "open kar do", "open",
-        "start karo", "start kar do", "chalao", "chala do", "launch karo",
+        "kholna hai", "khol dijiye", "open kar dijiye", "khol do", "kholo",
+        "kholna", "khol de", "khol", "open karo", "open kar do", "open",
+        "shuru karo", "shuru kar do", "start karo", "start kar do",
+        "chalao", "chala do", "launch karo", "chalu karo", "chalu kar do",
         "mein jao", "me jao",
     )
     private val OPEN_PREFIXES = listOf("open", "launch", "start", "kholo")
 
-    /** Words that mean the "app" part is really a task, not a name. */
+    /**
+     * Words that mean the "app" part is really a task, not a name — UNLESS
+     * the whole query is exactly an app that carries that name. "Video
+     * kholo", "Phone kholo", "Messages kholo", "Lock kholo" are app launches
+     * on this phone; the old blanket ban made those apps unopenable by voice.
+     * The parser cannot see the registry, so it claims the launch and the
+     * executor resolves honestly (not-installed is said plainly; "lock"
+     * falls back to wake-to-lock-screen when no Lock app exists).
+     */
     private val NON_APP_WORDS = setOf(
         "message", "photo", "video", "reel", "reels", "call", "ko", "ka", "ki",
         "mein", "par", "se", "bhejo", "bhej", "dikhao", "batao", "search",
         "screen", "phone", "mobile", "device", "lock", "unlock",
+        "kholo", "khol", "open", "band", "chalao", "shuru", "lagao",
+        "dhundho", "khojo", "badhao",
+    )
+
+    /** Whole queries that ARE app names despite containing a [NON_APP_WORDS] word. */
+    private val APP_NAME_EXCEPTIONS = setOf(
+        "video", "videos", "phone", "messages", "message", "photo", "photos",
+        "call", "lock", "music", "browser", "camera", "clock", "alarm",
+        "timer", "notes", "files", "albums", "gallery", "settings",
+        "contacts", "calendar", "calculator", "compass", "weather",
+        "themes", "recorder", "safety", "tips", "feedback", "maps",
+        "meet", "google", "gmail", "chrome", "youtube", "whatsapp",
+        "instagram", "telegram", "facebook", "claude", "gemini",
+        "chatgpt", "capcut", "flipkart", "pinterest", "snaptube",
+        "moviebox", "kuaishou", "rednote", "easyshare", "imanager",
+        "airtel", "instinct", "muse",
+    )
+
+    /** 1–3 words, no task verbs — or an exact known app name. */
+    private fun isPlausibleAppQuery(query: String): Boolean {
+        if (query.isBlank() || query.split(' ').size > 3) return false
+        if (query in APP_NAME_EXCEPTIONS) return true
+        return query.split(' ').none { it in NON_APP_WORDS }
+    }
+
+    private val AURA_SELF_PHRASES = setOf(
+        "aura assistant kholo", "aura assistant open karo",
+        "open aura assistant", "aura kholo", "aura open karo", "open aura",
+        "aura assistant khol do", "aura assistant shuru karo",
     )
 
     private val AMBIGUOUS_OPEN_REGEX = Regex(
@@ -400,7 +502,10 @@ object NaturalCommandParser {
     private val UNLOCK_PHRASES = setOf(
         "unlock karo", "unlock kar do", "unlock", "phone unlock karo",
         "mobile unlock karo", "screen unlock karo", "unlock the phone",
-        "unlock my phone", "lock kholo", "screen kholo",
+        "unlock my phone", "screen kholo",
+        // "lock kholo" is deliberately NOT here: this phone has a Lock app,
+        // and an exact app match opens the app. The executor falls back to
+        // wake-to-lock-screen only when no Lock app is installed.
         "अनलॉक करो", "फोन अनलॉक करो",
     )
     private val UNLOCK_REGEX = Regex(
@@ -557,13 +662,13 @@ object NaturalCommandParser {
     }
 
     private val ASK_AI_HINGLISH_REGEX = Regex(
-        """^(gemini|chatgpt|chat gpt) se (?:poochho|puchho|pooch|puch|poocho) (.+)$""",
+        """^(gemini|chatgpt|chat gpt|claude) se (?:poochho|puchho|pooch|puch|poocho) (.+)$""",
     )
     private val ASK_AI_LIKHO_REGEX = Regex(
-        """^(gemini|chatgpt|chat gpt) (?:mein|par|pe) (.+?) (?:likho|type karo)$""",
+        """^(gemini|chatgpt|chat gpt|claude) (?:mein|par|pe) (.+?) (?:likho|type karo)$""",
     )
     private val ASK_AI_ENGLISH_REGEX = Regex(
-        """^ask (gemini|chatgpt|chat gpt) (.+)$""",
+        """^ask (gemini|chatgpt|chat gpt|claude) (.+)$""",
     )
 
     /**
@@ -575,10 +680,9 @@ object NaturalCommandParser {
         SEARCH_IN_APP_REGEX.matchEntire(segment)?.let { m ->
             val app = m.groupValues[1].trim()
             val query = m.groupValues[2].trim()
-            if (app.split(' ').size <= 2 &&
-                app.split(' ').none { it in NON_APP_WORDS } &&
-                query.isNotBlank()
-            ) {
+            // 3-word app names are real ("Free Fire MAX par …"); the
+            // plausible-name check keeps task fragments out of the app slot.
+            if (isPlausibleAppQuery(app) && query.isNotBlank()) {
                 return CommandStep.SearchInApp(app, query)
             }
             return null
@@ -587,18 +691,304 @@ object NaturalCommandParser {
             val query = m.groupValues[1].trim()
             // "search kholo" is the section tap, already handled earlier in
             // spirit; a 1-word query that is a section name is not a search.
-            if (query.isNotBlank() && query !in SECTION_WORDS.values.flatten()) {
+            // A query carrying command verbs is a multi-step utterance the
+            // whole-utterance pass must not swallow ("Instagram kholo aur
+            // lofi search karo" segments into open + bare search).
+            if (query.isNotBlank() &&
+                query !in SECTION_WORDS.values.flatten() &&
+                query.split(' ').none { it in BARE_SEARCH_GUARD_WORDS }
+            ) {
                 return CommandStep.SearchInApp(null, query)
             }
         }
         return null
     }
 
+    private val BARE_SEARCH_GUARD_WORDS = setOf(
+        "kholo", "khol", "open", "band", "chalao", "search", "bhejo",
+    )
+
+    private val SEARCH_VERBS =
+        "(?:search karo|search kar do|search kar|search|khoj karo|khojo|dhundho|dhoondho|dhundo|dhoondo)"
     private val SEARCH_IN_APP_REGEX = Regex(
-        """^(.+?) (?:par|mein|pe) (.+?) (?:search karo|search kar do|search|khojo|dhoondo|dhundo)$""",
+        """^(.+?) (?:par|mein|pe) (.+?) $SEARCH_VERBS$""",
     )
     private val SEARCH_BARE_REGEX = Regex(
-        """^(.+?) (?:search karo|search kar do|khojo|dhoondo)$""",
+        """^(.+?) (?:search karo|search kar do|search kar|khoj karo|khojo|dhundho|dhoondho|dhundo|dhoondo)$""",
+    )
+
+    // --- deterministic device commands --------------------------------------
+    //
+    // Volume / brightness / torch / alarm / timer / call / close-app. These
+    // have exact backend routes (AudioManager, Settings.System, CameraManager
+    // torch, AlarmClock intents, ACTION_DIAL pre-fill), so claiming them here
+    // is faster and more honest than an LLM round trip that might improvise.
+    // Hindi and Hinglish forms both land here because Devanagari was folded
+    // to Roman before parsing.
+
+    private fun deviceCommandFor(segment: String): CommandStep? {
+        volumeFor(segment)?.let { return it }
+        brightnessFor(segment)?.let { return it }
+        torchFor(segment)?.let { return it }
+        alarmFor(segment)?.let { return it }
+        timerFor(segment)?.let { return it }
+        return null
+    }
+
+    private fun volumeFor(segment: String): CommandStep.VolumeChange? {
+        val mode = when {
+            VOLUME_UP_REGEX.matches(segment) -> LevelMode.UP
+            VOLUME_DOWN_REGEX.matches(segment) -> LevelMode.DOWN
+            VOLUME_MUTE_REGEX.matches(segment) -> LevelMode.MUTE
+            VOLUME_MAX_REGEX.matches(segment) -> LevelMode.MAX
+            VOLUME_MIN_REGEX.matches(segment) -> LevelMode.MIN
+            else -> return null
+        }
+        return CommandStep.VolumeChange(mode)
+    }
+
+    private val VOLUME_NOUN = "(?:volume|awaaz|aawaz|sound)"
+    private val VOLUME_UP_REGEX = Regex(
+        """^(?:$VOLUME_NOUN (?:ko )?(?:badhao|badha do|zyada karo|zyada kar do|upar karo|increase karo|up karo|tez karo|tez kar do)|volume up|turn (?:the )?volume up|increase (?:the )?volume)$""",
+    )
+    private val VOLUME_DOWN_REGEX = Regex(
+        """^(?:$VOLUME_NOUN (?:ko )?(?:kam karo|kam kar do|ghatayo|ghata do|neeche karo|down karo|low karo|dheere karo|halki karo|halka karo)|volume down|turn (?:the )?volume down|decrease (?:the )?volume)$""",
+    )
+    private val VOLUME_MUTE_REGEX = Regex(
+        """^(?:$VOLUME_NOUN (?:mute karo|mute kar do|band karo|band kar do)|mute karo|mute kar do|mute)$""",
+    )
+    private val VOLUME_MAX_REGEX = Regex(
+        """^$VOLUME_NOUN (?:full karo|full kar do|max karo|maximum karo|poora karo)$""",
+    )
+    private val VOLUME_MIN_REGEX = Regex(
+        """^$VOLUME_NOUN (?:min karo|minimum karo|sabse kam karo)$""",
+    )
+
+    private fun brightnessFor(segment: String): CommandStep.BrightnessChange? {
+        val mode = when {
+            BRIGHTNESS_UP_REGEX.matches(segment) -> LevelMode.UP
+            BRIGHTNESS_DOWN_REGEX.matches(segment) -> LevelMode.DOWN
+            BRIGHTNESS_MAX_REGEX.matches(segment) -> LevelMode.MAX
+            BRIGHTNESS_MIN_REGEX.matches(segment) -> LevelMode.MIN
+            else -> return null
+        }
+        return CommandStep.BrightnessChange(mode)
+    }
+
+    private val BRIGHTNESS_NOUN = "(?:brightness|roshni|screen brightness)"
+    private val BRIGHTNESS_UP_REGEX = Regex(
+        """^(?:$BRIGHTNESS_NOUN (?:ko )?(?:badhao|badha do|zyada karo|zyada kar do|upar karo|tez karo)|brightness up|increase (?:the )?brightness)$""",
+    )
+    private val BRIGHTNESS_DOWN_REGEX = Regex(
+        """^(?:$BRIGHTNESS_NOUN (?:ko )?(?:kam karo|kam kar do|ghatayo|ghata do|neeche karo|halki karo|dim karo)|brightness down|decrease (?:the )?brightness)$""",
+    )
+    private val BRIGHTNESS_MAX_REGEX = Regex(
+        """^$BRIGHTNESS_NOUN (?:full karo|full kar do|max karo|maximum karo|poori karo|poora karo)$""",
+    )
+    private val BRIGHTNESS_MIN_REGEX = Regex(
+        """^$BRIGHTNESS_NOUN (?:min karo|minimum karo|sabse kam karo)$""",
+    )
+
+    private fun torchFor(segment: String): CommandStep.Torch? = when {
+        TORCH_ON_REGEX.matches(segment) -> CommandStep.Torch(on = true)
+        TORCH_OFF_REGEX.matches(segment) -> CommandStep.Torch(on = false)
+        else -> null
+    }
+
+    private val TORCH_NOUN = "(?:torch|flashlight|flash light|flash)"
+    private val TORCH_ON_REGEX = Regex(
+        """^(?:$TORCH_NOUN (?:on karo|on kar do|chalao|chala do|jalao|jala do|chalu karo|on)|turn on (?:the )?$TORCH_NOUN|torch on|flashlight on)$""",
+    )
+    private val TORCH_OFF_REGEX = Regex(
+        """^(?:$TORCH_NOUN (?:off karo|off kar do|band karo|band kar do|bujhayo|bujha do|off)|turn off (?:the )?$TORCH_NOUN|torch off|flashlight off)$""",
+    )
+
+    /** Hindi number words → value, for alarm/timer contexts only. */
+    private val NUMBER_WORDS = mapOf(
+        "ek" to 1, "do" to 2, "teen" to 3, "chaar" to 4, "paanch" to 5,
+        "chhe" to 6, "saat" to 7, "aath" to 8, "nau" to 9, "das" to 10,
+        "gyarah" to 11, "barah" to 12, "pandrah" to 15, "bees" to 20,
+        "tees" to 30, "chaalees" to 40, "pachaas" to 50, "saath" to 60,
+    )
+
+    private fun numberValue(token: String?): Int? =
+        token?.let { it.toIntOrNull() ?: NUMBER_WORDS[it] }
+
+    private val HOUR_TOKEN =
+        """(\d{1,2}|ek|do|teen|chaar|paanch|chhe|saat|aath|nau|das|gyarah|barah)"""
+    private val PERIOD_TOKEN = """(subah|shaam|raat|dopahar)"""
+
+    /**
+     * "subah 7 baje ka alarm lagao" / "alarm lagao shaam saat baje" /
+     * "saade saat baje alarm lagao" (7:30) / "set alarm for 7:30 am".
+     * A day word (kal/aaj) is accepted and ignored: the clock app sets the
+     * next occurrence of that time, which is what the executor reports.
+     */
+    private fun alarmFor(segment: String): CommandStep.SetAlarm? {
+        ALARM_HINGLISH_REGEX.matchEntire(segment)?.let { m ->
+            return alarmFrom(
+                period = m.groupValues[1].ifBlank { null },
+                half = m.groupValues[2].ifBlank { null },
+                hourToken = m.groupValues[3],
+                minuteToken = m.groupValues[4].ifBlank { null },
+            )
+        }
+        ALARM_VERB_FIRST_REGEX.matchEntire(segment)?.let { m ->
+            return alarmFrom(
+                period = m.groupValues[1].ifBlank { null },
+                half = m.groupValues[2].ifBlank { null },
+                hourToken = m.groupValues[3],
+                minuteToken = m.groupValues[4].ifBlank { null },
+            )
+        }
+        ALARM_ENGLISH_REGEX.matchEntire(segment)?.let { m ->
+            val rawHour = m.groupValues[1].toIntOrNull() ?: return null
+            val minute = m.groupValues[2].toIntOrNull() ?: 0
+            val hour = when (m.groupValues[3]) {
+                "pm" -> if (rawHour in 1..11) rawHour + 12 else rawHour
+                "am" -> if (rawHour == 12) 0 else rawHour
+                else -> rawHour
+            }
+            if (hour !in 0..23 || minute !in 0..59) return null
+            return CommandStep.SetAlarm(hour, minute)
+        }
+        return null
+    }
+
+    private fun alarmFrom(
+        period: String?,
+        half: String?,
+        hourToken: String,
+        minuteToken: String?,
+    ): CommandStep.SetAlarm? {
+        val spokenHour = numberValue(hourToken) ?: return null
+        // "saade saat" = 7:30, "paune aath" = 7:45 — only when no explicit
+        // minute was spoken.
+        val minute = minuteToken?.toIntOrNull() ?: when (half) {
+            "saade" -> 30
+            "paune" -> 45
+            else -> 0
+        }
+        if (minute !in 0..59) return null
+        val hour = when (period) {
+            "subah" -> if (spokenHour == 12) 0 else spokenHour
+            "dopahar" -> if (spokenHour in 1..11) spokenHour + 12 else spokenHour
+            "shaam" -> if (spokenHour in 1..11) spokenHour + 12 else spokenHour
+            "raat" -> when {
+                spokenHour == 12 -> 0
+                spokenHour in 1..11 -> spokenHour + 12
+                else -> spokenHour
+            }
+            else -> spokenHour
+        }
+        if (hour !in 0..23) return null
+        // With a period word the spoken hour must be a 12-hour value;
+        // "shaam 19 baje" is a mis-hearing, not an alarm.
+        if (period != null && spokenHour !in 1..12) return null
+        return CommandStep.SetAlarm(hour, minute)
+    }
+
+    private val ALARM_HINGLISH_REGEX = Regex(
+        """^(?:kal |aaj )?(?:$PERIOD_TOKEN )?(saade|paune)? ?$HOUR_TOKEN(?::(\d{2}))?(?: baje)?(?: ka)? alarm (?:lagao|laga do|set karo|set kar do)$""",
+    )
+    private val ALARM_VERB_FIRST_REGEX = Regex(
+        """^alarm (?:lagao|laga do|set karo|set kar do) (?:kal |aaj )?(?:$PERIOD_TOKEN )?(saade|paune)? ?$HOUR_TOKEN(?::(\d{2}))?(?: baje)?$""",
+    )
+    private val ALARM_ENGLISH_REGEX = Regex(
+        """^(?:set )?(?:an )?alarm (?:for|at) (\d{1,2})(?::(\d{2}))? ?(am|pm)?$""",
+    )
+
+    /** "5 minute ka timer lagao" / "timer lagao 10 minute" / "aadha ghanta ka timer". */
+    private fun timerFor(segment: String): CommandStep.SetTimer? {
+        val match = TIMER_HINGLISH_REGEX.matchEntire(segment)
+            ?: TIMER_VERB_FIRST_REGEX.matchEntire(segment)
+            ?: TIMER_ENGLISH_REGEX.matchEntire(segment)
+            ?: return null
+        val amountToken = match.groupValues[1]
+        val unit = match.groupValues[2]
+        val seconds = if (amountToken == "aadha") {
+            if (unit.startsWith("ghant") || unit.startsWith("hour")) 1800 else return null
+        } else {
+            val amount = numberValue(amountToken) ?: return null
+            amount * when {
+                unit.startsWith("ghant") || unit.startsWith("hour") -> 3600
+                unit.startsWith("second") -> 1
+                else -> 60 // minute/min
+            }
+        }
+        if (seconds !in 1..86_400) return null
+        return CommandStep.SetTimer(seconds)
+    }
+
+    private val TIMER_AMOUNT = """(\d{1,3}|ek|do|teen|chaar|paanch|chhe|saat|aath|nau|das|pandrah|bees|tees|aadha)"""
+    private val TIMER_UNIT = """(minute|minutes|min|ghanta|ghante|hour|hours|second|seconds)"""
+    private val TIMER_HINGLISH_REGEX = Regex(
+        """^$TIMER_AMOUNT $TIMER_UNIT (?:ka )?timer (?:lagao|laga do|set karo|set kar do|chalao)$""",
+    )
+    private val TIMER_VERB_FIRST_REGEX = Regex(
+        """^timer (?:lagao|laga do|set karo|set kar do|chalao) $TIMER_AMOUNT $TIMER_UNIT$""",
+    )
+    private val TIMER_ENGLISH_REGEX = Regex(
+        """^set (?:a )?timer for $TIMER_AMOUNT $TIMER_UNIT$""",
+    )
+
+    /**
+     * "<naam> ko call karo" / "call karo Rahul" / "call Rahul" / dictated
+     * number. The name is 1–3 words with no task verbs; pronouns and
+     * ambiguous references are NOT claimed (the agent can ask who).
+     */
+    private fun callFor(segment: String): CommandStep.CallContact? {
+        val name = CALL_HINGLISH_REGEX.matchEntire(segment)?.groupValues?.get(1)?.trim()
+            ?: CALL_ENGLISH_REGEX.matchEntire(segment)?.groupValues?.get(1)?.trim()
+            ?: return null
+        if (name.isBlank() || name.split(' ').size > 3) return null
+        if (name in CALL_NAME_GUARD) return null
+        val digitsOnly = name.replace(" ", "")
+        if (digitsOnly.all { it.isDigit() }) {
+            // A dictated number needs enough digits to be one.
+            return if (digitsOnly.length >= 10) CommandStep.CallContact(digitsOnly) else null
+        }
+        if (name.split(' ').any { it in NON_APP_WORDS || it in CALL_NAME_GUARD }) return null
+        return CommandStep.CallContact(name)
+    }
+
+    private val CALL_HINGLISH_REGEX = Regex(
+        """^(.+?) ko (?:call karo|call kar do|call lagao|phone karo|phone kar do)$""",
+    )
+    private val CALL_ENGLISH_REGEX = Regex(
+        """^call (?:karo |kar do )?(.+)$""",
+    )
+    private val CALL_NAME_GUARD = setOf(
+        "mujhe", "mujhko", "isko", "ise", "use", "usko", "kisi", "koi",
+        "kholo", "band", "whatsapp", "message", "search",
+    )
+
+    /**
+     * "<app> band karo" / "close <app>" / "ye app band karo" (foreground).
+     * Alarm/timer/tab are excluded: "alarm band karo" means cancel the
+     * alarm, not close the Clock app — that stays with the agent.
+     */
+    private fun closeAppFor(segment: String): CommandStep.CloseApp? {
+        if (segment in CLOSE_FOREGROUND_PHRASES) return CommandStep.CloseApp(null)
+        val query = CLOSE_SUFFIX_REGEX.matchEntire(segment)?.groupValues?.get(1)?.trim()
+            ?: CLOSE_PREFIX_REGEX.matchEntire(segment)?.groupValues?.get(1)?.trim()
+            ?: return null
+        if (query in CLOSE_GUARD_QUERIES) return null
+        if (!isPlausibleAppQuery(query)) return null
+        return CommandStep.CloseApp(query)
+    }
+
+    private val CLOSE_FOREGROUND_PHRASES = setOf(
+        "ye app band karo", "app band karo", "isko band karo", "ise band karo",
+        "ye band karo", "app close karo", "close this app",
+    )
+    private val CLOSE_SUFFIX_REGEX = Regex(
+        """^(.+?) (?:band karo|band kar do|band kar|close karo|close kar do|close kar)$""",
+    )
+    private val CLOSE_PREFIX_REGEX = Regex("""^close (.+)$""")
+    private val CLOSE_GUARD_QUERIES = setOf(
+        "alarm", "timer", "tab", "screen", "mobile", "device", "reels",
+        "reel", "video call", "call",
     )
 
     /**
@@ -652,12 +1042,12 @@ object NaturalCommandParser {
         .lowercase()
         .filter {
             it.isLetterOrDigit() || it.isWhitespace() || it == ',' || it == ';' ||
-                it == '.' || Character.getType(it) in MARK_TYPES
+                it == '.' || it == ':' || Character.getType(it) in MARK_TYPES
         }
         .split(Regex("""\s+"""))
         // Sentence punctuation clings to word edges ("kholo."); a domain's
         // dot is internal ("youtube.com") and must survive for OpenWebsite.
-        .map { it.trim('.') }
+        .map { it.trim('.', ':') }
         .filter { it.isNotBlank() }
         .joinToString(" ")
         .trim()
