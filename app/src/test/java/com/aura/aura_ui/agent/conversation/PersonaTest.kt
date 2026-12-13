@@ -362,7 +362,7 @@ class PersonaTest {
             PersonaMode.FEMALE, 0.6f, PersonaStyle.GF,
         ).lowercase()
         assertTrue(t.contains("gf mode"))
-        assertTrue(t.contains("your name in this mode is ruby"))
+        assertTrue(t.contains("in this mode your name is ruby"))
         assertTrue(t.contains("deeply loving, intensely caring, romantic"))
         assertTrue(t.contains("jaan, meri jaan, mere babu, meri khushi"))
         assertTrue(t.contains("kuchupuchu, paglu, cutie, sweetheart"))
