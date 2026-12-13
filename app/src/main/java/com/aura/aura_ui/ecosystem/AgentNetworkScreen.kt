@@ -24,7 +24,7 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,9 +61,11 @@ private fun roleIcon(role: AgentNetwork.RoleId): ImageVector = when (role) {
 fun AgentNetworkScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val working by AgentNetwork.working.collectAsState()
-    val lastResult by AgentNetwork.lastResult.collectAsState()
-    val availability = remember { AgentNetwork.availability(context) }
+    val working by AgentNetwork.working.collectAsStateWithLifecycle()
+    val lastResult by AgentNetwork.lastResult.collectAsStateWithLifecycle()
+    val availability by produceStateOnResume(
+        initial = emptyMap<AgentNetwork.RoleId, String>(),
+    ) { AgentNetwork.availability(context) }
 
     var request by remember { mutableStateOf("") }
     var selectedRole by remember { mutableStateOf(AgentNetwork.RoleId.ORCHESTRATOR) }
