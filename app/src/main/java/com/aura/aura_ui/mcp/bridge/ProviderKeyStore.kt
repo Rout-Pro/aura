@@ -40,23 +40,14 @@ class ProviderKeyStore(context: Context) {
     private val prefs: SharedPreferences
 
     init {
-        val encrypted = runCatching {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context,
-                PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-        }
-        isEncrypted = encrypted.isSuccess
-        prefs = encrypted.getOrElse { t ->
-            Log.w(TAG, "EncryptedSharedPreferences unavailable, falling back to plain prefs", t)
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        }
+        // Process-wide singleton (see sharedPrefs): ProviderKeyStore is
+        // constructed all over the app — per agent run, per chat, per
+        // settings visit — and building a MasterKey + EncryptedSharedPreferences
+        // each time pays Keystore + crypto setup on the caller's thread for
+        // an identical handle onto the same file.
+        val shared = sharedPrefs(context)
+        prefs = shared.prefs
+        isEncrypted = shared.encrypted
     }
 
     /** Per-endpoint API key. Returns null when the user has not configured one. */
@@ -163,6 +154,58 @@ class ProviderKeyStore(context: Context) {
 
     companion object {
         private const val TAG = "ProviderKeyStore"
+
+        /** The one encrypted (or fallback plain) prefs handle for the process. */
+        private class SharedPrefs(val prefs: SharedPreferences, val encrypted: Boolean)
+
+        @Volatile
+        private var shared: SharedPrefs? = null
+
+        /**
+         * Double-checked locking: the fast path is a volatile read, and the
+         * expensive MasterKey/EncryptedSharedPreferences construction happens
+         * exactly once per process, on whichever thread gets here first.
+         * Built from the application context so the static handle never pins
+         * an Activity. Caching the plain-prefs fallback too is deliberate:
+         * encrypted and plain handles onto the same file must never coexist
+         * (each would read the other's values as garbage), so the first
+         * verdict — encrypted or fallback — stands for the process, exactly
+         * as the B2 warning in the Settings UI reports it.
+         */
+        private fun sharedPrefs(context: Context): SharedPrefs {
+            shared?.let { return it }
+            return synchronized(this) {
+                shared?.let { return@synchronized it }
+                val appContext = context.applicationContext
+                val encrypted = runCatching {
+                    val masterKey = MasterKey.Builder(appContext)
+                        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                        .build()
+                    EncryptedSharedPreferences.create(
+                        appContext,
+                        PREFS_NAME,
+                        masterKey,
+                        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+                    )
+                }
+                val created = if (encrypted.isSuccess) {
+                    SharedPrefs(encrypted.getOrThrow(), encrypted = true)
+                } else {
+                    Log.w(
+                        TAG,
+                        "EncryptedSharedPreferences unavailable, falling back to plain prefs",
+                        encrypted.exceptionOrNull(),
+                    )
+                    SharedPrefs(
+                        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+                        encrypted = false,
+                    )
+                }
+                shared = created
+                created
+            }
+        }
         // Shared with TavilyKeyStore — same encrypted file, distinct key names.
         private const val PREFS_NAME = "aura_secure_keys"
         private const val KEY_SELECTED_PROVIDER = "provider_selected"
