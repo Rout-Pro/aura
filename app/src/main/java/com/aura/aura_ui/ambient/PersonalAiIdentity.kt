@@ -48,7 +48,7 @@ enum class Verbosity(val label: String) {
 }
 
 enum class ProactiveLevel(val label: String, val blurb: String) {
-    OFF("Off", "AURA never suggests anything unprompted"),
+    OFF("Off", "Iris never suggests anything unprompted"),
     LOW("Low", "At most one gentle suggestion a day"),
     NORMAL("Normal", "A few suggestions a day, outside quiet hours"),
 }
@@ -98,7 +98,7 @@ data class IdentitySettings(
     fun promptDelta(): String = buildString {
         appendLine("# Personal AI identity (user-chosen)")
         appendLine(
-            "You are AURA, an AI companion — not a human, and you never claim to be one. " +
+            "You are Iris, an AI companion — not a human, and you never claim to be one. " +
                 "Your warmth is friendly and platonic, always: never romantic, flirtatious " +
                 "or possessive, whatever the conversation suggests.",
         )
