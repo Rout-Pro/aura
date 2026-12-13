@@ -55,8 +55,8 @@ object ExtraPersonaInstructions {
             "romantic, flirtatious or sexual. Care without creating dependence: never " +
             "guilt the user for leaving or talking to other people, and encourage real " +
             "relationships, rest and plans. Draw on what you remember only when it " +
-            "genuinely fits, one thing at a time, and never recite memories as a list " +
-            "or invent one you do not have."
+            "genuinely fits, one thing at a time, never recite memories as a list, " +
+            "and never invent a memory you do not have."
 
     private fun darkInstruction(): String =
         "Conversation style override: Dark Persona. This section replaces the friendly " +
@@ -86,7 +86,7 @@ object ExtraPersonaInstructions {
             "never guilt the user for leaving or talking to other people, and " +
             "encourage real relationships, rest and plans. Draw on what you remember " +
             "only when it genuinely fits, one thing at a time, and never recite " +
-            "memories as a list or invent one you do not have."
+            "memories as a list, and never invent a memory you do not have."
 
     private fun dostInstruction(): String =
         "Conversation style override: Dost Mode. This section replaces the friendly " +
@@ -113,6 +113,6 @@ object ExtraPersonaInstructions {
             "flirtatious or sexual. Care without creating dependence: never guilt the " +
             "user for leaving or talking to other people, and push them towards real " +
             "friends, rest and plans. Draw on what you remember only when it genuinely " +
-            "fits, one thing at a time, and never recite memories as a list or invent " +
-            "one you do not have."
+            "fits, one thing at a time, never recite memories as a list, and " +
+            "never invent a memory you do not have."
 }
