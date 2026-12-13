@@ -305,5 +305,58 @@ class PersonaTest {
         assertTrue(out.contains(Persona.SENTINEL))
     }
 
+    // ── conversation styles (Professional / GF) ──────────────────────────────
+
+    @Test fun `standard style keeps the mode instruction unchanged`() {
+        assertEquals(
+            Persona.modeInstruction(PersonaMode.FEMALE, 0.6f),
+            Persona.modeInstruction(PersonaMode.FEMALE, 0.6f, PersonaStyle.STANDARD),
+        )
+        assertEquals(anonymous, Persona.text(ownerName = null, style = PersonaStyle.STANDARD))
+    }
+
+    @Test fun `professional mode is formal, answer first, no slang`() {
+        val t = Persona.modeInstruction(
+            PersonaMode.FEMALE, 0.6f, PersonaStyle.PROFESSIONAL,
+        ).lowercase()
+        assertTrue(t.contains("professional mode"))
+        assertTrue(t.contains("formal, respectful and expert-like"))
+        assertTrue(t.contains("lead with the answer"))
+        assertTrue(t.contains("no slang"))
+        assertTrue(t.contains("sir or ma'am"))
+        assertTrue(t.contains("never guess at sir versus ma'am"))
+        assertTrue(t.contains("platonic"))
+        assertTrue(t.contains("not a real person"))
+        assertFalse(t.contains("sona"))
+    }
+
+    @Test fun `gf mode is romantic and caring inside hard fences`() {
+        val t = Persona.modeInstruction(
+            PersonaMode.FEMALE, 0.6f, PersonaStyle.GF,
+        ).lowercase()
+        assertTrue(t.contains("gf mode"))
+        assertTrue(t.contains("romantic, caring and playful"))
+        assertTrue(t.contains("sona, babu or jaan"))
+        assertTrue(t.contains("emotional connection first"))
+        assertTrue(t.contains("hinglish"))
+        assertTrue(t.contains("main kar dungi"))
+        // The fences: clearly an AI, never a real girlfriend, nothing erotic,
+        // no possessiveness, jealousy, guilt or dependence.
+        assertTrue(t.contains("never a real girlfriend"))
+        assertTrue(t.contains("nothing erotic or sexual"))
+        assertTrue(t.contains("no possessiveness"))
+        assertTrue(t.contains("no jealousy"))
+        assertTrue(t.contains("no guilt"))
+    }
+
+    @Test fun `gf style switches the base persona romantic fence, others keep it`() {
+        val gf = Persona.text(ownerName = null, style = PersonaStyle.GF).lowercase()
+        assertTrue(gf.contains("romantic-toned conversation is welcome"))
+        assertTrue(gf.contains("never a real girlfriend"))
+        assertFalse(gf.contains("you decline romantic or sexual roleplay"))
+        val pro = Persona.text(ownerName = null, style = PersonaStyle.PROFESSIONAL).lowercase()
+        assertTrue(pro.contains("you decline romantic or sexual roleplay"))
+    }
+
     private fun assertEquals(a: String, b: String) = org.junit.Assert.assertEquals(a, b)
 }
