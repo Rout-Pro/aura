@@ -1,0 +1,278 @@
+package com.aura.aura_ui.presence.character
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aura.aura_ui.agent.conversation.PersonaStyle
+import com.aura.aura_ui.data.preferences.VoicePreferences
+import com.aura.aura_ui.presentation.components.AuraOrb
+import com.aura.aura_ui.presentation.components.AuraOrbState
+import com.aura.aura_ui.presentation.components.AuraScreenScaffold
+import com.aura.aura_ui.presentation.components.AuraSwitch
+import com.aura.aura_ui.presence.persona.PersonaCatalog
+import com.aura.aura_ui.presence.wallpaper.WallpaperSetup
+import com.aura.aura_ui.services.AuraStatus
+import com.aura.aura_ui.services.VoiceStatusRegistry
+import kotlinx.coroutines.delay
+
+/**
+ * Iris v18 — Character & Wallpaper. The companion sprite beside the Orb,
+ * persona switching, and the live wallpaper setup with honest status:
+ * the wallpaper is only "active" when Android says Iris is the current
+ * wallpaper, and opening the picker is never reported as setting it.
+ */
+@Composable
+fun CharacterModeScreen(
+    onBack: () -> Unit,
+    onOpenMemoryGraph: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val characterOn by CharacterModePrefs.enabled.collectAsStateWithLifecycle()
+    val voiceStatus by VoiceStatusRegistry.status.collectAsStateWithLifecycle()
+    val audioLevel = VoiceStatusRegistry.audioLevel.collectAsStateWithLifecycle()
+    var persona by remember { mutableStateOf(VoicePreferences.personaStyle(context)) }
+    var wallpaperActive by remember { mutableStateOf(WallpaperSetup.isActive(context)) }
+    var pickerNote by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        CharacterModePrefs.hydrate(context)
+        // The user may set the wallpaper in the system picker and come back;
+        // re-check the real state instead of remembering a claim.
+        while (true) {
+            wallpaperActive = WallpaperSetup.isActive(context)
+            persona = VoicePreferences.personaStyle(context)
+            delay(2000)
+        }
+    }
+
+    val orbState = when (voiceStatus) {
+        AuraStatus.Listening -> AuraOrbState.LISTENING
+        AuraStatus.Speaking -> AuraOrbState.SPEAKING
+        AuraStatus.Thinking, AuraStatus.Acting, AuraStatus.Verifying -> AuraOrbState.PROCESSING
+        AuraStatus.Idle -> AuraOrbState.IDLE
+    }
+
+    AuraScreenScaffold(
+        title = "Character & Wallpaper",
+        subtitle = "Companion sprite, personas and live wallpaper",
+        onBack = onBack,
+    ) {
+        // Live preview: Orb with the companion beside it, real voice state.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF0B1020), RoundedCornerShape(20.dp))
+                .border(1.dp, Color(0xFF26304D), RoundedCornerShape(20.dp))
+                .padding(vertical = 18.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AuraOrb(
+                    state = orbState,
+                    level = audioLevel,
+                    onTap = {},
+                    size = 132.dp,
+                )
+                Spacer(Modifier.size(6.dp))
+                IrisCharacter(persona = persona, state = orbState, size = 104.dp)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "${PersonaCatalog.info(persona).personaName} · ${PersonaCatalog.displayName(persona)} — " +
+                "the companion follows the real voice state: listening, thinking, speaking.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(16.dp))
+
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Character mode",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "Show the companion beside the Orb on Home. Its look follows " +
+                            "the persona below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                AuraSwitch(
+                    checked = characterOn,
+                    onCheckedChange = { CharacterModePrefs.setEnabled(context, it) },
+                    showStateLabel = true,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        SectionCard {
+            Text(
+                "Persona",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "Same choice as Settings → Voice → Conversation mode. You can also say " +
+                    "“Butler mode on karo”, “Dark persona on karo” or “Dost mode on karo”.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            PersonaCatalog.all.forEach { info ->
+                val selected = info.style == persona
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            persona = info.style
+                            VoicePreferences.setPersonaStyle(context, info.style)
+                        }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IrisCharacter(
+                        persona = info.style,
+                        state = AuraOrbState.IDLE,
+                        size = 44.dp,
+                    )
+                    Spacer(Modifier.size(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(info.displayName, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            info.blurb,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .size(20.dp)
+                            .background(
+                                if (selected) Color(0xFF2FD68F) else Color.Transparent,
+                                CircleShape,
+                            )
+                            .border(
+                                1.5.dp,
+                                if (selected) Color(0xFF2FD68F)
+                                else MaterialTheme.colorScheme.outline,
+                                CircleShape,
+                            ),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        SectionCard {
+            Text(
+                "Live wallpaper",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                if (wallpaperActive) {
+                    "Iris is your live wallpaper now — checked with Android. The companion " +
+                        "breathes at rest, rings while listening and arcs while speaking, " +
+                        "in the current persona's colour."
+                } else {
+                    "Iris is not your wallpaper yet. Android only lets you set a live " +
+                        "wallpaper from its own picker — the button opens that picker on " +
+                        "the Iris wallpaper; tap “Set wallpaper” there to finish."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Battery: frames run only while the home screen is visible, stop when " +
+                    "the screen turns off, and stay near 10 fps at rest.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    val opened = WallpaperSetup.openPicker(context)
+                    pickerNote = if (opened) {
+                        "Picker opened. Choose “Set wallpaper” there — this screen will " +
+                            "confirm once Android reports Iris as active."
+                    } else {
+                        "The wallpaper picker could not be opened on this phone. " +
+                            "Long-press the home screen → Wallpaper → Live wallpapers → Iris."
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (wallpaperActive) "Change live wallpaper" else "Set Iris live wallpaper")
+            }
+            pickerNote?.let { note ->
+                Spacer(Modifier.height(6.dp))
+                Text(note, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        if (onOpenMemoryGraph != null) {
+            Spacer(Modifier.height(12.dp))
+            SectionCard {
+                Text(
+                    "Memory Graph",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Your memories, reminders and documents as a network — confirmed " +
+                        "by you in green, Iris's own links in violet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(onClick = onOpenMemoryGraph, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open Memory Graph")
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun SectionCard(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            .padding(14.dp),
+    ) { content() }
+}
