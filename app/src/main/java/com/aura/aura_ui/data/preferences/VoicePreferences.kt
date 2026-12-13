@@ -104,7 +104,7 @@ object VoicePreferences {
      * (Settings shows the saved copy), so without a version an upgraded character would never
      * reach existing installs until the user happened to move a slider.
      */
-    private const val PERSONA_PROMPT_VERSION = 4
+    private const val PERSONA_PROMPT_VERSION = 5 // v18: Butler/Dark/Dost personas
     // Owned by VoiceSettingsScreen / CompanionConfig; written here only to keep engines in sync.
     private const val KEY_SELECTED_VOICE = "selected_voice_id"
     private const val KEY_GEMINI_VOICE = "gemini_live_voice"
@@ -212,11 +212,18 @@ object VoicePreferences {
         prefs(context).edit().putString(KEY_AUDIO_OUTPUT, mode.name).apply()
     }
 
+    // Persona voice feel (v18): Butler measured, Dark deep and slow, Dost
+    // quick. Shapes the system TTS voice only; Gemini Live / ElevenLabs
+    // keep the voice profile the user picked.
     fun effectiveRate(context: Context): Float =
-        (profile(context).rate * speed(context)).coerceIn(0.5f, 2.0f)
+        (profile(context).rate * speed(context) *
+            com.aura.aura_ui.presence.persona.PersonaCatalog.info(personaStyle(context))
+                .voiceRateFactor).coerceIn(0.5f, 2.0f)
 
     fun effectivePitch(context: Context): Float =
-        (profile(context).pitch * pitch(context)).coerceIn(0.5f, 2.0f)
+        (profile(context).pitch * pitch(context) *
+            com.aura.aura_ui.presence.persona.PersonaCatalog.info(personaStyle(context))
+                .voicePitchFactor).coerceIn(0.5f, 2.0f)
 
     /**
      * BCP-47 tag for Android SpeechRecognizer, or null to leave the device default (English
@@ -360,7 +367,10 @@ object VoicePreferences {
             VoiceProfile.MALE -> PersonaMode.MALE
             VoiceProfile.NEUTRAL -> PersonaMode.NEUTRAL
         }
-        return Persona.modeInstruction(mode, personaIntensity(context), style) + address
+        return Persona.modeInstruction(
+            mode, personaIntensity(context), style,
+            assistantName = com.aura.aura_ui.personal.AssistantIdentity.current(context),
+        ) + address
     }
 
     /** Same untrusted-name guard as Persona: letters/spaces only, short, few words. */
