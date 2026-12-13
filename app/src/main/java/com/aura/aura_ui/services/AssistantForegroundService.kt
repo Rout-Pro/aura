@@ -331,6 +331,7 @@ class AssistantForegroundService : LifecycleService() {
         const val ACTION_MCP_STOP       = "com.aura.aura_ui.MCP_STOP"
         const val ACTION_MCP_RESTART    = "com.aura.aura_ui.MCP_RESTART"
         const val ACTION_MCP_DISCONNECT = "com.aura.aura_ui.MCP_DISCONNECT"
+        const val ACTION_MCP_NEW_PIN    = "com.aura.aura_ui.MCP_NEW_PIN"
         const val EXTRA_SESSION_KEY     = "session_key"
 
         // Approve/Deny actions fired from the [McpApprovalNotifier] action buttons
@@ -995,6 +996,13 @@ class AssistantForegroundService : LifecycleService() {
                 } else {
                     startMcpServerAsync()
                 }
+            }
+            ACTION_MCP_NEW_PIN -> {
+                Log.i("AssistantService", "ACTION_MCP_NEW_PIN")
+                // Only rotate a live server: if the controller was never built the
+                // server isn't running and there is no PIN to replace. The new PIN
+                // reaches the screen through the health collector.
+                if (mcpControllerDelegate.isInitialized()) mcpServerController.rotatePin()
             }
             ACTION_MCP_DISCONNECT -> {
                 val key = intent.getStringExtra(EXTRA_SESSION_KEY)
