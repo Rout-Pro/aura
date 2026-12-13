@@ -719,7 +719,7 @@ class CompanionLiveController(
     }
 
     /** Everything [connect] needs, assembled off the main thread. Null = no BYOK key. */
-    private fun prepareConnect(): Pair<String, LiveSessionConfig>? {
+    private suspend fun prepareConnect(): Pair<String, LiveSessionConfig>? {
         val key = cfg.byokKey() ?: return null
         // User's explicit picker choice wins if set; otherwise ask the key which Live model it
         // actually has (free tier / preview-id churn) and fall back to the configured default.
