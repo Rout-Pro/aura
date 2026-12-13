@@ -46,7 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -70,6 +70,7 @@ import com.aura.aura_ui.conversation.AgentStep
 import com.aura.aura_ui.conversation.AgentStepStatus
 import com.aura.aura_ui.conversation.ConversationMessage
 import com.aura.aura_ui.conversation.ConversationPhase
+import com.aura.aura_ui.conversation.MessageStatus
 import com.aura.aura_ui.presentation.components.*
 import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
@@ -186,6 +187,11 @@ data class VoiceAssistantState(
     // Screen-share (MediaProjection) is currently held — AURA can see the screen. Drives the
     // brand-tinted screen-share toggle in the input pill.
     val isScreenSharing: Boolean = false,
+    // v15: the error the ViewModel always held but the overlay never rendered,
+    // plus transient connection status ("Connecting…", "Reconnecting…",
+    // "Queued…"). A dead link / dropped message must be visible, not silence.
+    val error: String? = null,
+    val connectionStatus: String? = null,
 )
 
 /**
@@ -348,6 +354,19 @@ fun VoiceAssistantOverlay(
                     )
                 }
 
+                // Error / connection status — floats just above the pill so a
+                // reconnect, a queued command or a dropped message is visible
+                // instead of AURA silently sitting there.
+                if (state.error != null || state.connectionStatus != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ConnectionStatusBanner(
+                        error = state.error,
+                        status = state.connectionStatus,
+                        colors = colors,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Swipe down on the pill to close. Tapping the empty space above no
@@ -382,6 +401,70 @@ fun VoiceAssistantOverlay(
                             ) { _, dragAmount -> pillDragDy += dragAmount }
                         }
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Error / connection-status banner above the pill. Status ("Reconnecting…")
+ * is the headline while it is happening; the error line explains why. Both
+ * come straight from real state — nothing here is decorative or faked.
+ */
+@Composable
+private fun ConnectionStatusBanner(
+    error: String?,
+    status: String?,
+    colors: OverlayColorScheme,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = colors.surface.copy(alpha = 0.94f),
+        border = BorderStroke(
+            1.dp,
+            if (error != null) Color(0xFFFF8A80).copy(alpha = 0.45f)
+            else colors.textTertiary.copy(alpha = 0.25f),
+        ),
+        shadowElevation = 10.dp,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (status != null) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = colors.textSecondary,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = Color(0xFFFF8A80),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                if (status != null) {
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = colors.textPrimary,
+                    )
+                }
+                if (error != null) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                }
             }
         }
     }
@@ -611,8 +694,10 @@ private fun OverlayMessageBubble(
         message.text
     }
 
-    // Blinking cursor — only animates for streaming bubbles; static 1f otherwise
-    val cursorAlpha by if (message.isStreaming) {
+    // Blinking cursor — only animates for streaming bubbles; static 1f otherwise.
+    // Kept as State and read in the graphicsLayer below: delegating it (`by`)
+    // recomposed the whole bubble on every animation frame.
+    val cursorAlpha: State<Float> = if (message.isStreaming) {
         rememberInfiniteTransition(label = "cursor").animateFloat(
             initialValue = 1f, targetValue = 0f,
             animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
@@ -672,15 +757,40 @@ private fun OverlayMessageBubble(
                         style = MaterialTheme.typography.bodyMedium.copy(
                             lineHeight = 20.sp
                         ),
-                        color = if (isUser) {
-                            Color.Black.copy(
-                                alpha = if (message.isStreaming && animatedChars >= targetChars)
-                                    0.7f + 0.3f * cursorAlpha else 1f
-                            )
-                        } else {
-                            colors.textPrimary
-                        }
+                        color = if (isUser) Color.Black else colors.textPrimary,
+                        // Cursor blink read in the draw/layer phase, not composition.
+                        modifier = Modifier.graphicsLayer {
+                            alpha = if (isUser && message.isStreaming &&
+                                animatedChars >= targetChars
+                            ) {
+                                0.7f + 0.3f * cursorAlpha.value
+                            } else {
+                                1f
+                            }
+                        },
                     )
+
+                    // Delivery status: a dropped typed message says so on its own
+                    // bubble (tap → retry), instead of looking sent.
+                    when (message.status) {
+                        MessageStatus.ERROR -> Text(
+                            text = "Not sent — tap, then retry",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isUser) Color(0xFFB3261E) else Color(0xFFFF8A80),
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        MessageStatus.SENDING -> Text(
+                            text = "Sending…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isUser) {
+                                Color.Black.copy(alpha = 0.55f)
+                            } else {
+                                colors.textSecondary
+                            },
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        else -> Unit
+                    }
 
                     // Timestamp only on finalized messages
                     if (!message.isPartial && !message.isStreaming) {
@@ -1054,8 +1164,9 @@ private fun LiveThinkingSection(
     
     val infiniteTransition = rememberInfiniteTransition(label = "thinking_live")
     
-    // Pulsing indicator
-    val pulseAlpha by infiniteTransition.animateFloat(
+    // Pulsing indicator. Kept as State and read in graphicsLayer/draw phase
+    // below — delegating (`by`) recomposed this whole section every frame.
+    val pulseAlpha = infiniteTransition.animateFloat(
         initialValue = 0.5f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -1065,8 +1176,8 @@ private fun LiveThinkingSection(
         label = "pulse"
     )
     
-    // Shimmer effect
-    val shimmerOffset by infiniteTransition.animateFloat(
+    // Shimmer effect (State; read in drawBehind, not composition)
+    val shimmerOffset = infiniteTransition.animateFloat(
         initialValue = -1f,
         targetValue = 2f,
         animationSpec = infiniteRepeatable(
@@ -1107,19 +1218,23 @@ private fun LiveThinkingSection(
                     modifier = Modifier
                         .matchParentSize()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    colors.accentBlue.copy(alpha = 0.08f),
-                                    colors.accentPurple.copy(alpha = 0.12f),
-                                    colors.accentBlue.copy(alpha = 0.08f),
-                                    Color.Transparent
-                                ),
-                                start = Offset(x = shimmerOffset * 300f, y = 0f),
-                                end = Offset(x = (shimmerOffset + 0.5f) * 300f, y = 50f)
+                        .drawBehind {
+                            // shimmerOffset read here (draw phase): invalidates
+                            // only the draw, never recomposes the section.
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        colors.accentBlue.copy(alpha = 0.08f),
+                                        colors.accentPurple.copy(alpha = 0.12f),
+                                        colors.accentBlue.copy(alpha = 0.08f),
+                                        Color.Transparent
+                                    ),
+                                    start = Offset(x = shimmerOffset.value * 300f, y = 0f),
+                                    end = Offset(x = (shimmerOffset.value + 0.5f) * 300f, y = 50f)
+                                )
                             )
-                        )
+                        }
                 )
                 
                 Row(
@@ -1135,15 +1250,18 @@ private fun LiveThinkingSection(
                         Box(
                             modifier = Modifier
                                 .size(14.dp)
-                                .alpha(pulseAlpha * 0.4f)
-                                .scale(1f + pulseAlpha * 0.15f)
+                                .graphicsLayer {
+                                    alpha = pulseAlpha.value * 0.4f
+                                    scaleX = 1f + pulseAlpha.value * 0.15f
+                                    scaleY = 1f + pulseAlpha.value * 0.15f
+                                }
                                 .clip(CircleShape)
                                 .background(colors.accentBlue.copy(alpha = 0.3f))
                         )
                         Box(
                             modifier = Modifier
                                 .size(8.dp)
-                                .alpha(0.7f + pulseAlpha * 0.3f)
+                                .graphicsLayer { alpha = 0.7f + pulseAlpha.value * 0.3f }
                                 .clip(CircleShape)
                                 .background(colors.accentBlue)
                         )
@@ -1279,18 +1397,10 @@ private fun InputBar(
     var textInput by remember { mutableStateOf("") }
     val hapticFeedback = rememberHapticFeedback()
 
-    // Mic button animation
-    val infiniteTransition = rememberInfiniteTransition(label = "mic_glow")
-    val glowAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = EaseInOutSine),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glow"
-    )
-    
+    // (The old mic_glow infinite transition animated a glowAlpha nothing read —
+    // a per-frame recomposition of the whole pill for a value never drawn.
+    // Removed; the logo button below is deliberately static.)
+
     // A pending ask_user question BEATS the waveform, always.
     //
     // This was the "I can't type anything into the Other field" bug. ask_user fires *during* a
