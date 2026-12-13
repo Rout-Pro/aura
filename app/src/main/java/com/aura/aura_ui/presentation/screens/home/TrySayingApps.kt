@@ -59,13 +59,12 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
 // ============================================================================
-// TRY SAYING — three fixed app buttons (WhatsApp / YouTube / Instagram),
-// replacing the curved app marquee. The marquee animated forever on Home
-// and hid its one real action behind a caption tap; here every button is
-// the action: tapping one selects it, shows its example command below,
-// AND runs that command through the same seeded-overlay path as recent
-// commands ([onPromptTap] -> onStartChat(prompt)). No idle animation, so
-// Home's first frame and scroll stay light.
+// TRY SAYING — three fixed app buttons (WhatsApp / YouTube / Instagram).
+// Every button is the action: tapping one selects it, shows its example
+// command below, AND runs that command through the same seeded-overlay
+// path as recent commands ([onPromptTap] -> onStartChat(prompt)).
+// Compact by design (v18: the v17 cards were oversized next to the
+// preview) — the flowing strip of all the user's apps sits below this.
 //
 // Icons come from PackageManager (no third-party artwork in-repo), cached
 // per process like the marquee's were. An app that is not installed keeps
@@ -169,7 +168,7 @@ fun TrySayingApps(
     var selectedId by remember { mutableStateOf(TRY_SAYING_APPS.first().id) }
     val selected = TRY_SAYING_APPS.firstOrNull { it.id == selectedId } ?: TRY_SAYING_APPS.first()
 
-    val iconSize = (46.dp * scale).coerceIn(40.dp, 54.dp)
+    val iconSize = (38.dp * scale).coerceIn(34.dp, 44.dp)
     val iconPx = with(density) { iconSize.roundToPx() }
     // Cached icons paint on the first frame; only a cold process loads.
     val cachedIcons = remember(iconPx) {
@@ -210,11 +209,11 @@ fun TrySayingApps(
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         // The selected example, serif italic like the old marquee caption.
         // Reserved two-line height so switching apps never shifts layout.
         Box(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
             Text(
@@ -223,8 +222,8 @@ fun TrySayingApps(
                     fontFamily = FontFamily.Serif,
                     fontStyle = FontStyle.Italic,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 16.5.sp,
-                    lineHeight = 22.sp,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
                 ),
                 color = cs.ink,
                 textAlign = TextAlign.Center,
@@ -245,7 +244,7 @@ private fun TrySayingButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(18.dp)
     val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
@@ -269,7 +268,7 @@ private fun TrySayingButton(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp, horizontal = 6.dp),
+                .padding(vertical = 10.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (icon != null) {
@@ -293,7 +292,7 @@ private fun TrySayingButton(
                     )
                 }
             }
-            Spacer(Modifier.height(7.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.labelMedium.copy(
