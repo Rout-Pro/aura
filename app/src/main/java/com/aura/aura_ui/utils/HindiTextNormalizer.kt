@@ -182,7 +182,7 @@ object HindiTextNormalizer {
         "फ़ाइल" to "file", "फाइल" to "file", "मैनेजर" to "manager",
         "फ़ोटोज़" to "photos", "फोटोज" to "photos",
         "मैसेजेस" to "messages", "ऐप" to "app", "एप" to "app",
-        "ऑरा" to "aura", "असिस्टेंट" to "assistant",
+        "ऑरा" to "aura", "आइरिस" to "iris", "असिस्टेंट" to "assistant",
         "कुआइशोउ" to "kuaishou", "क्वाइशो" to "kuaishou",
         "इंस्टिंक्ट" to "instinct", "इक्वल" to "equal",
     )
