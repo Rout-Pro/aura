@@ -115,6 +115,14 @@ sealed interface CommandStep {
      * [name] may also be a dictated number (digits).
      */
     data class CallContact(val name: String) : CommandStep
+
+    /**
+     * "Setup poora karo" / "permission theek karo" / "screen kyun nahi dekh
+     * sakti" — list the missing Tier-1 permissions and open the first one's
+     * system page. The executor reads the live registry; nothing is claimed
+     * fixed until the user actually flips the switch.
+     */
+    data object SetupPermissions : CommandStep
 }
 
 /** Direction for volume/brightness commands. */
@@ -164,11 +172,36 @@ object NaturalCommandParser {
     private const val MAX_WORDS = 40
     private const val MAX_STEPS = 5
 
-    /** Words that carry no command meaning and are stripped before matching. */
+    /**
+     * Words that carry no command meaning and are stripped before matching.
+     * "mujhe Instagram kholo" / "mera WhatsApp kholo" used to leave the
+     * pronoun inside the app query ("mujhe instagram"), which matched
+     * nothing and produced a false "installed nahi hai".
+     *
+     * "app" is deliberately NOT here: stripping it globally turns
+     * "app band karo" (close foreground app) into bare "band karo" (Stop).
+     * It is dropped from the app-name slot only — see [cleanAppQuery].
+     * "thoda" is also not here: it can be part of a dictated search query;
+     * device commands strip it locally instead.
+     */
     private val FILLER = setOf(
         "please", "zara", "na", "ok", "okay", "hey", "aura", "jaldi", "abhi", "bhai",
         "kripya", "कृपया",
+        "mujhe", "mujhko", "mera", "meri", "mere", "मुझे", "मेरा", "मेरी",
     )
+
+    /**
+     * Drop filler from an app-name slot: "instagram app" → "instagram",
+     * "mujhe instagram" → "instagram". Only ever applied to the name part
+     * of open/close/search, never to a dictated payload.
+     */
+    /** Politeness that may precede a dictated payload command. */
+    private val PAYLOAD_LEADING_FILLER = setOf("please", "zara", "hey", "aura", "ok", "okay")
+
+    private fun cleanAppQuery(query: String): String =
+        query.split(' ')
+            .filter { it.isNotEmpty() && it !in FILLER && it != "app" }
+            .joinToString(" ")
 
     /** Segment separators for multi-step commands. */
     private val SEPARATORS = Regex("""\s*(?:,|;|\baur\b|\band\b|\bphir\b|\bthen\b|\buske baad\b|\biske baad\b)\s*""")
@@ -191,7 +224,16 @@ object NaturalCommandParser {
         // and guarded (app part must be a plausible app name, bare-search
         // query must carry no command verbs), so a real multi-step command
         // still falls through to segmenting below.
-        val whole = cleaned.split(' ').filter { it !in FILLER }.joinToString(" ")
+        // Only leading politeness is stripped here, never interior words:
+        // "bolo ki mera phone kho gaya" must keep "mera" — it is dictated
+        // payload, not filler. (Interior filler stripping is for the
+        // segment patterns below, and even there the raw segment is tried
+        // first for payloads.)
+        val wholeWords = cleaned.split(' ').toMutableList()
+        while (wholeWords.isNotEmpty() && wholeWords.first() in PAYLOAD_LEADING_FILLER) {
+            wholeWords.removeAt(0)
+        }
+        val whole = wholeWords.joinToString(" ")
         val payload = whatsAppMessageFor(whole) ?: askAiFor(whole) ?: searchFor(whole)
         if (payload != null) return CommandParse.Plan(listOf(payload))
 
@@ -222,8 +264,18 @@ object NaturalCommandParser {
         if (rawSegment.trim() in AURA_SELF_PHRASES) {
             return SegmentResult.Step(CommandStep.OpenApp("aura assistant"))
         }
-        val segment = rawSegment.split(' ').filter { it !in FILLER }.joinToString(" ")
+        val segment = stripQuestionFraming(
+            rawSegment.split(' ').filter { it !in FILLER }.joinToString(" "),
+        )
         if (segment.isBlank()) return SegmentResult.Unknown
+
+        // --- generic setup / permission help ---
+        // Before everything else: "screen kyun nahi dekh sakti" must not be
+        // mistaken for an app or a task. The executor lists what is actually
+        // missing and opens the first missing permission's page.
+        if (segment in SETUP_PHRASES) {
+            return SegmentResult.Step(CommandStep.SetupPermissions)
+        }
 
         // --- lock / unlock (before generic open-app: "screen lock karo" is not an app) ---
         if (segment in LOCK_PHRASES || LOCK_REGEX.matches(segment)) {
@@ -322,7 +374,21 @@ object NaturalCommandParser {
 
         // --- dictated WhatsApp message / AI prompt / in-app search ---
         // Checked before sections and open-app: these carry free-text
-        // payloads that must never be mistaken for an app name.
+        // payloads that must never be mistaken for an app name. The raw
+        // segment is tried first so filler stripping cannot eat dictated
+        // words ("bolo ki mera phone kho gaya"); the stripped form is the
+        // fallback for "mujhe whatsapp par …" framings.
+        val rawPayloadWords = stripQuestionFraming(rawSegment.trim())
+            .split(' ').toMutableList()
+        while (rawPayloadWords.isNotEmpty() &&
+            rawPayloadWords.first() in PAYLOAD_LEADING_FILLER
+        ) {
+            rawPayloadWords.removeAt(0)
+        }
+        val rawPayload = rawPayloadWords.joinToString(" ")
+        whatsAppMessageFor(rawPayload)?.let { return SegmentResult.Step(it) }
+        askAiFor(rawPayload)?.let { return SegmentResult.Step(it) }
+        searchFor(rawPayload)?.let { return SegmentResult.Step(it) }
         whatsAppMessageFor(segment)?.let { return SegmentResult.Step(it) }
         askAiFor(segment)?.let { return SegmentResult.Step(it) }
         searchFor(segment)?.let { return SegmentResult.Step(it) }
@@ -355,6 +421,50 @@ object NaturalCommandParser {
 
         return SegmentResult.Unknown
     }
+
+    /**
+     * Polite question framing carries no command meaning: "kya tum
+     * Instagram khol do", "Instagram khol sakti ho", "kya tum volume badha
+     * sakti ho". Strip the head ("kya tum/aap", bare "tum/aap") and the
+     * tail ("sakti ho" / "sakte ho" / "sakti hai") so the command inside
+     * matches the same patterns as the direct form. Applied per segment,
+     * never to a dictated payload.
+     */
+    private fun stripQuestionFraming(segment: String): String {
+        var s = segment
+        for (head in QUESTION_HEADS) {
+            if (s.startsWith("$head ")) {
+                s = s.removePrefix("$head ").trim()
+                break
+            }
+        }
+        for (tail in QUESTION_TAILS) {
+            if (s.endsWith(" $tail")) {
+                s = s.removeSuffix(" $tail").trim()
+                break
+            }
+        }
+        return s
+    }
+
+    private val QUESTION_HEADS = listOf("kya tum", "kya aap", "kya tu", "tum", "aap")
+    private val QUESTION_TAILS = listOf(
+        "sakti ho", "sakte ho", "sakti hai", "sakte hai", "sakti", "sakte",
+    )
+
+    private val SETUP_PHRASES = setOf(
+        "setup poora karo", "setup pura karo", "setup complete karo",
+        "setup kar do", "setup karo",
+        "permission theek karo", "permissions theek karo",
+        "permission thik karo", "permissions thik karo",
+        "permission setup karo", "permissions setup karo",
+        "sab permission on karo", "sari permission on karo",
+        "saari permission on karo", "permission on karo",
+        "screen kyun nahi dekh sakti", "screen kyon nahi dekh sakti",
+        "screen kyun nahi dekh sakte", "screen kyun nahi dikh rahi",
+        // After the "sakti" question tail is stripped, this is what remains.
+        "screen kyun nahi dekh", "screen kyon nahi dekh",
+    )
 
     /**
      * Section destinations. Checked before open-app so "reels kholo" taps the
@@ -422,12 +532,15 @@ object NaturalCommandParser {
                 ?.let { segment.removePrefix("$it ").trim() }
                 ?: return null
         }
-        return query.takeIf { isPlausibleAppQuery(it) }
+        // "Instagram app kholo" names the app "instagram", not "instagram app".
+        val cleaned = cleanAppQuery(query)
+        return cleaned.takeIf { isPlausibleAppQuery(it) }
     }
 
     private val OPEN_SUFFIXES = listOf(
-        "kholna hai", "khol dijiye", "open kar dijiye", "khol do", "kholo",
-        "kholna", "khol de", "khol", "open karo", "open kar do", "open",
+        "kholna hai", "open karna hai", "khol karna hai", "open karni hai",
+        "khol dijiye", "open kar dijiye", "khol do", "kholo",
+        "kholna", "khol de", "khol", "open karo", "open kar do", "open kar", "open",
         "shuru karo", "shuru kar do", "start karo", "start kar do",
         "chalao", "chala do", "launch karo", "chalu karo", "chalu kar do",
         "mein jao", "me jao",
@@ -678,7 +791,7 @@ object NaturalCommandParser {
      */
     private fun searchFor(segment: String): CommandStep.SearchInApp? {
         SEARCH_IN_APP_REGEX.matchEntire(segment)?.let { m ->
-            val app = m.groupValues[1].trim()
+            val app = cleanAppQuery(m.groupValues[1].trim())
             val query = m.groupValues[2].trim()
             // 3-word app names are real ("Free Fire MAX par …"); the
             // plausible-name check keeps task fragments out of the app slot.
@@ -726,7 +839,17 @@ object NaturalCommandParser {
     // Hindi and Hinglish forms both land here because Devanagari was folded
     // to Roman before parsing.
 
-    private fun deviceCommandFor(segment: String): CommandStep? {
+    private fun deviceCommandFor(rawSegment: String): CommandStep? {
+        // Light politeness/degree filler: "thoda volume badhao",
+        // "zara brightness kam karo", "please torch on karo". Stripped
+        // here only, so a dictated search query keeps its words.
+        var segment = rawSegment
+        for (head in DEVICE_FILLER_HEADS) {
+            if (segment.startsWith("$head ")) {
+                segment = segment.removePrefix("$head ").trim()
+                break
+            }
+        }
         volumeFor(segment)?.let { return it }
         brightnessFor(segment)?.let { return it }
         torchFor(segment)?.let { return it }
@@ -734,6 +857,8 @@ object NaturalCommandParser {
         timerFor(segment)?.let { return it }
         return null
     }
+
+    private val DEVICE_FILLER_HEADS = listOf("thoda", "thora", "zara", "please")
 
     private fun volumeFor(segment: String): CommandStep.VolumeChange? {
         val mode = when {
@@ -749,10 +874,10 @@ object NaturalCommandParser {
 
     private val VOLUME_NOUN = "(?:volume|awaaz|aawaz|sound)"
     private val VOLUME_UP_REGEX = Regex(
-        """^(?:$VOLUME_NOUN (?:ko )?(?:badhao|badha do|zyada karo|zyada kar do|upar karo|increase karo|up karo|tez karo|tez kar do)|volume up|turn (?:the )?volume up|increase (?:the )?volume)$""",
+        """^(?:$VOLUME_NOUN (?:ko )?(?:badhao|badha do|badha|zyada karo|zyada kar do|upar karo|increase karo|up karo|tez karo|tez kar do)|volume up|turn (?:the )?volume up|increase (?:the )?volume)$""",
     )
     private val VOLUME_DOWN_REGEX = Regex(
-        """^(?:$VOLUME_NOUN (?:ko )?(?:kam karo|kam kar do|ghatayo|ghata do|neeche karo|down karo|low karo|dheere karo|halki karo|halka karo)|volume down|turn (?:the )?volume down|decrease (?:the )?volume)$""",
+        """^(?:$VOLUME_NOUN (?:ko )?(?:kam karo|kam kar do|kam kar|ghatayo|ghata do|ghata|neeche karo|down karo|low karo|dheere karo|halki karo|halka karo)|volume down|turn (?:the )?volume down|decrease (?:the )?volume)$""",
     )
     private val VOLUME_MUTE_REGEX = Regex(
         """^(?:$VOLUME_NOUN (?:mute karo|mute kar do|band karo|band kar do)|mute karo|mute kar do|mute)$""",
@@ -777,10 +902,10 @@ object NaturalCommandParser {
 
     private val BRIGHTNESS_NOUN = "(?:brightness|roshni|screen brightness)"
     private val BRIGHTNESS_UP_REGEX = Regex(
-        """^(?:$BRIGHTNESS_NOUN (?:ko )?(?:badhao|badha do|zyada karo|zyada kar do|upar karo|tez karo)|brightness up|increase (?:the )?brightness)$""",
+        """^(?:$BRIGHTNESS_NOUN (?:ko )?(?:badhao|badha do|badha|zyada karo|zyada kar do|upar karo|tez karo)|brightness up|increase (?:the )?brightness)$""",
     )
     private val BRIGHTNESS_DOWN_REGEX = Regex(
-        """^(?:$BRIGHTNESS_NOUN (?:ko )?(?:kam karo|kam kar do|ghatayo|ghata do|neeche karo|halki karo|dim karo)|brightness down|decrease (?:the )?brightness)$""",
+        """^(?:$BRIGHTNESS_NOUN (?:ko )?(?:kam karo|kam kar do|kam kar|ghatayo|ghata do|ghata|neeche karo|halki karo|dim karo)|brightness down|decrease (?:the )?brightness)$""",
     )
     private val BRIGHTNESS_MAX_REGEX = Regex(
         """^$BRIGHTNESS_NOUN (?:full karo|full kar do|max karo|maximum karo|poori karo|poora karo)$""",
@@ -961,6 +1086,9 @@ object NaturalCommandParser {
     private val CALL_NAME_GUARD = setOf(
         "mujhe", "mujhko", "isko", "ise", "use", "usko", "kisi", "koi",
         "kholo", "band", "whatsapp", "message", "search",
+        // "mujhe call karo" filler-strips to "call karo", whose regex
+        // would otherwise read "karo" as the contact name.
+        "karo", "kar", "do",
     )
 
     /**
@@ -970,9 +1098,11 @@ object NaturalCommandParser {
      */
     private fun closeAppFor(segment: String): CommandStep.CloseApp? {
         if (segment in CLOSE_FOREGROUND_PHRASES) return CommandStep.CloseApp(null)
-        val query = CLOSE_SUFFIX_REGEX.matchEntire(segment)?.groupValues?.get(1)?.trim()
+        val rawQuery = CLOSE_SUFFIX_REGEX.matchEntire(segment)?.groupValues?.get(1)?.trim()
             ?: CLOSE_PREFIX_REGEX.matchEntire(segment)?.groupValues?.get(1)?.trim()
             ?: return null
+        // "Instagram app band karo" / "mera Instagram band karo".
+        val query = cleanAppQuery(rawQuery)
         if (query in CLOSE_GUARD_QUERIES) return null
         if (!isPlausibleAppQuery(query)) return null
         return CommandStep.CloseApp(query)
