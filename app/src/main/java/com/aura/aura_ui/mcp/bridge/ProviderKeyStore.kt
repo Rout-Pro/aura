@@ -54,12 +54,70 @@ class ProviderKeyStore(context: Context) {
     fun getKey(endpointId: String): String? =
         prefs.getString(keyNameFor(endpointId), null)?.takeIf { it.isNotBlank() }
 
-    fun setKey(endpointId: String, value: String) {
-        prefs.edit().putString(keyNameFor(endpointId), value.trim()).apply()
-    }
+    /**
+     * Save [value] for [endpointId] synchronously (commit, not apply): the
+     * user typed this key once and must never be asked for it again just
+     * because the process died before an async apply() reached disk.
+     * Returns false only if the disk write itself failed. Never logs the key.
+     */
+    fun setKey(endpointId: String, value: String): Boolean =
+        prefs.edit().putString(keyNameFor(endpointId), value.trim()).commit()
 
-    fun clearKey(endpointId: String) {
-        prefs.edit().remove(keyNameFor(endpointId)).apply()
+    fun clearKey(endpointId: String): Boolean =
+        prefs.edit().remove(keyNameFor(endpointId)).commit()
+
+    /**
+     * Every configured endpoint id → API key, for the encrypted settings
+     * backup (Settings → Backup & Restore). Reads through the same encrypted
+     * prefs handle, so values are decrypted in memory only and must go
+     * straight into the passphrase-encrypted export — never to a log or a
+     * plaintext file. Includes custom endpoints (their ids are not known to
+     * the built-in catalog, so enumerating the store is the only complete way).
+     */
+    fun snapshotKeys(): Map<String, String> =
+        prefs.all.entries.mapNotNull { (name, value) ->
+            val id = name.removePrefix(KEY_PREFIX).takeIf { name.startsWith(KEY_PREFIX) }
+            val key = (value as? String)?.takeIf { it.isNotBlank() }
+            if (id != null && key != null && isValidEndpointIdForRestore(id)) id to key else null
+        }.toMap()
+
+    /** Every endpoint id → selected model id, for the encrypted settings backup. */
+    fun snapshotModels(): Map<String, String> =
+        prefs.all.entries.mapNotNull { (name, value) ->
+            val id = name.removePrefix(MODEL_PREFIX).takeIf { name.startsWith(MODEL_PREFIX) }
+            val model = (value as? String)?.takeIf { it.isNotBlank() }
+            if (id != null && model != null && isValidEndpointIdForRestore(id)) id to model else null
+        }.toMap()
+
+    /**
+     * Restore keys/models/selection from a decrypted settings backup in one
+     * synchronous commit, so a fresh install has every key after a single
+     * import. Entries with implausible endpoint ids are skipped (a crafted
+     * backup must not write arbitrary pref names). Existing keys for
+     * endpoints absent from the backup are left untouched.
+     */
+    fun restoreSnapshot(
+        keys: Map<String, String>,
+        selectedEndpointId: String?,
+        models: Map<String, String>,
+    ): Boolean {
+        val editor = prefs.edit()
+        keys.forEach { (id, key) ->
+            if (isValidEndpointIdForRestore(id) && key.isNotBlank()) {
+                editor.putString(keyNameFor(id), key.trim())
+            }
+        }
+        models.forEach { (id, model) ->
+            if (isValidEndpointIdForRestore(id) && model.isNotBlank()) {
+                editor.putString(keyModelFor(id), model.trim())
+            }
+        }
+        if (!selectedEndpointId.isNullOrBlank() &&
+            isValidEndpointIdForRestore(selectedEndpointId)
+        ) {
+            editor.putString(KEY_SELECTED_PROVIDER, selectedEndpointId)
+        }
+        return editor.commit()
     }
 
     fun isConfigured(endpointId: String): Boolean = !getKey(endpointId).isNullOrBlank()
@@ -192,15 +250,48 @@ class ProviderKeyStore(context: Context) {
                 val created = if (encrypted.isSuccess) {
                     SharedPrefs(encrypted.getOrThrow(), encrypted = true)
                 } else {
+                    // Self-heal: the usual cause is Android Auto Backup /
+                    // device transfer restoring this file's ciphertext onto
+                    // an install whose Keystore master key never existed
+                    // there (backup rules now exclude the file, but installs
+                    // already poisoned stay poisoned). Those entries are
+                    // undecryptable forever; falling back to plain prefs on
+                    // top of them reads garbage and mixes plaintext into the
+                    // ciphertext file. Delete ONLY this file (never the
+                    // master key — other encrypted stores share it) and
+                    // retry encrypted once; the user re-enters keys once
+                    // (or imports a settings backup) and they persist.
                     Log.w(
                         TAG,
-                        "EncryptedSharedPreferences unavailable, falling back to plain prefs",
+                        "EncryptedSharedPreferences unavailable; resetting key store file and retrying",
                         encrypted.exceptionOrNull(),
                     )
-                    SharedPrefs(
-                        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
-                        encrypted = false,
-                    )
+                    appContext.deleteSharedPreferences(PREFS_NAME)
+                    val retried = runCatching {
+                        val masterKey = MasterKey.Builder(appContext)
+                            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                            .build()
+                        EncryptedSharedPreferences.create(
+                            appContext,
+                            PREFS_NAME,
+                            masterKey,
+                            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+                        )
+                    }
+                    if (retried.isSuccess) {
+                        SharedPrefs(retried.getOrThrow(), encrypted = true)
+                    } else {
+                        Log.w(
+                            TAG,
+                            "EncryptedSharedPreferences still unavailable, falling back to plain prefs",
+                            retried.exceptionOrNull(),
+                        )
+                        SharedPrefs(
+                            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+                            encrypted = false,
+                        )
+                    }
                 }
                 shared = created
                 created
@@ -209,6 +300,19 @@ class ProviderKeyStore(context: Context) {
         // Shared with TavilyKeyStore — same encrypted file, distinct key names.
         private const val PREFS_NAME = "aura_secure_keys"
         private const val KEY_SELECTED_PROVIDER = "provider_selected"
+        private const val KEY_PREFIX = "provider_key_"
+        private const val MODEL_PREFIX = "provider_model_"
+
+        /**
+         * Endpoint ids that may be written back from a settings backup:
+         * built-ins ("gemini") and custom ids ("custom:<slug>") only.
+         * Anything else (path separators, whitespace, absurd length) is
+         * rejected so a crafted backup cannot plant arbitrary pref names.
+         * Pure + public so the contract is unit-tested without Android.
+         */
+        fun isValidEndpointIdForRestore(endpointId: String): Boolean =
+            endpointId.length in 1..64 &&
+                endpointId.all { it.isLetterOrDigit() || it == ':' || it == '-' || it == '_' }
 
         private val JSON = Json { ignoreUnknownKeys = true }
 
