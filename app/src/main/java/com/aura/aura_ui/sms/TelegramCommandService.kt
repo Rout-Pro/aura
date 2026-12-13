@@ -437,7 +437,7 @@ class TelegramCommandService : Service() {
         builder
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle("Telegram commands ON")
-            .setContentText("Listening for Aura bot commands — uses extra battery")
+            .setContentText("Listening for Iris bot commands — uses extra battery")
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
         try {
@@ -468,7 +468,7 @@ class TelegramCommandService : Service() {
                 "Telegram commands",
                 NotificationManager.IMPORTANCE_LOW
             )
-            channel.description = "Shown while Aura polls the Telegram bot for owner commands"
+            channel.description = "Shown while Iris polls the Telegram bot for owner commands"
             nm.createNotificationChannel(channel)
         } catch (t: Throwable) {
             Log.w(TAG, "channel setup failed: ${t.message}")
