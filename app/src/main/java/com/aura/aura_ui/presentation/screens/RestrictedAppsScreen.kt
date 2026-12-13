@@ -1,5 +1,6 @@
 package com.aura.aura_ui.presentation.screens
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.fillMaxWidth
 
 import com.aura.aura_ui.presentation.components.liquidGlass
@@ -67,7 +68,7 @@ fun RestrictedAppsScreen(
     val scope = rememberCoroutineScope()
 
     val store = remember { AppRestrictedApps.get(context) }
-    val entries by store.entries.collectAsState()
+    val entries by store.entries.collectAsStateWithLifecycle()
 
     var scanning by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }
