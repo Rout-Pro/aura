@@ -1,6 +1,5 @@
 package com.aura.aura_ui.presentation.screens
 
-import com.aura.aura_ui.presentation.components.ambientGlow
 import com.aura.aura_ui.presentation.components.dockBottomClearance
 
 import androidx.compose.foundation.background
@@ -52,10 +51,9 @@ fun McpLogRetentionScreen(
 
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .ambientGlow()
+            .fillMaxSize() // shell paints the ambient backdrop; no double glow
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = Mono.ScreenH)
             .padding(bottom = dockBottomClearance()),
     ) {
         MonoTopBar(
