@@ -11,7 +11,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
@@ -43,8 +45,10 @@ import kotlin.math.sin
 // consumes touches, and semantics are cleared so accessibility ignores it),
 // and costs nothing when disabled: the composable returns before creating
 // any animation. While enabled it is a single Canvas redrawing 5 strokes
-// per frame; the animation phase is read inside the draw block, so frames
-// invalidate drawing only, not composition/layout.
+// per quantized ~30fps phase step (derivedStateOf — a slow glow needs no
+// more, even on 90/120Hz panels); the phase is read inside the draw
+// block, so steps invalidate drawing only, not composition/layout. Under
+// reduced motion no transition is created and the glow is static.
 // ============================================================================
 
 /**
@@ -62,6 +66,15 @@ enum class EdgeLightAgentState {
 }
 
 private enum class EdgeLightMotion { SWEEP, BREATHE, PULSE, LEVEL }
+
+/** Glow layers as (widthFraction, alphaFraction) of the max glow width. */
+private val edgeLightPasses = listOf(
+    1.00f to 0.08f,
+    0.66f to 0.14f,
+    0.40f to 0.26f,
+    0.20f to 0.55f,
+    0.09f to 0.95f,
+)
 
 private data class EdgeLightStyle(
     /** Cyclic palette: the last colour blends back into the first. */
@@ -249,26 +262,52 @@ fun EdgeLightOverlay(
     val durationMs = (style.baseDurationMs / settings.speed.coerceIn(0.25f, 2.5f))
         .toInt()
         .coerceAtLeast(300)
+    val reducedMotion = rememberReducedMotion()
 
     // Smooth the raw mic level so the glow swells instead of jittering.
+    // Only the LEVEL (Music Sync) motion reads the level: for every other
+    // motion the target stays 0f and [audioLevel] is never read here, so
+    // level updates while listening/speaking neither recompose this
+    // overlay nor keep a level animation running behind a preset that
+    // ignores it.
     val level by animateFloatAsState(
-        targetValue = audioLevel.value.coerceIn(0f, 1f),
+        targetValue = if (style.motion == EdgeLightMotion.LEVEL) {
+            audioLevel.value.coerceIn(0f, 1f)
+        } else {
+            0f
+        },
         animationSpec = tween(durationMillis = 90, easing = LinearEasing),
         label = "edgeLightLevel",
     )
 
     // Restart the cycle cleanly when the look or its tempo changes.
     key(style, durationMs) {
-        val transition = rememberInfiniteTransition(label = "edgeLight")
-        val phaseState = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = durationMs, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "edgeLightPhase",
-        )
+        // Reduced motion: no infinite transition at all — a static phase
+        // parks the glow lit (breath ≈ 0.85) and costs no frames. The
+        // LEVEL motion still follows the real audio level above.
+        // Otherwise the phase is quantized to ~30fps steps via
+        // derivedStateOf: the raw clock ticks at refresh rate, but the
+        // Canvas below only redraws when the quantized step changes.
+        // A slow edge glow loses nothing at 30fps and halves (or better,
+        // on 90/120Hz panels) the full-screen redraw cost.
+        val phaseState: State<Float> = if (reducedMotion) {
+            rememberUpdatedState(0.125f)
+        } else {
+            val transition = rememberInfiniteTransition(label = "edgeLight")
+            val rawPhase = transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = durationMs, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "edgeLightPhase",
+            )
+            val steps = (durationMs / 33).coerceAtLeast(30)
+            remember(steps) {
+                derivedStateOf { (rawPhase.value * steps).toInt() / steps.toFloat() }
+            }
+        }
 
         Canvas(
             modifier = modifier
@@ -313,16 +352,13 @@ fun EdgeLightOverlay(
             val cornerPx = cornerRadius.toPx()
             val center = Offset(size.width / 2f, size.height / 2f)
 
-            // Layered strokes fake the blur: wide+faint outside, thin+bright core.
-            val passes = listOf(
-                1.00f to 0.08f,
-                0.66f to 0.14f,
-                0.40f to 0.26f,
-                0.20f to 0.55f,
-                0.09f to 0.95f,
-            )
-            val samples = 28
-            for ((widthFraction, alphaFraction) in passes) {
+            // Layered strokes fake the blur: wide+faint outside, thin+bright
+            // core. Pass table is a top-level constant — no per-frame list.
+            // 16 sweep samples keep the palette blend smooth (the stops are
+            // interpolated by the shader) at ~40% less stop/brush work
+            // than the old 28.
+            val samples = 16
+            for ((widthFraction, alphaFraction) in edgeLightPasses) {
                 val strokeWidth = (maxGlowPx * widthFraction).coerceAtLeast(1f)
                 val inset = strokeWidth / 2f
                 val alpha = (alphaFraction * alphaScale * intensityAlpha * style.alphaFactor)
