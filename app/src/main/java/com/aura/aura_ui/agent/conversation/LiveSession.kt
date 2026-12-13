@@ -341,7 +341,20 @@ class LiveSession(
      * the debug harness can exercise persona / tool-calling / drive_phone with a keyboard -- no mic, no
      * speaker, no overlay. Production audio still flows through [sendAudio]; this adds a path, changes none.
      */
-    fun sendText(text: String) { ws?.send(LiveProtocol.buildClientContentText(text)) }
+    /**
+     * @return true when the socket accepted the frame. A rejected send means a
+     * dead/saturated socket: signal closed (once) so the controller reconnects
+     * instead of the typed turn vanishing into a corpse.
+     */
+    fun sendText(text: String): Boolean {
+        if (closedByUs.get()) return false
+        val ok = ws?.send(LiveProtocol.buildClientContentText(text)) ?: false
+        if (!ok && !closedSignalled.get()) {
+            Log.w(TAG, "sendText rejected — socket dead/saturated; signalling closed for reconnect")
+            signalClosedOnce()
+        }
+        return ok
+    }
 
     fun updateSystemInstruction(text: String) {
         ws?.send(
