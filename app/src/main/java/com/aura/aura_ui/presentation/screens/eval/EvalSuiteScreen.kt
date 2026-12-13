@@ -1,6 +1,6 @@
 package com.aura.aura_ui.presentation.screens.eval
 
-import com.aura.aura_ui.presentation.components.ambientGlow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,9 +71,9 @@ fun EvalSuiteScreen(
 
     LaunchedEffect(Unit) { EvalController.attach(context) }
 
-    val tasks by EvalController.tasks.collectAsState()
-    val runs by EvalController.runs.collectAsState()
-    val state by EvalController.state.collectAsState()
+    val tasks by EvalController.tasks.collectAsStateWithLifecycle()
+    val runs by EvalController.runs.collectAsStateWithLifecycle()
+    val state by EvalController.state.collectAsStateWithLifecycle()
 
     var skipNeedsHuman by remember { mutableStateOf(false) }
     var gateOnScoring by remember { mutableStateOf(EvalController.gateOnScoring) }
@@ -84,9 +84,8 @@ fun EvalSuiteScreen(
 
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .ambientGlow()
-            .padding(horizontal = 16.dp),
+            .fillMaxSize() // shell paints the ambient backdrop; no double glow
+            .padding(horizontal = Mono.ScreenH),
     ) {
         MonoTopBar(
             title = "Eval suite",
