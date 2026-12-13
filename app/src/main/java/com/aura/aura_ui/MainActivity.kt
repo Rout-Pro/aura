@@ -98,7 +98,7 @@ class MainActivity : FragmentActivity() {
             ) {
                 Toast.makeText(
                     this,
-                    "Microphone is blocked. Allow it in Android Settings > Apps > AURA > Permissions.",
+                    "Microphone is blocked. Allow it in Android Settings > Apps > Iris > Permissions.",
                     Toast.LENGTH_LONG,
                 ).show()
             }
@@ -133,7 +133,7 @@ class MainActivity : FragmentActivity() {
                             
                             android.widget.Toast.makeText(
                                 this,
-                                "Screen capture enabled - AURA can now capture screenshots",
+                                "Screen capture enabled - Iris can now capture screenshots",
                                 android.widget.Toast.LENGTH_LONG,
                             ).show()
                         } else {
@@ -187,7 +187,7 @@ class MainActivity : FragmentActivity() {
                 
                 android.widget.Toast.makeText(
                     this,
-                    "Screen capture disabled. AURA will use UI-only mode (no screenshots).",
+                    "Screen capture disabled. Iris will use UI-only mode (no screenshots).",
                     android.widget.Toast.LENGTH_LONG,
                 ).show()
             }
@@ -271,7 +271,7 @@ class MainActivity : FragmentActivity() {
 
         super.onCreate(savedInstanceState)
 
-        Log.d(TAG, "onCreate: Starting AURA UI")
+        Log.d(TAG, "onCreate: Starting Iris UI")
         
         // Initialize ThemeManager with saved preferences. Guarded: a prefs
         // failure on a cold start (e.g. process recreated while returning
@@ -492,7 +492,7 @@ class MainActivity : FragmentActivity() {
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            text = "Unlock to use AURA",
+                            text = "Unlock to use Iris",
                             style = MaterialTheme.typography.headlineMedium,
                             color = MaterialTheme.colorScheme.onBackground
                         )
@@ -551,14 +551,14 @@ class MainActivity : FragmentActivity() {
             ) {
                 Toast.makeText(
                     this,
-                    "Microphone is blocked. Allow it in Android Settings > Apps > AURA > Permissions.",
+                    "Microphone is blocked. Allow it in Android Settings > Apps > Iris > Permissions.",
                     Toast.LENGTH_LONG,
                 ).show()
                 com.aura.aura_ui.presentation.permissions.openAppPermissionSettings(this)
             } else {
                 Toast.makeText(
                     this,
-                    "AURA needs microphone access to hear you.",
+                    "Iris needs microphone access to hear you.",
                     Toast.LENGTH_SHORT,
                 ).show()
                 requestPermissions()
@@ -590,7 +590,7 @@ class MainActivity : FragmentActivity() {
     private fun fixFirstBrokenPermission() {
         when {
             !checkAccessibilityService() -> {
-                Toast.makeText(this, "Enable AURA in Accessibility settings", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Enable Iris in Accessibility settings", Toast.LENGTH_LONG).show()
                 try {
                     startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 } catch (e: Exception) {
@@ -829,7 +829,7 @@ class MainActivity : FragmentActivity() {
                 Log.w(TAG, "Accessibility service not enabled - cannot request screen capture")
                 android.widget.Toast.makeText(
                     this,
-                    "Please enable Accessibility Service first:\nSettings → Accessibility → AURA",
+                    "Please enable Accessibility Service first:\nSettings → Accessibility → Iris",
                     android.widget.Toast.LENGTH_LONG,
                 ).show()
 
