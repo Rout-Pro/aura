@@ -155,6 +155,7 @@ object NaturalCommandExecutor {
         is CommandStep.CallContact -> callContact(context, step.name)
         CommandStep.SetupPermissions -> setupPermissions(context)
         CommandStep.LatestNews -> latestNews()
+        is CommandStep.DescribeScreen -> describeScreen(context, step.focus, step.picture)
     }
 
     // --- open app ----------------------------------------------------------
@@ -1797,6 +1798,92 @@ object NaturalCommandExecutor {
      * said plainly; stale or invented news is never spoken as fresh.
      * The Tavily/browser research paths are untouched by this fast-path.
      */
+    // --- describe the screen (Screen Vision System) --------------------------
+
+    /**
+     * "Screen par kya hai" — a fresh look at the screen as it is NOW, via
+     * [com.aura.aura_ui.accessibility.ScreenVisionSystem]: tree first,
+     * one on-demand screenshot + on-device OCR only when the picture is
+     * the question or the tree is too thin. Restricted/banking/password
+     * screens are refused by policy, never described. Read-only — a
+     * located button is reported, not tapped.
+     */
+    private suspend fun describeScreen(
+        context: Context,
+        focus: String?,
+        picture: Boolean,
+    ): StepOutcome {
+        val service = AuraAccessibilityService.instance ?: return StepOutcome(
+            false,
+            "Screen dekhne ke liye Accessibility on honi chahiye — abhi woh band hai, " +
+                "isliye screen par kya hai ye pakka nahi bata sakti. Settings mein Iris " +
+                "ki Accessibility on kar do, phir main screen dekh kar jawab dungi.",
+        )
+        status(AgentStatusRegistry.Kind.SEARCH, "Screen dekh rahi hoon…")
+
+        if (focus != null) {
+            return when (val found = service.locateOnScreen(focus)) {
+                is com.aura.aura_ui.accessibility.LocateResult.Found -> {
+                    status(AgentStatusRegistry.Kind.DONE, "\"${found.label}\" mil gaya")
+                    StepOutcome(
+                        true,
+                        "\"${found.label}\" screen par ${positionWords(context, found.x, found.y)} " +
+                            "hai. Bol do to wahi tap kar dungi — tap ke baad screen badli ya " +
+                            "nahi, woh bhi verify karke bataungi.",
+                    )
+                }
+                is com.aura.aura_ui.accessibility.LocateResult.NotFound ->
+                    StepOutcome(false, found.userMessage)
+                is com.aura.aura_ui.accessibility.LocateResult.Blocked ->
+                    StepOutcome(false, found.userMessage)
+            }
+        }
+
+        return when (val result = service.describeCurrentScreen(userAskedVision = picture)) {
+            is com.aura.aura_ui.accessibility.ScreenVisionResult.Described -> {
+                status(AgentStatusRegistry.Kind.DONE, "Screen dekh li")
+                val ocr = result.ocrTexts.map { it.text }.distinct()
+                    .filter { line -> result.description.texts.none { it.contains(line) } }
+                    .take(5)
+                val body = buildString {
+                    append(result.description.spokenSummary())
+                    if (ocr.isNotEmpty()) {
+                        append(" Tasveer mein padha gaya text: ")
+                        append(ocr.joinToString("; ") { "\"$it\"" })
+                        append(".")
+                    }
+                    result.note?.let { append(" ").append(it) }
+                }
+                // The screenshot (when taken) served OCR here and is dropped
+                // with this result — never saved, never sent anywhere by
+                // this path. A picture's meaning beyond its text needs the
+                // agent's vision model; the note already says so honestly
+                // when OCR found nothing to read.
+                StepOutcome(true, body)
+            }
+            is com.aura.aura_ui.accessibility.ScreenVisionResult.Blocked ->
+                StepOutcome(false, result.userMessage)
+            is com.aura.aura_ui.accessibility.ScreenVisionResult.Unavailable ->
+                StepOutcome(false, result.userMessage)
+        }
+    }
+
+    /** Screen position in words a person can act on ("neeche daayein taraf"). */
+    private fun positionWords(context: Context, x: Int, y: Int): String {
+        val metrics = context.resources.displayMetrics
+        val vertical = when {
+            y < metrics.heightPixels / 3 -> "upar"
+            y > metrics.heightPixels * 2 / 3 -> "neeche"
+            else -> "beech mein"
+        }
+        val horizontal = when {
+            x < metrics.widthPixels / 3 -> "baayein taraf"
+            x > metrics.widthPixels * 2 / 3 -> "daayein taraf"
+            else -> "beech mein"
+        }
+        return if (vertical == horizontal) vertical else "$vertical, $horizontal"
+    }
+
     private suspend fun latestNews(): StepOutcome {
         status(AgentStatusRegistry.Kind.SEARCH, "Background mein taaza khabar dhoondh rahi hoon…")
         val result = withContext(Dispatchers.IO) {
