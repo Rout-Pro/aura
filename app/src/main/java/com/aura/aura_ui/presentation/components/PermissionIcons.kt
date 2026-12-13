@@ -14,7 +14,15 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Screenshot
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.DoNotDisturbOn
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.SettingsSuggest
+import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.WorkHistory
 import androidx.compose.ui.graphics.vector.ImageVector
 
 // ============================================================================
@@ -37,5 +45,14 @@ fun permissionIcon(id: String): ImageVector = when (id) {
     "battery" -> Icons.Outlined.BatteryChargingFull
     "screen_capture" -> Icons.Outlined.Screenshot
     "aura_keyboard" -> Icons.Outlined.Keyboard
+    "sms" -> Icons.Outlined.Sms
+    "bluetooth" -> Icons.Outlined.Bluetooth
+    "usage_access" -> Icons.Outlined.WorkHistory
+    "modify_settings" -> Icons.Outlined.SettingsSuggest
+    "dnd_access" -> Icons.Outlined.DoNotDisturbOn
+    "internet_network" -> Icons.Outlined.Wifi
+    "background_work" -> Icons.Outlined.WorkHistory
+    "vibration_flashlight" -> Icons.Outlined.Vibration
+    "installed_apps_list" -> Icons.Outlined.GridView
     else -> Icons.Outlined.Security
 }
