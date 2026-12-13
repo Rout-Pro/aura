@@ -257,8 +257,8 @@ fun MonoSettingsScreen(
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Security,
-                title = "See all permissions",
-                subtitle = "Manage everything AURA can access.",
+                title = "Check Permissions",
+                subtitle = "See what is ON or OFF, and change it.",
                 onClick = onOpenPermissions,
             )
         }
