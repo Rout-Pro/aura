@@ -2,6 +2,10 @@ package com.aura.aura_ui.presentation.permissions
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.AppOpsManager
+import android.app.NotificationManager
+import android.os.Process
+import android.view.inputmethod.InputMethodManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -18,6 +22,10 @@ import com.aura.aura_ui.compat.OemCompat
 //
 //   Tier 1 — requested during onboarding; nothing works without them.
 //   Tier 2 — requested contextually, the first time a tool needs them.
+//   Tier 3 — install-time ("normal") permissions Android grants automatically;
+//            listed on Check Permissions for completeness, never toggled in-app.
+//            (BIND_* service protections and WRITE_SECURE_SETTINGS are not user
+//            permissions and are deliberately not listed.)
 //
 // Consumed by: the onboarding wizard, the Permissions Health page, the Home
 // health banner, and (later) tool-dispatch "needs permission X" errors.
@@ -25,8 +33,8 @@ import com.aura.aura_ui.compat.OemCompat
 // requested at runtime.
 // ============================================================================
 
-/** How a permission is granted: a runtime dialog or a system settings screen. */
-enum class PermissionKind { RUNTIME, SPECIAL }
+/** How a permission is granted: runtime dialog, system settings, or install-time. */
+enum class PermissionKind { RUNTIME, SPECIAL, INSTALL_TIME }
 
 data class AuraPermission(
     val id: String,
@@ -220,15 +228,7 @@ object PermissionRegistry {
             why = "Lets AURA type in apps where standard typing does not work. It never reads what you type.",
             tier = 1,
             kind = PermissionKind.SPECIAL,
-            isGranted = { ctx ->
-                // Same reasoning as accessibility above: parse the enabled-IME
-                // secure setting instead of an InputMethodManager list IPC.
-                secureComponentListContains(
-                    ctx,
-                    Settings.Secure.ENABLED_INPUT_METHODS,
-                    ComponentName(ctx, com.aura.aura_ui.ime.AuraKeyboardService::class.java),
-                )
-            },
+            isGranted = { ctx -> isAuraKeyboardEnabled(ctx) },
         ),
         // NOTE (2026-08-12): the "Screen capture" entry was REMOVED, not disabled.
         //
@@ -239,12 +239,113 @@ object PermissionRegistry {
         // never report "granted" — a permanently-red row in Permissions Health with no fix.
         //
         // Re-add it if the screen-mirroring feature lands; that feature genuinely needs consent.
+
+        AuraPermission(
+            id = "sms",
+            title = "SMS (Remote SMS)",
+            why = "Lets Remote SMS receive owner commands and send replies. Only your saved owner number can command AURA.",
+            tier = 2,
+            kind = PermissionKind.RUNTIME,
+            runtimePermissions = listOf(
+                Manifest.permission.SEND_SMS,
+                Manifest.permission.RECEIVE_SMS,
+                Manifest.permission.READ_SMS,
+            ),
+            isGranted = { ctx ->
+                ctx.has(Manifest.permission.SEND_SMS) &&
+                    ctx.has(Manifest.permission.RECEIVE_SMS)
+            },
+        ),
+        AuraPermission(
+            id = "bluetooth",
+            title = "Bluetooth",
+            why = "Lets AURA route voice to your Bluetooth earbuds or speaker and check Bluetooth state.",
+            tier = 2,
+            kind = PermissionKind.RUNTIME,
+            runtimePermissions = if (Build.VERSION.SDK_INT >= 31) {
+                listOf(Manifest.permission.BLUETOOTH_CONNECT)
+            } else {
+                emptyList()
+            },
+            isGranted = { ctx ->
+                Build.VERSION.SDK_INT < 31 || ctx.has(Manifest.permission.BLUETOOTH_CONNECT)
+            },
+        ),
+        AuraPermission(
+            id = "usage_access",
+            title = "Usage access",
+            why = "Lets AURA show screen-time and app-usage in Device Intelligence and the daily briefing.",
+            tier = 2,
+            kind = PermissionKind.SPECIAL,
+            isGranted = { ctx ->
+                val ops = ctx.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
+                ops != null && ops.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    Process.myUid(),
+                    ctx.packageName,
+                ) == AppOpsManager.MODE_ALLOWED
+            },
+        ),
+        AuraPermission(
+            id = "modify_settings",
+            title = "Modify system settings",
+            why = "Lets AURA change brightness and similar system settings when you ask.",
+            tier = 2,
+            kind = PermissionKind.SPECIAL,
+            isGranted = { Settings.System.canWrite(it) },
+        ),
+        AuraPermission(
+            id = "dnd_access",
+            title = "Do Not Disturb access",
+            why = "Lets AURA turn Do Not Disturb on or off when you ask.",
+            tier = 2,
+            kind = PermissionKind.SPECIAL,
+            isGranted = { ctx ->
+                (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
+                    ?.isNotificationPolicyAccessGranted == true
+            },
+        ),
+
+        // ── Tier 3 — granted by Android automatically at install ────────
+        AuraPermission(
+            id = "internet_network",
+            title = "Internet & network state",
+            why = "Lets AURA reach AI services and check whether Wi-Fi or mobile data is on. Android grants this automatically.",
+            tier = 3,
+            kind = PermissionKind.INSTALL_TIME,
+            isGranted = { it.has(Manifest.permission.INTERNET) },
+        ),
+        AuraPermission(
+            id = "background_work",
+            title = "Background work & wake lock",
+            why = "Lets AURA keep a voice session or long task running, wake the screen for alarms, and restart after reboot. Android grants this automatically.",
+            tier = 3,
+            kind = PermissionKind.INSTALL_TIME,
+            isGranted = { it.has(Manifest.permission.WAKE_LOCK) },
+        ),
+        AuraPermission(
+            id = "vibration_flashlight",
+            title = "Vibration, flashlight & audio routing",
+            why = "Lets AURA vibrate for feedback, use the torch, and route call/voice audio. Android grants this automatically.",
+            tier = 3,
+            kind = PermissionKind.INSTALL_TIME,
+            isGranted = { it.has(Manifest.permission.VIBRATE) },
+        ),
+        AuraPermission(
+            id = "installed_apps_list",
+            title = "See installed apps",
+            why = "Lets AURA list your launchable apps so \"open <app>\" finds the right one. Used only for app list/open. Android grants this automatically.",
+            tier = 3,
+            kind = PermissionKind.INSTALL_TIME,
+            isGranted = { it.has("android.permission.QUERY_ALL_PACKAGES") },
+        ),
     )
 
     // Computed once: these were getters re-filtering the list on every access,
     // including inside composition.
     val tier1: List<AuraPermission> = all.filter { it.tier == 1 }
     val tier2: List<AuraPermission> = all.filter { it.tier == 2 }
+    val tier3: List<AuraPermission> = all.filter { it.tier == 3 }
 
     fun byId(id: String): AuraPermission? = all.firstOrNull { it.id == id }
 
@@ -277,9 +378,7 @@ object PermissionRegistry {
 
 /**
  * True when [component] appears in a colon-separated Settings.Secure component
- * list (enabled accessibility services / input methods). Entries may use the
- * full form (`pkg/pkg.Class`), the short form (`pkg/.Class`), and input-method
- * entries may carry a `;subtype` suffix — all three are handled.
+ * list (enabled accessibility services / input methods).
  */
 internal fun secureComponentListContains(
     context: Context,
@@ -288,10 +387,58 @@ internal fun secureComponentListContains(
 ): Boolean {
     val raw = Settings.Secure.getString(context.contentResolver, settingKey)
         ?: return false
-    val full = component.flattenToString()
-    val short = component.flattenToShortString()
-    return raw.split(':').any { entry ->
-        val name = entry.substringBefore(';').trim()
-        name == full || name == short
+    return componentListContains(raw, component.packageName, component.className)
+}
+
+/**
+ * Pure parse of a Settings.Secure component list. Entries seen in the wild:
+ * `pkg/pkg.Class`, `pkg/.Class` (relative), IME entries with a `;subtype`
+ * suffix, and — when applicationId differs from the code package (AURA's is
+ * `com.aura.aura_ui.feature` vs classes under `com.aura.aura_ui`) — entries
+ * whose class part is the full class name under the applicationId. Matching
+ * therefore compares the RESOLVED class name, and accepts the entry when the
+ * class matches and the package is either ours or a prefix-parent of the
+ * class (never a different app that merely shares a class name).
+ */
+internal fun componentListContains(
+    raw: String,
+    packageName: String,
+    className: String,
+): Boolean = raw.split(':').any { entry ->
+    val name = entry.substringBefore(';').trim()
+    val slash = name.indexOf('/')
+    if (slash <= 0) return@any false
+    val entryPackage = name.substring(0, slash)
+    val entryClassRaw = name.substring(slash + 1)
+    val entryClass = if (entryClassRaw.startsWith(".")) {
+        entryPackage + entryClassRaw
+    } else {
+        entryClassRaw
     }
+    entryClass == className &&
+        (entryPackage == packageName || className.startsWith("$entryPackage."))
+}
+
+/**
+ * AURA Keyboard enabled? The v12 bug: enabled in system settings, still OFF
+ * in-app. The secure-string parse alone proved fragile across OEMs, so the
+ * authoritative InputMethodManager list is checked first and the (now
+ * robust) secure-string parse is the fallback. Either saying yes wins —
+ * both are system records of the same fact.
+ */
+internal fun isAuraKeyboardEnabled(context: Context): Boolean {
+    val className = com.aura.aura_ui.ime.AuraKeyboardService::class.java.name
+    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    val viaManager = runCatching {
+        imm?.enabledInputMethodList?.any { info ->
+            info.packageName == context.packageName &&
+                info.serviceInfo?.name == className
+        } == true
+    }.getOrDefault(false)
+    if (viaManager) return true
+    return secureComponentListContains(
+        context,
+        Settings.Secure.ENABLED_INPUT_METHODS,
+        ComponentName(context, com.aura.aura_ui.ime.AuraKeyboardService::class.java),
+    )
 }
