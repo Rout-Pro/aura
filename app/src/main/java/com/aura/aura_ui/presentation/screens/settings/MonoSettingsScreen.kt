@@ -54,7 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -132,12 +132,12 @@ fun MonoSettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     remember(context) { DiagnosticsStore.hydrate(context) }
-    val diagnosticsEnabled by DiagnosticsStore.enabled.collectAsState()
-    val wakeWordEnabled by ThemeManager.enableWakeWord.collectAsState()
-    val haptics by ThemeManager.enableHapticFeedback.collectAsState()
-    val edgeGlow by ThemeManager.enableEdgeGlow.collectAsState()
-    val notifications by ThemeManager.enableNotifications.collectAsState()
-    val screenCaptureAvailable by AuraAccessibilityService.screenCaptureAvailable.collectAsState()
+    val diagnosticsEnabled by DiagnosticsStore.enabled.collectAsStateWithLifecycle()
+    val wakeWordEnabled by ThemeManager.enableWakeWord.collectAsStateWithLifecycle()
+    val haptics by ThemeManager.enableHapticFeedback.collectAsStateWithLifecycle()
+    val edgeGlow by ThemeManager.enableEdgeGlow.collectAsStateWithLifecycle()
+    val notifications by ThemeManager.enableNotifications.collectAsStateWithLifecycle()
+    val screenCaptureAvailable by AuraAccessibilityService.screenCaptureAvailable.collectAsStateWithLifecycle()
 
     // Re-evaluate permission statuses whenever the screen resumes (e.g. after the
     // user returns from a system settings page having granted something).
@@ -212,6 +212,7 @@ fun MonoSettingsScreen(
                     permission = permission,
                     granted = permissionStatuses.isGranted(permission.id),
                     permanentlyDenied = permissionStatuses.isPermanentlyDenied(permission.id),
+                    partiallyGranted = permissionStatuses.isPartiallyGranted(permission.id),
                     icon = permissionIcon(permission.id),
                     onRequestRuntime = {
                         // Permanently denied: the dialog will never show
@@ -351,7 +352,15 @@ fun MonoSettingsScreen(
                         val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                             putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
                         }
-                        context.startActivity(intent)
+                        // Some OEM builds lack this page; a tap must not crash Settings.
+                        runCatching { context.startActivity(intent) }
+                            .onFailure {
+                                Toast.makeText(
+                                    context,
+                                    "Live Updates settings could not be opened on this phone",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
                     }
                 )
             }
