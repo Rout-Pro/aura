@@ -1,6 +1,7 @@
 package com.aura.aura_ui.agent.features
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -50,6 +51,23 @@ class AuraFeatureCatalogTest {
         assertEquals(FeatureQuery.None, FeatureQueryParser.parse("torch on kar do"))
         assertEquals(FeatureQuery.None, FeatureQueryParser.parse("instagram kholo"))
         assertEquals(FeatureQuery.None, FeatureQueryParser.parse("whatsapp par message bhejo"))
+    }
+
+    /**
+     * v16 audit: promptSection named the dead `drive_phone` tool and its setup labels primed
+     * general refusals. Setup labels guard only their own features, and the real accessibility
+     * state is stated with what still works when it is off.
+     */
+    @Test fun `prompt section routes through ask_aura and guards the setup labels`() {
+        val section = AuraFeatureCatalog.promptSection(accessibilityOn = false)
+        assertFalse(section.contains("drive_phone"))
+        assertTrue(section.contains("route the user's exact words through ask_aura"))
+        assertTrue(section.contains("never a reason to refuse or delay opening an app"))
+        assertTrue(section.contains("Accessibility is currently OFF"))
+        assertTrue(section.contains("Opening apps, volume, torch, alarms and timers still work"))
+        assertTrue(AuraFeatureCatalog.promptSection(accessibilityOn = true)
+            .contains("Accessibility is currently ON"))
+        assertFalse(AuraFeatureCatalog.promptSection().contains("Accessibility is currently"))
     }
 
     @Test fun `system settings features carry a permission id`() {
