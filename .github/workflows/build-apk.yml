@@ -1,8 +1,9 @@
 name: Build Aura APK (crash-fix, no R8)
 
-# Slim release build of the ORIGINAL (unstyled) AURA app — R8 minify +
-# shrinkResources + per-ABI splits. Produces the arm64-v8a release APK for
-# a permanent download link (the 242 MB universal debug APK is too big).
+# Release build of the AURA/Iris app — arm64-v8a split only. R8 minify and
+# shrinkResources are OFF (the minified build crashed on launch on a real
+# device; keep rules stay in proguard-rules.pro until proven on-device).
+# Produces the arm64-v8a release APK as a workflow artifact.
 #
 # SIGNING — why every build used to need an uninstall first:
 # Without a release keystore, app/build.gradle.kts falls back to the DEBUG
@@ -51,6 +52,16 @@ name: Build Aura APK (crash-fix, no R8)
 on:
   workflow_dispatch:
 
+# Least privilege: this workflow only reads the repo and uploads an artifact.
+permissions:
+  contents: read
+
+# One build at a time; a second dispatch queues instead of racing the first
+# (both would upload an artifact with the same name).
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -92,7 +103,10 @@ jobs:
           ls ../aura-mcp-connect/skills/aura-phone/SKILL.md
 
       - name: Run unit tests
-        run: gradle testDebugUnitTest --stacktrace
+        # Both modules named explicitly: a bare `testDebugUnitTest` relies on
+        # Gradle running the same-named task in every subproject, which is true
+        # today but silent if a module ever renames its variant.
+        run: gradle :app:testDebugUnitTest :mcp-server:testDebugUnitTest --stacktrace
 
       - name: Configure release signing (only if secrets are set)
         env:
@@ -102,7 +116,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ] && [ -z "$KEYSTORE_PASSWORD" ] && [ -z "$KEY_ALIAS" ] && [ -z "$KEY_PASSWORD" ]; then
-            echo "No signing secrets configured - building with debug signing."
+            echo "::warning::No signing secrets configured - building with debug signing. This APK will not install over a previous build."
             echo "This APK will NOT install over a previous build; uninstalling"
             echo "first wipes saved API keys. Add KEYSTORE_BASE64,"
             echo "KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD repository"
@@ -151,9 +165,25 @@ jobs:
             app/build/outputs/apk/release/app-arm64-v8a-release.apk \
             | grep -E "Signer #1 certificate (DN|SHA-256 digest)" || true
 
+      - name: Verify APK versionCode installs over v18
+        # v18 shipped as versionCode 3867; Android refuses a lower/equal-risk
+        # downgrade over an existing install. aura.versionFloor in
+        # gradle.properties should guarantee > 3867 — prove it on the artifact
+        # itself so a config regression fails CI instead of the user's install.
+        run: |
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          CODE="$("$AAPT" dump badging app/build/outputs/apk/release/app-arm64-v8a-release.apk \
+            | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
+          echo "APK versionCode: $CODE"
+          if [ -z "$CODE" ] || [ "$CODE" -le 3867 ]; then
+            echo "::error::versionCode $CODE does not install over v18 (3867). Bump aura.versionFloor."
+            exit 1
+          fi
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Aura-fixed-apk
           path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
           if-no-files-found: error
+          retention-days: 14
