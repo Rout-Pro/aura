@@ -47,4 +47,25 @@ class CompanionPromptAssemblerTest {
         val out = CompanionPromptAssembler(memory("asm_noresume")).assemble(0L, pendingResume = null)
         assertFalse(out.contains("Unfinished task"))
     }
+
+    /**
+     * v16 audit: the prompt carried the stale `drive_phone` name and no accessibility state,
+     * so the model guessed "setup adhura" and refused app-opening. The real state is injected,
+     * with what still works when it is off.
+     */
+    @Test fun `accessibility off is stated with what still works, and drive_phone is gone`() = runTest {
+        val out = CompanionPromptAssembler(memory("asm_a11y_off"), accessibilityOn = { false })
+            .assemble(0L, pendingResume = "You have an unfinished task: add AirPods to cart.")
+        assertTrue(out.contains("Accessibility is currently OFF"))
+        assertTrue(out.contains("Opening apps, volume, torch, alarms and timers still work"))
+        assertFalse("stale tool name must not reach the prompt", out.contains("drive_phone"))
+        assertTrue(out.contains("route their agreement through ask_aura"))
+    }
+
+    @Test fun `accessibility on is stated, unknown says nothing`() = runTest {
+        val on = CompanionPromptAssembler(memory("asm_a11y_on"), accessibilityOn = { true }).assemble(0L)
+        assertTrue(on.contains("Accessibility is currently ON"))
+        val unknown = CompanionPromptAssembler(memory("asm_a11y_unknown")).assemble(0L)
+        assertFalse(unknown.contains("Accessibility is currently"))
+    }
 }
