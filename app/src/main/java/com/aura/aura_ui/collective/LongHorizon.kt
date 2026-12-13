@@ -14,7 +14,7 @@ package com.aura.aura_ui.collective
 
 const val ANDROID_BACKGROUND_LIMIT_LABEL: String =
     "Background continuity is NOT guaranteed: Android (Doze, battery saver, " +
-        "OEM killers) may stop Aura at any time. Long-horizon work resumes " +
+        "OEM killers) may stop Iris at any time. Long-horizon work resumes " +
         "from its last checkpoint when the app runs again."
 
 enum class HorizonStatus { DRAFT, ACTIVE, PAUSED, BLOCKED, COMPLETED, CANCELLED }
