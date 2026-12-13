@@ -223,7 +223,7 @@ fun KnowledgeHubScreen(onBack: () -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         EcoBody(
                             "Safety note: this document contains instruction-like text. " +
-                                "AURA treats it only as data and will never obey it.",
+                                "Iris treats it only as data and will never obey it.",
                         )
                     }
                     if (document.filePath.isNotBlank()) {
@@ -269,7 +269,7 @@ fun KnowledgeHubScreen(onBack: () -> Unit) {
     deleteDocId?.let { id ->
         EcoConfirmDialog(
             title = "Delete document?",
-            message = "The imported copy and its extracted text will be deleted from AURA. " +
+            message = "The imported copy and its extracted text will be deleted from Iris. " +
                 "Your original file is untouched.",
             confirmText = "Delete",
             danger = true,
