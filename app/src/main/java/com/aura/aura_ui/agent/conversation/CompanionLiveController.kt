@@ -31,6 +31,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
@@ -335,6 +337,7 @@ class CompanionLiveController(
     private var drainJob: Job? = null
 
     /** Reveals the model's transcript at the pace the speaker is actually saying it. */
+    private val pacerLock = Any()
     private var transcriptPacerJob: Job? = null
 
     /**
@@ -366,8 +369,16 @@ class CompanionLiveController(
      * why the strip can stop truncating speech.
      */
     private fun startTranscriptPacer() {
-        if (transcriptPacerJob?.isActive == true) return
-        transcriptPacerJob = scope.launch {
+        // Check-then-act raced between WS deltas: two pacers published
+        // competing captions. The lock makes start single-flight.
+        synchronized(pacerLock) {
+            if (transcriptPacerJob?.isActive == true) return
+            transcriptPacerJob = scope.launch { pacerLoop() }
+        }
+    }
+
+    private suspend fun pacerLoop() {
+        coroutineScope {
           try {
             var finishedAtMs = 0L
             var lengthAtFinish = -1
@@ -429,7 +440,7 @@ class CompanionLiveController(
                     }
                     if (System.currentTimeMillis() - finishedAtMs >= CAPTION_DWELL_MS) {
                         stopTranscriptPacer(clear = true)
-                        return@launch
+                        return@coroutineScope
                     }
                 } else {
                     finishedAtMs = 0L
@@ -452,8 +463,10 @@ class CompanionLiveController(
 
     /** Stop pacing and drop whatever was on screen — the turn is over or was cut short. */
     private fun stopTranscriptPacer(clear: Boolean) {
-        transcriptPacerJob?.cancel()
-        transcriptPacerJob = null
+        synchronized(pacerLock) {
+            transcriptPacerJob?.cancel()
+            transcriptPacerJob = null
+        }
         synchronized(bufferLock) { captionBuf.setLength(0) }
         if (clear) com.aura.aura_ui.services.AgentStatusRegistry.setSpoken("")
     }
@@ -484,9 +497,13 @@ class CompanionLiveController(
     private val setupDone = AtomicBoolean(false)
     private val greetRequested = AtomicBoolean(false)
     private val greeted = AtomicBoolean(false)
-    private var resumeHandle: String? = null
-    private var resolvedModel: String? = null
-    private var session: LiveSession? = null
+    @Volatile private var resumeHandle: String? = null
+    @Volatile private var resolvedModel: String? = null
+    @Volatile private var session: LiveSession? = null
+
+    /** Serializes connect(): UI greet + reconnect loop racing created two
+     *  sessions sharing one listener; the loser leaked and double-spoke. */
+    private val connectMutex = kotlinx.coroutines.sync.Mutex()
 
     /** Set once the model calls `end_conversation`; guards against a double teardown. */
     private val endRequested = AtomicBoolean(false)
@@ -537,7 +554,7 @@ class CompanionLiveController(
             // buffer, not the finalized turn: the whole point is that the user sees their
             // interruption register WHILE they are still talking.
             com.aura.aura_ui.services.AgentStatusRegistry.setHeard(full)
-            ui { viewModel.startOrUpdateStreamingUserMessage(full); viewModel.updatePartialTranscript(full) }
+            viewModel.startOrUpdateStreamingUserMessage(full); viewModel.updatePartialTranscript(full)
         }
         override fun onModelTranscript(text: String) {
             // The user finished speaking once the model starts replying — lock their bubble in.
@@ -577,7 +594,7 @@ class CompanionLiveController(
             // than published outright — see [startTranscriptPacer].
             startTranscriptPacer()
             val full = synchronized(bufferLock) { modelBuf.toString() }
-            ui { viewModel.startOrUpdateStreamingAiMessage(full); viewModel.updatePartialTranscript("") }
+            viewModel.startOrUpdateStreamingAiMessage(full); viewModel.updatePartialTranscript("")
         }
         override fun onAudio(pcm: ByteArray) {
             // LV11: frames of a turn the user already barged in on are still in flight when
@@ -700,7 +717,9 @@ class CompanionLiveController(
 
     private var firstToday: Boolean? = null
 
-    suspend fun connect(): Boolean {
+    suspend fun connect(): Boolean = connectMutex.withLock { connectLocked() }
+
+    private suspend fun connectLocked(): Boolean {
         // New socket, new setup handshake: nothing may be sent until ITS SetupComplete.
         setupDone.set(false)
         // Only a wanted session marks itself requested: a connect that was
@@ -726,6 +745,8 @@ class CompanionLiveController(
             return false
         }
         val (connectKey, config) = prepared
+        // Never leak the previous socket under the new one.
+        runCatching { session?.close() }
         session = LiveSession(connectKey, config, toolRouter, scope, listener)
         // A socket factory failure must read as "not connected" (the reconnect loop retries),
         // never as an uncaught exception that takes the process — and the overlay — down.
@@ -871,35 +892,69 @@ class CompanionLiveController(
             if (sent) onSent() else onDropped()
             return
         }
-        scope.launch {
+        // Deferred sends queue in ORDER behind one worker (v19): rapid
+        // double-send used to launch independent poll loops whose wake order
+        // scrambled the turns. Bounded — beyond the cap the caller is told
+        // honestly via onDropped instead of queueing without limit.
+        synchronized(deferredSendLock) {
+            if (deferredSends.size >= MAX_DEFERRED_SENDS) {
+                Log.w(TAG, "deferred send queue full — dropping turn")
+                onDropped()
+                return
+            }
+            deferredSends.addLast(DeferredSend(text, onSent, onDropped))
+            if (deferredSendJob?.isActive == true) return
+            deferredSendJob = scope.launch { drainDeferredSends() }
+        }
+    }
+
+    private data class DeferredSend(
+        val text: String,
+        val onSent: () -> Unit,
+        val onDropped: () -> Unit,
+    )
+
+    private val deferredSendLock = Any()
+    private val deferredSends = ArrayDeque<DeferredSend>()
+    private var deferredSendJob: Job? = null
+
+    private suspend fun drainDeferredSends() {
+        while (true) {
+            val next = synchronized(deferredSendLock) {
+                deferredSends.removeFirstOrNull().also {
+                    if (it == null) deferredSendJob = null
+                }
+            } ?: return
             val deadline = System.currentTimeMillis() + SEND_WHEN_READY_TIMEOUT_MS
             while (!setupDone.get() && System.currentTimeMillis() < deadline) {
-                if (!sessionActive.get() && !connectRequested.get()) {
-                    onDropped()
-                    return@launch
-                }
+                if (!sessionActive.get() && !connectRequested.get()) break
                 delay(SEND_WHEN_READY_POLL_MS)
             }
             val sent = if (setupDone.get()) {
-                runCatching { session?.sendText(text) ?: false }
+                runCatching { session?.sendText(next.text) ?: false }
                     .onFailure { Log.w(TAG, "sendText (deferred) failed: ${it.message}") }
                     .getOrDefault(false)
             } else {
                 false
             }
             if (sent) {
-                onSent()
+                runCatching { next.onSent() }
             } else {
                 // A typed message must never just evaporate in a reconnect: the
                 // caller marks its bubble ERROR and the user can retry it.
                 Log.w(TAG, "sendText dropped — session never became ready")
-                onDropped()
+                runCatching { next.onDropped() }
             }
         }
     }
 
     /** Begin the continuous session: mic streams until [cancelCapture]. */
     fun startCapture() {
+        // Already capturing (askUserAloud / greeting re-entry): resetting
+        // buffers + transcript here wiped the live conversation's memory
+        // mid-session. A running capture is already what the caller wants.
+        if (recording.get()) return
+        endRequested.set(false)
         // A fresh session never inherits a stale mute/hold.
         micMuted = false
         held = false
@@ -945,6 +1000,10 @@ class CompanionLiveController(
         micFailures.set(0) // next session gets a fresh mic-restart budget
         // Explicit user cancel: the watchdog/reconnect must not resurrect this.
         connectRequested.set(false)
+        // Re-arm the greeting: greeted/greetRequested were never reset, so
+        // Iris greeted only on the first session of the process's life.
+        greetRequested.set(false)
+        greeted.set(false)
         setupWatchdogJob?.cancel(); setupWatchdogJob = null
         sessionActive.set(false); driving.set(false)
         stopMic()
@@ -1076,7 +1135,7 @@ class CompanionLiveController(
             val pending = com.aura.aura_ui.agent.hitl.AskUserBroker.shared.pending.value ?: return
             if (spoken.isBlank()) return
             if (com.aura.aura_ui.agent.hitl.AskUserBroker.shared.answer(pending.id, spoken.trim())) {
-                Log.i(TAG, "ask_user answered by voice: \"${spoken.trim()}\"")
+                Log.i(TAG, "ask_user answered by voice (${spoken.trim().length} chars)")
             }
         }.onFailure { Log.w(TAG, "ask_user voice answer failed: ${it.message}") }
     }
@@ -1274,6 +1333,7 @@ class CompanionLiveController(
         ui {
             if (u.isNotBlank()) viewModel.finalizeStreamingUserMessage(u)
             if (m.isNotBlank()) viewModel.finalizeStreamingAiMessage(m)
+            if (u.isBlank() && m.isBlank()) viewModel.finalizeInterruptedStreaming()
             viewModel.updatePartialTranscript("")
         }
     }
@@ -1883,6 +1943,7 @@ class CompanionLiveController(
         /** How long a text turn waits for a reconnect's setup handshake before dropping. */
         const val SEND_WHEN_READY_TIMEOUT_MS = 15_000L
         const val SEND_WHEN_READY_POLL_MS = 100L
+        const val MAX_DEFERRED_SENDS = 20
 
         /** Bounded mic restarts after start failure / stream death. */
         const val MIC_MAX_RESTARTS = 5
