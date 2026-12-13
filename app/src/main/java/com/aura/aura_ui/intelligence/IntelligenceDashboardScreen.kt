@@ -77,6 +77,9 @@ fun IntelligenceDashboardScreen(
     onNavigateBack: () -> Unit,
     onStartChat: (seedCommand: String?) -> Unit,
     onOpenMemory: () -> Unit,
+    // v18 presence entries; optional so existing call sites stay valid.
+    onOpenMemoryGraph: () -> Unit = {},
+    onOpenCharacter: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -386,6 +389,20 @@ fun IntelligenceDashboardScreen(
                     "Memory permission is off for Intelligence."
                 },
                 onClick = onOpenMemory,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.History,
+                title = "Memory Graph",
+                subtitle = "Memories, reminders and documents as a network",
+                onClick = onOpenMemoryGraph,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.AutoAwesome,
+                title = "Character & Wallpaper",
+                subtitle = "Animated companion + Iris live wallpaper",
+                onClick = onOpenCharacter,
             )
         }
         Text(
@@ -1181,8 +1198,10 @@ private fun PrivacySection(
                             RoutineScheduler.cancel(context, it.id)
                         }
                         IntelligenceStore.clearRoutines(context)
+                        // v18: tool proposals go with the routines they draft.
+                        com.aura.aura_ui.personal.MacroStore.clearAll(context)
                         IntelligenceCoordinator.invalidateCache()
-                        onStatus("Routines and run history cleared.")
+                        onStatus("Routines, tool proposals and run history cleared.")
                         onChanged()
                     },
                 )
