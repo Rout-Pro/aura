@@ -157,7 +157,7 @@ fun SecurityScreen(
                     EcoBody("• ${pair.b.kind}: ${pair.b.label}")
                     EcoBody(
                         "${pair.reason} · ${(pair.score * 100).toInt()}% similar. " +
-                            "AURA never merges automatically.",
+                            "Iris never merges automatically.",
                         dim = true,
                     )
                     Spacer(Modifier.height(10.dp))
