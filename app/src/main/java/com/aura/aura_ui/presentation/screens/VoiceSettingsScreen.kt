@@ -99,6 +99,11 @@ import com.aura.aura_ui.voice.PiperSpeaker
 import com.aura.aura_ui.voice.SttEngineInfo
 import com.aura.aura_ui.voice.SttEnginePolicy
 import com.aura.aura_ui.voice.SttEngineStatus
+import com.aura.aura_ui.voice.neural.NeuralTtsSettings
+import com.aura.aura_ui.voice.neural.NeuralVoiceCatalog
+import com.aura.aura_ui.voice.neural.SpeakingStyle
+import com.aura.aura_ui.voice.neural.TtsEngineMode
+import com.aura.aura_ui.voice.neural.TtsHistory
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 
@@ -173,6 +178,7 @@ fun VoiceSettingsScreen(modifier: Modifier = Modifier) {
             item { QuickPanelTileSection(scheme) }
             item { AudioOutputSection(scheme) }
             item { VoiceOutputOrderSection(scheme) }
+            item { NeuralTtsSection(scheme) }
             item { SttEngineSection(scheme) }
             item {
                 MonoSectionLabel("Engine", scheme)
@@ -207,8 +213,15 @@ private fun OnDeviceTab(scheme: MonoScheme) {
         playingId = voice.id
         ElevenLabsSpeaker.stop()
         PiperSpeaker.speak(
-            context, LocalVoices.PREVIEW_TEXT, voice,
+            context,
+            if (voice.language == "hi") {
+                "नमस्ते बॉस, मैं आइरिस हूँ। बताइए, आज मैं आपके लिए क्या करूँ?"
+            } else {
+                LocalVoices.PREVIEW_TEXT
+            },
+            voice,
             speed = VoicePreferences.effectiveRate(context),
+            volume = NeuralTtsSettings.volume(context),
             onError = { if (playingId == voice.id) playingId = null },
         ) { if (playingId == voice.id) playingId = null }
     }
@@ -269,7 +282,7 @@ private fun ColumnScopeMarker.VoiceRow(
     val context = LocalContext.current
     val state by remember(voice.id) { LocalVoiceModels.state(context, voice.model) }.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
-    val base = "${voice.accent} · ${voice.gender}"
+    val base = "${voice.accent} · ${voice.gender}" + if (voice.language == "hi") " · Hindi offline" else ""
 
     MonoRow(
         icon = if (selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
@@ -592,6 +605,7 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
                 .ifBlank { p.elevenLabsPresetId },
             rateOverride = (p.rate * VoicePreferences.speed(context)).coerceIn(0.5f, 2.0f),
             pitchOverride = (p.pitch * VoicePreferences.pitch(context)).coerceIn(0.5f, 2.0f),
+            bypassAutoSpeak = true,
         ) {
             if (playing == p) playing = null
         }
@@ -622,9 +636,9 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
             Hint(
                 "Hindi listening uses this phone's Hindi speech recognizer (hi-IN) — the " +
                     "downloadable Moonshine model is English-only. For Hindi replies, " +
-                    "ElevenLabs (below) speaks natural Hindi; Piper voices are English-only, " +
-                    "so without ElevenLabs a Devanagari reply uses the system voice " +
-                    "(fallback only). Roman Hinglish is spoken by Piper/ElevenLabs.",
+                    "ElevenLabs speaks natural Hindi online, and the downloadable " +
+                    "Priyamvada/Rohan Piper voices speak Hindi offline (Neural TTS below). " +
+                    "Roman Hinglish is spoken by the online voice or an English Piper voice.",
                 scheme,
             )
         }
@@ -910,6 +924,353 @@ private fun SttEngineSection(scheme: MonoScheme) {
                 "recognizer only prefers offline and may use the internet.",
             scheme,
         )
+    }
+}
+
+
+/**
+ * Neural TTS (v21): engine mode, voice identity (Pyari Female default),
+ * speaking style, volume/pause, auto-speak, pronunciation dictionary,
+ * history and reset. Every control writes through [NeuralTtsSettings] and
+ * takes effect on the next sentence; nothing here is decorative.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NeuralTtsSection(scheme: MonoScheme) {
+    val context = LocalContext.current
+    val haptic = rememberHapticFeedback()
+    var mode by remember { mutableStateOf(NeuralTtsSettings.mode(context)) }
+    var style by remember { mutableStateOf(NeuralTtsSettings.style(context)) }
+    var identityId by remember { mutableStateOf(NeuralTtsSettings.identityId(context)) }
+    var volume by remember { mutableStateOf(NeuralTtsSettings.volume(context)) }
+    var pause by remember { mutableStateOf(NeuralTtsSettings.pauseMs(context).toFloat()) }
+    var autoSpeak by remember { mutableStateOf(NeuralTtsSettings.autoSpeak(context)) }
+    var allowSystem by remember { mutableStateOf(NeuralTtsSettings.allowSystemFallback(context)) }
+    var historyOn by remember { mutableStateOf(NeuralTtsSettings.historyEnabled(context)) }
+    var historyCount by remember { mutableStateOf(TtsHistory.entries(context).size) }
+    var dictionary by remember { mutableStateOf(NeuralTtsSettings.dictionaryText(context)) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var previewing by remember { mutableStateOf<String?>(null) }
+    val tts = remember { AuraTTSManager(context) }
+    DisposableEffect(Unit) { onDispose { tts.release() } }
+    val identity = NeuralVoiceCatalog.byId(identityId)
+    val lastEngine = NeuralTtsSettings.lastEngine(context)
+
+    fun selectIdentity(id: String) {
+        val picked = NeuralVoiceCatalog.byId(id)
+        identityId = picked.id
+        NeuralTtsSettings.setIdentityId(context, picked.id)
+        // Keep the older pickers in agreement: offline voice + online preset.
+        picked.offline?.let { offlineId ->
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putString(KEY_SELECTED_VOICE, offlineId).apply()
+            LocalVoiceModels.startDownload(context, LocalVoices.byId(offlineId).model)
+        }
+        picked.online?.let { onlineId ->
+            if (ElevenLabsSettings.presets.any { it.id == onlineId }) {
+                ElevenLabsSettings.setPresetId(context, onlineId)
+                ElevenLabsSettings.setCustomVoiceId(context, "")
+            }
+        }
+        picked.preferredStyle?.let { preferred ->
+            style = preferred
+            NeuralTtsSettings.setStyle(context, preferred)
+        }
+        status = "${picked.displayName} selected. ${picked.qualityNote}"
+    }
+
+    fun previewIdentity(id: String) {
+        val picked = NeuralVoiceCatalog.byId(id)
+        selectIdentity(id)
+        previewing = id
+        tts.speak(
+            picked.sampleText,
+            picked.offline ?: LocalVoices.DEFAULT_ID,
+            elevenLabsVoiceId = picked.online,
+            bypassAutoSpeak = true,
+            onOutcome = { spoken, engine ->
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    previewing = null
+                    status = if (spoken) {
+                        "Preview spoken by $engine."
+                    } else {
+                        "Preview could not speak in ${mode.label} mode. " +
+                            "Check the key, network, or download the offline voice below."
+                    }
+                }
+            },
+        ) { previewing = null }
+    }
+
+    Column {
+        MonoSectionLabel("Neural TTS", scheme)
+        MonoCardGroup(scheme) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Voice engine mode",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.textPrimary,
+                )
+                MonoSegmented(
+                    options = TtsEngineMode.entries.map { it.label },
+                    selectedIndex = mode.ordinal,
+                    onSelect = { i ->
+                        haptic(AuraHapticType.LIGHT)
+                        mode = TtsEngineMode.entries[i]
+                        NeuralTtsSettings.setMode(context, mode)
+                    },
+                    scheme = scheme,
+                )
+                Text(
+                    mode.blurb,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.textSecondary,
+                )
+                if (lastEngine != null) {
+                    Text(
+                        "Last spoken by: $lastEngine",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.textSecondary,
+                    )
+                }
+            }
+        }
+
+        MonoSectionLabel("Voice", scheme)
+        MonoCardGroup(scheme) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    NeuralVoiceCatalog.all.forEach { voice ->
+                        VoiceChip(voice.displayName, voice.id == identityId, scheme) {
+                            haptic(AuraHapticType.LIGHT)
+                            selectIdentity(voice.id)
+                        }
+                    }
+                }
+                Text(
+                    "${identity.displayName} · ${identity.category.label} · ${identity.accent}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.textPrimary,
+                )
+                Text(
+                    identity.description + " " + identity.modelInfo + ". " + identity.qualityNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.textSecondary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        if (previewing != null) {
+                            tts.stop(); previewing = null
+                        } else {
+                            previewIdentity(identityId)
+                        }
+                    }) {
+                        Text(
+                            if (previewing != null) "Stop preview" else "Preview voice",
+                            color = scheme.textPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    TextButton(onClick = { tts.stop(); previewing = null }) {
+                        Text("Stop speaking", color = scheme.textSecondary)
+                    }
+                }
+                status?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.textSecondary)
+                }
+            }
+        }
+        Hint(
+            "Pyari Female is the recommended default: the warmest female voice online " +
+                "(ElevenLabs Bella, needs your key below) and the Hindi female voice " +
+                "Priyamvada offline (downloaded automatically when selected, about 64 MB). " +
+                "Gemini Live keeps Sulafat, its warmest female voice. Online and offline " +
+                "voices do not sound identical.",
+            scheme,
+        )
+
+        MonoSectionLabel("Speaking style", scheme)
+        MonoCardGroup(scheme) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SpeakingStyle.entries.forEach { entry ->
+                        VoiceChip(entry.label, entry == style, scheme) {
+                            haptic(AuraHapticType.LIGHT)
+                            style = entry
+                            NeuralTtsSettings.setStyle(context, entry)
+                        }
+                    }
+                }
+                Text(
+                    style.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.textSecondary,
+                )
+                SliderRow(
+                    label = "Voice volume",
+                    valueText = "${(volume * 100).toInt()}%",
+                    value = volume,
+                    range = NeuralTtsSettings.VOLUME_MIN..NeuralTtsSettings.VOLUME_MAX,
+                    scheme = scheme,
+                ) { v ->
+                    volume = v
+                    NeuralTtsSettings.setVolume(context, v)
+                }
+                SliderRow(
+                    label = "Pause between sentences",
+                    valueText = "${pause.toInt()} ms",
+                    value = pause,
+                    range = NeuralTtsSettings.PAUSE_MIN_MS.toFloat()..
+                        NeuralTtsSettings.PAUSE_MAX_MS.toFloat(),
+                    scheme = scheme,
+                ) { v ->
+                    pause = v
+                    NeuralTtsSettings.setPauseMs(context, v.toInt())
+                }
+            }
+        }
+
+        MonoSectionLabel("Speech behaviour", scheme)
+        MonoCardGroup(scheme) {
+            Column {
+                MonoRow(
+                    icon = Icons.Default.RecordVoiceOver,
+                    title = "Auto speak replies",
+                    subtitle = if (autoSpeak) {
+                        "Assistant replies are spoken aloud"
+                    } else {
+                        "Text-only replies; previews still play"
+                    },
+                    trailing = {
+                        MonoSwitch(
+                            showStateLabel = true,
+                            checked = autoSpeak,
+                            onCheckedChange = { on ->
+                                haptic(AuraHapticType.LIGHT)
+                                autoSpeak = on
+                                NeuralTtsSettings.setAutoSpeak(context, on)
+                            },
+                            scheme = scheme,
+                        )
+                    },
+                )
+                MonoDivider()
+                MonoRow(
+                    icon = Icons.Default.RecordVoiceOver,
+                    title = "System voice fallback",
+                    subtitle = if (allowSystem) {
+                        "Phone voice only when no neural voice can speak (Auto/Offline)"
+                    } else {
+                        "Never use the phone's robotic voice; stay silent instead"
+                    },
+                    trailing = {
+                        MonoSwitch(
+                            showStateLabel = true,
+                            checked = allowSystem,
+                            onCheckedChange = { on ->
+                                haptic(AuraHapticType.LIGHT)
+                                allowSystem = on
+                                NeuralTtsSettings.setAllowSystemFallback(context, on)
+                            },
+                            scheme = scheme,
+                        )
+                    },
+                )
+                MonoDivider()
+                MonoRow(
+                    icon = Icons.Default.RecordVoiceOver,
+                    title = "Spoken history (metadata only)",
+                    subtitle = if (historyOn) {
+                        "On · $historyCount entries · engine, voice and time only, never text"
+                    } else {
+                        "Off · nothing about spoken replies is stored"
+                    },
+                    trailing = {
+                        MonoSwitch(
+                            showStateLabel = true,
+                            checked = historyOn,
+                            onCheckedChange = { on ->
+                                haptic(AuraHapticType.LIGHT)
+                                historyOn = on
+                                NeuralTtsSettings.setHistoryEnabled(context, on)
+                                TtsHistory.setEnabled(context, on)
+                                historyCount = TtsHistory.entries(context).size
+                            },
+                            scheme = scheme,
+                        )
+                    },
+                )
+                if (historyOn && historyCount > 0) {
+                    MonoDivider()
+                    Column(Modifier.padding(16.dp)) {
+                        TextButton(onClick = {
+                            TtsHistory.clear(context)
+                            historyCount = 0
+                            status = "Spoken history cleared."
+                        }) {
+                            Text("Clear spoken history", color = scheme.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+
+        MonoSectionLabel("Pronunciation dictionary", scheme)
+        MonoCardGroup(scheme) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = dictionary,
+                    onValueChange = { dictionary = it },
+                    label = { Text("One per line: word=spoken form") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 5,
+                )
+                TextButton(onClick = {
+                    NeuralTtsSettings.setDictionaryText(context, dictionary)
+                    status = "Pronunciation dictionary saved on this phone."
+                }) {
+                    Text(
+                        "Save dictionary",
+                        color = scheme.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        Hint(
+            "Example: Gyan=Gyaan. Your dictionary stays on this phone and is applied " +
+                "before speech, along with built-in Hindi/Hinglish pronunciation, numbers, " +
+                "dates and abbreviations. Code, links and markdown are never read aloud raw.",
+            scheme,
+        )
+
+        MonoCardGroup(scheme) {
+            Column(Modifier.padding(16.dp)) {
+                TextButton(onClick = {
+                    NeuralTtsSettings.reset(context)
+                    TtsHistory.setEnabled(context, false)
+                    mode = NeuralTtsSettings.mode(context)
+                    style = NeuralTtsSettings.style(context)
+                    volume = NeuralTtsSettings.volume(context)
+                    pause = NeuralTtsSettings.pauseMs(context).toFloat()
+                    autoSpeak = NeuralTtsSettings.autoSpeak(context)
+                    allowSystem = NeuralTtsSettings.allowSystemFallback(context)
+                    historyOn = false
+                    historyCount = 0
+                    dictionary = ""
+                    status = "Neural TTS settings reset. Keys, voices and downloads are untouched."
+                }) {
+                    Text("Reset voice settings", color = scheme.textSecondary)
+                }
+            }
+        }
     }
 }
 
