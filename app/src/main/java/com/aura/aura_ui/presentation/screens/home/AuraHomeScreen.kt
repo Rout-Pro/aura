@@ -106,8 +106,10 @@ import java.util.Calendar
 // HOME — Capsule design (2026-07-10), liquid-glass revision. Deep navy-black
 // canvas; glass Iris pill + Browser pill + activity button in the frosted
 // header; ONE glass hero card carrying the greeting and display headline;
-// the Siri Orb as the only voice control; three fixed Try Saying app
-// buttons (TrySayingApps, replacing the curved marquee); health banner in
+// the Siri Orb as the only voice control; three compact Try Saying app
+// buttons; the flowing strip of the user's own apps (AppFlowStrip, back
+// at the user's request, built draw-phase-only so it cannot lag); health
+// banner in
 // a red tint when a core permission is broken. The frosted dock
 // (AuraAppShell) floats below. The overlay opens only from here.
 // ============================================================================
@@ -475,7 +477,31 @@ fun AuraHomeScreen(
                             TrySayingApps(cs = cs, scale = fit, onPromptTap = onStartChat)
                         }
 
-                        Column(modifier = Modifier.auraHomeEnter(4)) {
+                        // ── App flow: the user's own apps drifting past,
+                        // tap to open; edge fades melt icons into the
+                        // canvas at both ends of the strip.
+                        Column(
+                            modifier = Modifier.fillMaxWidth().auraHomeEnter(4)
+                                .padding(top = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                "YOUR APPS",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 3.4.sp,
+                                ),
+                                color = LiquidGlass.InkFaint,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            AppFlowStrip(
+                                cs = cs,
+                                onFallbackCommand = { onStartChat(it) },
+                            )
+                        }
+
+                        Column(modifier = Modifier.auraHomeEnter(5)) {
                             // No quick chips, no Talk button (preview v2):
                             // the Orb is the only voice control on Home.
                             Spacer(Modifier.height(14.dp))
@@ -722,20 +748,26 @@ private fun HeroCard(
         color = androidx.compose.ui.graphics.Color.Transparent,
         modifier = Modifier.fillMaxWidth()
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
-            // Dark green / blue atmosphere inside the frosted hero: deep
-            // teal pooling top-right, deep blue bottom-left, both fading
-            // into the glass so the serif headline stays the brightest thing.
+            // Deep navy glass (v18): the old deep-teal pool read as a
+            // green card in the v17 screenshot. Navy base, a whisper of
+            // violet top-right and blue bottom-left — no green anywhere —
+            // so the white headline stays the brightest thing on Home.
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(Color(0xFF131C36), Color(0xFF0B1122)),
+                ),
+            )
             .drawBehind {
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF0E3A34), Color.Transparent),
+                        colors = listOf(Color(0xFF2A2160), Color.Transparent),
                         center = Offset(size.width * 0.92f, -size.height * 0.15f),
                         radius = size.width * 0.85f,
                     ),
                 )
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF12294D), Color.Transparent),
+                        colors = listOf(Color(0xFF14304F), Color.Transparent),
                         center = Offset(-size.width * 0.08f, size.height * 1.12f),
                         radius = size.width * 0.9f,
                     ),
@@ -768,14 +800,15 @@ private fun HeroCard(
                     fontSize = 19.sp,
                     lineHeight = 23.sp,
                 ),
-                color = cs.ink,
+                // Pure white, bold: the one headline on Home.
+                color = Color.White,
             )
             Spacer(Modifier.height(3.dp))
             Text(
                 // v18: the user-chosen assistant name, same everywhere.
                 "$assistantName sees your screen and gets it done.",
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
-                color = cs.sub,
+                color = Color(0xFFB9C0D4),
             )
         }
     }
@@ -834,12 +867,12 @@ internal fun homeScale(bodyHeightDp: Float, widthDp: Float): Float =
     minOf(bodyHeightDp / HOME_DESIGN_HEIGHT_DP, widthDp / HOME_MIN_WIDTH_PER_SCALE_DP).coerceIn(0.8f, 1.3f)
 
 /**
- * Natural height of the home body (hero, Orb, Try Saying, disclaimer) at
- * scale 1. Lower than the marquee-era 620: the three fixed buttons plus
- * quote are shorter than the arc + caption were, so the same phone now
- * scales the Orb and buttons up slightly instead of leaving a gap.
+ * Natural height of the home body (hero, Orb, Try Saying, app flow,
+ * disclaimer) at scale 1. Raised from 600 when the app flow strip
+ * returned (v18) so tall phones distribute space instead of inflating
+ * the Orb and buttons past their preview sizes.
  */
-private const val HOME_DESIGN_HEIGHT_DP = 600f
+private const val HOME_DESIGN_HEIGHT_DP = 690f
 private const val HOME_MIN_WIDTH_PER_SCALE_DP = 250f
 
 /**
