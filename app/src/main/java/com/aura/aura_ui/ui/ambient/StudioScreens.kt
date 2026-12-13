@@ -53,7 +53,7 @@ fun ReasoningStudioScreen(
 
     AuraScreenScaffold(
         title = "Reasoning Studio",
-        subtitle = "How AURA thought through a problem, step by step.",
+        subtitle = "Workspace — asal reasoning chat mein hota hai, yahan saved sessions dikhte hain.",
         onBack = onBack,
         modifier = modifier,
     ) {
@@ -92,9 +92,9 @@ fun ReasoningStudioScreen(
                     if (sessions.isEmpty()) {
                         AmbientEmptyState(
                             icon = Icons.Outlined.Psychology,
-                            title = "No reasoning sessions yet",
-                            message = "When AURA works through a hard problem, " +
-                                "the full reasoning will be saved here.",
+                            title = "No reasoning sessions saved here",
+                            message = "This workspace only lists saved sessions. " +
+                                "Start below opens chat, where the real reasoning happens.",
                         )
                     } else {
                         sessions.forEachIndexed { index, session ->
@@ -127,7 +127,7 @@ fun ReasoningStudioScreen(
             }
             AmbientSection("New") {
                 GlassActionButton(
-                    text = "Start a reasoning session",
+                    text = "Start in chat",
                     onClick = onNewSession,
                     primary = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -153,7 +153,7 @@ fun SimulationStudioScreen(
 
     AuraScreenScaffold(
         title = "Simulation Studio",
-        subtitle = "Compare scenarios before you commit to one.",
+        subtitle = "Workspace — simulations labelled estimates hain, asal kaam chat mein hota hai.",
         onBack = onBack,
         modifier = modifier,
     ) {
@@ -214,7 +214,7 @@ fun SimulationStudioScreen(
                                 }
                                 Spacer(Modifier.height(10.dp))
                                 GlassActionButton(
-                                    text = "Choose this scenario",
+                                    text = "Choose this scenario (saved choice only)",
                                     onClick = { onChooseScenario(selected.id, scenario.id) },
                                     primary = scenario.recommended,
                                     modifier = Modifier.fillMaxWidth(),
@@ -269,7 +269,7 @@ fun SimulationStudioScreen(
             }
             AmbientSection("New") {
                 GlassActionButton(
-                    text = "Start a simulation",
+                    text = "Start in chat (labelled estimate)",
                     onClick = onNewSimulation,
                     primary = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -295,7 +295,7 @@ fun CreationStudioScreen(
 
     AuraScreenScaffold(
         title = "Creation Studio",
-        subtitle = "Projects AURA generated for you, files included.",
+        subtitle = "Workspace — projects prototype hote hain jab tak build na ho; asal creation chat/Creator Studio mein hota hai.",
         onBack = onBack,
         modifier = modifier,
     ) {
@@ -426,7 +426,7 @@ fun CreationStudioScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                     GlassActionButton(
-                        text = "Create a project",
+                        text = "Create in chat",
                         onClick = onNewProject,
                         primary = true,
                         modifier = Modifier.fillMaxWidth(),
