@@ -254,7 +254,7 @@ fun AgentTraceScreen(
                             if (showInternals) {
                                 "Debug — every prompt, reply, hook, gate and byte"
                             } else {
-                                "Story — what AURA did, in plain words"
+                                "Story — what Iris did, in plain words"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = scheme.textSecondary,
@@ -581,7 +581,7 @@ private fun SpokenBlock(u: Utterance, scheme: MonoScheme) {
     val isAura = u.speaker == "aura"
     val who = when (u.speaker) {
         "user" -> "YOU"
-        "aura" -> "AURA"
+        "aura" -> "Iris"
         else -> "SYSTEM"
     }
     val accent = when {
