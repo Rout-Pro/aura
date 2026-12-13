@@ -86,6 +86,8 @@ class ReminderReceiver : BroadcastReceiver() {
     /** False when notifications are blocked — the reminder stays pending for the next conversation. */
     @SuppressLint("MissingPermission") // checked: areNotificationsEnabled() covers POST_NOTIFICATIONS
     private fun notify(context: Context, c: Commitment): Boolean {
+        // Settings → Notifications OFF: stay pending, do not post.
+        if (!com.aura.aura_ui.data.preferences.ThemeManager.notificationsEnabled(context)) return false
         val nm = NotificationManagerCompat.from(context)
         if (!nm.areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
