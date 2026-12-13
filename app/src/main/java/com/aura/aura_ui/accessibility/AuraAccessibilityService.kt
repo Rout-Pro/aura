@@ -2124,8 +2124,11 @@ class AuraAccessibilityService : AccessibilityService() {
      * it is NOW (tree first; screenshot+OCR only when the picture is the
      * question or the tree is too thin). See [ScreenVisionSystem].
      */
-    suspend fun describeCurrentScreen(userAskedVision: Boolean = false): ScreenVisionResult =
-        ScreenVisionSystem.describe(this, userAskedVision)
+    suspend fun describeCurrentScreen(
+        userAskedVision: Boolean = false,
+        allowVisionCapture: Boolean = true,
+    ): ScreenVisionResult =
+        ScreenVisionSystem.describe(this, userAskedVision, allowVisionCapture)
 
     /** Find a named element/text on the current screen, fresh. Tap + verify stay with the caller. */
     suspend fun locateOnScreen(query: String): LocateResult =
