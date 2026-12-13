@@ -56,10 +56,12 @@ fun PermissionToggleRow(
      * App Info instead of a dialog that never appears.
      */
     permanentlyDenied: Boolean = false,
+    /** Some of a runtime group granted: switch stays OFF, caption says Partially allowed. */
+    partiallyGranted: Boolean = false,
 ) {
     val scheme = rememberMonoScheme()
     val ui = toggleUiState(permission, granted)
-    val status = permissionStatus(permission, granted, permanentlyDenied)
+    val status = permissionStatus(permission, granted, permanentlyDenied, partiallyGranted)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -79,7 +81,7 @@ fun PermissionToggleRow(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = scheme.chipContent, modifier = Modifier.size(19.dp))
+            Icon(icon, contentDescription = null, tint = scheme.chipContent, modifier = Modifier.size(com.aura.aura_ui.ui.theme.Mono.IconRow))
         }
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
