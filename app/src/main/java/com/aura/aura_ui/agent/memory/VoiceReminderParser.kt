@@ -87,7 +87,7 @@ object VoiceReminderParser {
 
     /** Words that frame the request, never part of what to remember. */
     private val FILLER = setOf(
-        "mujhe", "mujhko", "please", "zara", "na", "to", "bhai", "aura", "hey",
+        "mujhe", "mujhko", "please", "zara", "na", "to", "bhai", "aura", "iris", "hey",
         "ok", "okay", "baad", "mein", "in", "after", "ke", "ka", "ki",
         "मुझे", "बाद", "में", "के", "का", "की",
     )
