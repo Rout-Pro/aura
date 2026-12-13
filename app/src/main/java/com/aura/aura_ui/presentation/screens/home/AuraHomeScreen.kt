@@ -174,6 +174,15 @@ fun AuraHomeScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 name = PersonaOwner.get(context)
                 greeting = greetingForHour()
+                // Returning from a system settings page AURA opened to
+                // enable a feature: confirm the REAL fresh status once.
+                com.aura.aura_ui.agent.features.FeatureCommands
+                    .consumePendingConfirmation(context)
+                    ?.let { message ->
+                        android.widget.Toast.makeText(
+                            context, message, android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                    }
             }
         }
         homeLifecycleOwner.lifecycle.addObserver(observer)
@@ -216,50 +225,31 @@ fun AuraHomeScreen(
             .fillMaxSize()
             .ambientGlow(),
     ) {
-        // 20.dp = Mono.ScreenH, the same horizontal rhythm every other
-        // screen sits on (Home was 18, a hair tighter than the rest).
+        // Scrollable body FIRST, frosted header overlaid on top (preview v2):
+        // content scrolls behind the header and dims under its translucent
+        // glass instead of overlapping the brand text. Top padding clears
+        // the header at rest; bottom clearance clears the floating dock.
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-            Spacer(Modifier.height(14.dp))
-
-            // ── Top row: brand (left) · Activity entry (right).
-            Row(
-                modifier = Modifier.fillMaxWidth().auraHomeEnter(0),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HomeLogoBadge(activeRun = runActive)
-                    AuraWordmark(color = cs.ink, fontSize = 25.sp)
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    AuraBrowserButton(cs = cs, onClick = onOpenBrowser)
-                    CircleIconButton(
-                        icon = Icons.Outlined.Timeline,
-                        contentDescription = "Activity logs and traces",
-                        cs = cs,
-                        onClick = onOpenActivity,
-                    )
-                }
-            }
-
-            // The body fills the screen on every phone: three groups pinned top / middle / bottom,
-            // with the marquee and hero scaled to the height available. It still scrolls when the
-            // content is taller than the screen (small phones, large font scale).
-            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val fit = homeScale(bodyHeightDp = maxHeight.value, widthDp = maxWidth.value)
-                val viewport = maxHeight
-                Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                val viewport = (maxHeight - 84.dp).coerceAtLeast(0.dp)
+                val homeScroll = rememberScrollState()
+                Column(modifier = Modifier.fillMaxSize().verticalScroll(homeScroll)) {
                     Column(
                         modifier = Modifier.fillMaxWidth().heightIn(min = viewport),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column {
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(84.dp))
                             // ── THE HERO — one grainy-peach card carrying the voice moment.
-                            Box(modifier = Modifier.auraHomeEnter(1)) {
+                            Box(
+                                modifier = Modifier.auraHomeEnter(1)
+                                    .androidx.compose.ui.graphics.graphicsLayer {
+                                        // Gentle parallax: the greeting
+                                        // drifts slower than the scroll.
+                                        translationY = homeScroll.value * 0.08f
+                                    },
+                            ) {
                             HeroCard(
                                 cs = cs,
                                 greeting = if (name.isNullOrBlank()) greeting else "$greeting, $name",
@@ -291,14 +281,21 @@ fun AuraHomeScreen(
                                             onStartChat(null)
                                         }
                                     },
-                                    size = (196.dp * fit).coerceIn(168.dp, 220.dp),
+                                    size = (152.dp * fit).coerceIn(136.dp, 172.dp),
                                 )
+                                Spacer(Modifier.height(2.dp))
                                 Text(
                                     orbStatusText,
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = FontWeight.Medium,
                                     ),
                                     color = cs.sub,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    "Tap the Orb to pause or resume",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                    color = LiquidGlass.InkFaint,
                                     textAlign = TextAlign.Center,
                                 )
                             }
@@ -361,15 +358,68 @@ fun AuraHomeScreen(
                         }
 
                         Column(modifier = Modifier.auraHomeEnter(4)) {
-                            QuickCommandChips(cs = cs, onCommand = onStartChat)
-                            Spacer(Modifier.height(12.dp))
-                            TalkPill(cs = cs, fit = fit, onClick = { onStartChat(null) })
+                            // No quick chips, no Talk button (preview v2):
+                            // the Orb is the only voice control on Home.
                             Spacer(Modifier.height(14.dp))
                             AiDisclaimer(smallText = true)
-                            // Clearance for the floating dock.
-                            Spacer(Modifier.height(28.dp))
+                            // Clearance so the last content scrolls clear
+                            // of the floating dock overlay.
+                            Spacer(Modifier.height(104.dp))
                         }
                     }
+                }
+            }
+        }
+        // ── Frosted glass header (preview .topbar): translucent dark glass
+        // with a hairline bottom edge; scrolled content dims behind it.
+        // True backdrop blur is not available in Compose without a heavy
+        // dependency, so this is layered translucency (see LiquidGlass) —
+        // no per-frame cost, no text ghosting.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xA8101016), Color(0x7A0A0A0E)),
+                    ),
+                )
+                .drawBehind {
+                    drawLine(
+                        color = Color(0x17FFFFFF),
+                        start = Offset(0f, size.height - 0.5f),
+                        end = Offset(size.width, size.height - 0.5f),
+                        strokeWidth = 1f,
+                    )
+                    drawLine(
+                        color = Color(0x1AFFFFFF),
+                        start = Offset(0f, 0.5f),
+                        end = Offset(size.width, 0.5f),
+                        strokeWidth = 1f,
+                    )
+                }
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().auraHomeEnter(0),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HomeLogoBadge(activeRun = runActive)
+                    AuraWordmark(color = cs.ink, fontSize = 24.sp)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AuraBrowserButton(cs = cs, onClick = onOpenBrowser)
+                    CircleIconButton(
+                        icon = Icons.Outlined.Timeline,
+                        contentDescription = "Activity logs and traces",
+                        cs = cs,
+                        onClick = onOpenActivity,
+                    )
                 }
             }
         }
@@ -437,10 +487,10 @@ private fun HeroCard(
     fit: Float,
 ) {
     Surface(
-        shape = Capsule.ShapeHero,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
         color = androidx.compose.ui.graphics.Color.Transparent,
         modifier = Modifier.fillMaxWidth()
-            .clip(Capsule.ShapeHero)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
             // Dark green / blue atmosphere inside the frosted hero: deep
             // teal pooling top-right, deep blue bottom-left, both fading
             // into the glass so the serif headline stays the brightest thing.
@@ -460,110 +510,40 @@ private fun HeroCard(
                     ),
                 )
             }
-            .liquidGlass(Capsule.ShapeHero),
+            .liquidGlass(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)),
     ) {
-        Box {
-            HeroDoodles(cs)
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 28.dp * fit),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(
-                        greeting.uppercase(),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 3.4.sp,
-                        ),
-                        color = cs.sub,
-                    )
-                    if (runActive) BloodDot(size = 6.dp)
-                }
-                Spacer(Modifier.height(14.dp * fit))
-                Text(
-                    text = "Tell me\nwhat's next.",
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 34.sp,
-                        lineHeight = 39.sp,
-                        letterSpacing = 0.1.sp,
-                    ),
-                    color = cs.ink,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "AURA sees your screen and gets it done.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = cs.sub,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-    }
-}
-
-/** Quiet, touchless accents that make the hero feel made rather than filled. */
-@Composable
-private fun HeroDoodles(cs: CapsuleScheme) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        Icon(
-            imageVector = Icons.Default.AutoAwesome,
-            contentDescription = null,
-            tint = cs.accent.copy(alpha = 0.38f),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = (-22).dp, y = 38.dp)
-                .rotate(9f)
-                .alpha(0.72f)
-                .size(20.dp),
-        )
-        Icon(
-            imageVector = Icons.Default.GraphicEq,
-            contentDescription = null,
-            tint = cs.sub.copy(alpha = 0.42f),
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .offset(x = 24.dp, y = (-25).dp)
-                .rotate(-8f)
-                .alpha(0.72f)
-                .size(22.dp),
-        )
-    }
-}
-
-/** The charcoal talk pill — the dark object inside the light hero. */
-@Composable
-private fun TalkPill(cs: CapsuleScheme, fit: Float, onClick: () -> Unit) {
-    val haptic = rememberHapticFeedback()
-    val interaction = remember { MutableInteractionSource() }
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Surface(
-            onClick = {
-                haptic(AuraHapticType.LIGHT)
-                onClick()
-            },
-            shape = Capsule.ShapePill,
-            color = androidx.compose.ui.graphics.Color.Transparent,
-            interactionSource = interaction,
-            modifier = Modifier.fillMaxWidth().auraPressScale(interaction, pressedScale = 0.985f)
-                .liquidGlass(Capsule.ShapePill, strong = true),
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
         ) {
-            // Text pill only — no mic button; the orb above is the
-            // voice entry. Tapping still opens the same chat overlay.
-            Box(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 15.dp),
-                contentAlignment = Alignment.Center,
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
-                    "Talk to AURA",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = cs.ink,
+                    greeting.uppercase(),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 2.6.sp,
+                    ),
+                    color = cs.sub,
                 )
+                if (runActive) BloodDot(size = 6.dp)
             }
+            Spacer(Modifier.height(7.dp))
+            Text(
+                text = "Tell me what's next.",
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 22.sp,
+                    lineHeight = 26.sp,
+                ),
+                color = cs.ink,
+            )
+            Spacer(Modifier.height(5.dp))
+            Text(
+                "Aura sees your screen and gets it done.",
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                color = cs.sub,
+            )
         }
     }
 }
@@ -717,65 +697,6 @@ private fun RecentCommandRow(
                 tint = cs.sub,
                 modifier = Modifier.size(15.dp),
             )
-        }
-    }
-}
-
-/**
- * One-tap example commands. A tap opens the chat overlay seeded with the
- * command, which runs exactly as if typed (see AuraOverlayService seed
- * handling) — no separate fake flow. Horizontally scrollable so the row
- * never squeezes on narrow phones.
- */
-@Composable
-private fun QuickCommandChips(cs: CapsuleScheme, onCommand: (String?) -> Unit) {
-    val haptic = rememberHapticFeedback()
-    val commands = listOf(
-        "Open WhatsApp",
-        "Take a screenshot",
-        "Open Settings",
-        "Turn on the torch",
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        commands.forEach { command ->
-            val interaction = remember { MutableInteractionSource() }
-            Surface(
-                onClick = {
-                    haptic(AuraHapticType.LIGHT)
-                    onCommand(command)
-                },
-                shape = Capsule.ShapePill,
-                color = androidx.compose.ui.graphics.Color.Transparent,
-                interactionSource = interaction,
-                modifier = Modifier.auraPressScale(interaction, pressedScale = 0.95f)
-                    .liquidGlass(Capsule.ShapePill, strong = true),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Bolt,
-                        contentDescription = null,
-                        tint = cs.sub,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = command,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = cs.ink,
-                        maxLines = 1,
-                    )
-                }
-            }
         }
     }
 }
