@@ -132,7 +132,7 @@ class AuraTileService : TileService() {
         val tile = qsTile ?: return
         val active = status != AuraStatus.Idle
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = "Aura"
+        tile.label = "Iris"
         tile.icon = Icon.createWithResource(this, R.drawable.ic_qs_aura)
         val subtitle = when (status) {
             AuraStatus.Idle -> "Tap to talk"
@@ -147,8 +147,8 @@ class AuraTileService : TileService() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             tile.contentDescription =
-                if (active) "Aura, $subtitle. Tap to end the session"
-                else "Aura, tap to talk"
+                if (active) "Iris, $subtitle. Tap to end the session"
+                else "Iris, tap to talk"
             tile.stateDescription = subtitle
         }
         tile.updateTile()
