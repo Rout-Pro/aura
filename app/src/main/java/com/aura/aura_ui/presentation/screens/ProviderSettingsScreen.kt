@@ -47,7 +47,7 @@ import com.aura.aura_ui.agent.mcpbridge.client.McpUrlValidator
 import com.aura.aura_ui.agent.memory.EncryptedJsonStore
 import com.aura.aura_ui.mcp.bridge.CustomEndpointStore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
-import com.aura.aura_ui.presentation.components.AuraScreenScaffold
+import com.aura.aura_ui.presentation.components.AuraLazyScreenScaffold
 import com.aura.aura_ui.presentation.components.MonoSegmented
 import com.aura.aura_ui.presentation.components.MonoSwitch
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
@@ -177,33 +177,35 @@ fun ProviderSettingsScreen(
         runCatching { URI(endpoint.baseUrl).host }.getOrNull() ?: endpoint.baseUrl
     }
 
-    AuraScreenScaffold(
+    // Lazy body: same 16dp rhythm / 4dp top inset as the old scrolling
+    // Column, but sections below the fold compose only when scrolled near.
+    AuraLazyScreenScaffold(
         title = "Brain",
         subtitle = "Provider, API key & model",
         onBack = onNavigateBack,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentTopPadding = 4.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        item {
             StatusBanner(
                 cs = cs,
                 providerName = endpoint.displayName,
                 isConfigured = canSave && keyStore.getSelectedModel(endpoint.id) == selectedModel,
             )
-
+        }
+        if (keyRequired && !keyStore.isEncrypted) {
+            item {
             // B2 — the Android Keystore was unavailable, so keys are stored UNENCRYPTED. Don't report
             // silent success: warn, so the user can decide whether to trust this device with a real key.
-            if (keyRequired && !keyStore.isEncrypted) {
                 AttentionBanner(
                     message = "Secure storage is unavailable on this device — API keys are saved " +
                         "unencrypted. Avoid storing a sensitive key here.",
                     cs = cs,
                 )
             }
-
+        }
+        item {
+          Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             EyebrowLabel("PROVIDER", cs)
             EndpointDropdown(
                 cs = cs,
@@ -213,8 +215,10 @@ fun ProviderSettingsScreen(
                 onAddCustom = { showEditor = true },
             )
             InfoNote(GEMINI_PRESET_NOTE, cs)
-
-            if (!endpoint.isBuiltIn) {
+          }
+        }
+        if (!endpoint.isBuiltIn) {
+            item {
                 DestructivePill(
                     text = "Remove this endpoint",
                     cs = cs,
@@ -226,8 +230,10 @@ fun ProviderSettingsScreen(
                     },
                 )
             }
-
-            if (keyRequired) {
+        }
+        if (keyRequired) {
+            item {
+              Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 OutlinedTextField(
                     value = keyText,
                     onValueChange = { keyText = it; savedAt = null },
@@ -254,8 +260,10 @@ fun ProviderSettingsScreen(
                     fontSize = 12.sp,
                     color = cs.sub,
                 )
+              }
             }
-
+        }
+        item {
             // Fetch models — uses the LIVE field text (not the stored key) so the user can fetch
             // before saving. /models is auth-gated, so a 401 here is a free key check.
             PrimaryPill(
@@ -291,9 +299,13 @@ fun ProviderSettingsScreen(
                 },
             )
 
-            fetchError?.let { AttentionBanner(message = it, cs = cs) }
-
-            if (models.isNotEmpty()) {
+        }
+        fetchError?.let { error ->
+            item { AttentionBanner(message = error, cs = cs) }
+        }
+        if (models.isNotEmpty()) {
+            item {
+              Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 ModelFilterBar(
                     cs = cs,
                     scheme = monoScheme,
@@ -328,8 +340,10 @@ fun ProviderSettingsScreen(
                         cs = cs,
                     )
                 }
+              }
             }
-
+        }
+        item {
             GenerationControls(
                 cs = cs,
                 monoScheme = monoScheme,
@@ -342,7 +356,8 @@ fun ProviderSettingsScreen(
                 runCapText = runCapText,
                 onRunCapText = { runCapText = it.filter(Char::isDigit).take(4); savedAt = null },
             )
-
+        }
+        item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -391,7 +406,9 @@ fun ProviderSettingsScreen(
                 )
             }
 
-            if (savedAt != null) {
+        }
+        if (savedAt != null) {
+            item {
                 Text(
                     text = "Saved — agent will use ${endpoint.displayName} / $selectedModel.",
                     color = cs.ok,
@@ -399,8 +416,9 @@ fun ProviderSettingsScreen(
                     fontWeight = FontWeight.Medium,
                 )
             }
-
-            if (endpoint.keyUrl.isNotBlank()) {
+        }
+        if (endpoint.keyUrl.isNotBlank()) {
+            item {
                 TextButton(
                     onClick = { uriHandler.openUri(endpoint.keyUrl) },
                     colors = ButtonDefaults.textButtonColors(contentColor = cs.accent),
@@ -408,7 +426,9 @@ fun ProviderSettingsScreen(
                     Text("Get a ${endpoint.displayName} key →")
                 }
             }
-
+        }
+        item {
+          Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(
                 text = "Storage: encrypted with the Android Keystore (AES-256 GCM). Keys " +
                     "never leave this device except inside the HTTPS request to the provider.",
@@ -458,8 +478,10 @@ fun ProviderSettingsScreen(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+          }
         }
+        // 8dp end spacer + the old Column's 4dp bottom inset.
+        item { Spacer(Modifier.height(12.dp)) }
     }
 
     if (showEditor) {
@@ -805,7 +827,15 @@ private fun ModelDropdown(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
-            models.forEach { model ->
+            // Lazy rows: provider catalogs run to hundreds of models and the
+            // menu used to compose every row on open. Height-capped so the
+            // LazyColumn has bounded height inside the menu's scroll column.
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+            ) {
+              itemsIndexed(models, key = { index, model -> "$index-${model.id}" }) { _, model ->
                 DropdownMenuItem(
                     text = {
                         Column {
@@ -833,6 +863,7 @@ private fun ModelDropdown(
                     } else null,
                     onClick = { onSelect(model.id); expanded = false },
                 )
+              }
             }
         }
     }
