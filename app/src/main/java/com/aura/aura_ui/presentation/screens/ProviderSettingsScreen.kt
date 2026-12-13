@@ -136,7 +136,9 @@ fun ProviderSettingsScreen(
         modelQuery = ""
     }
 
-    val selectedModelInfo = models.firstOrNull { it.id == selectedModel }
+    val selectedModelInfo = remember(models, selectedModel) {
+        models.firstOrNull { it.id == selectedModel }
+    }
     val selectedIsNonVision = selectedModelInfo != null && !selectedModelInfo.visionCapable
 
     // Per-model thinking gate: the control shows only when the SELECTED model actually reasons AND
@@ -146,11 +148,17 @@ fun ProviderSettingsScreen(
     val canDisableThinking = selectedModelInfo?.canDisableThinking == true
 
     // Model-list filtering: vision-first by default, free-only where pricing is known, plus search.
-    val anyPricingKnown = models.any { it.isFree != null }
-    val displayedModels = models
-        .filter { showAllModels || it.visionCapable }
-        .filter { !freeOnly || it.isFree == true }
-        .filter { modelQuery.isBlank() || it.id.contains(modelQuery.trim(), ignoreCase = true) }
+    // Remembered on its inputs: provider catalogs run to hundreds of models, and
+    // re-filtering on every recomposition (each keystroke in the key field, each
+    // toggle) was pure waste — the result only changes when an input does. The
+    // stable list identity also stops the dropdown below recomposing needlessly.
+    val anyPricingKnown = remember(models) { models.any { it.isFree != null } }
+    val displayedModels = remember(models, showAllModels, freeOnly, modelQuery) {
+        models
+            .filter { showAllModels || it.visionCapable }
+            .filter { !freeOnly || it.isFree == true }
+            .filter { modelQuery.isBlank() || it.id.contains(modelQuery.trim(), ignoreCase = true) }
+    }
 
     // Keep the saved thinking level truthful to the selected model: a non-reasoning model can't carry
     // a level, and a model that can't be disabled can't stay "Off". Runs on both dropdown-select and
