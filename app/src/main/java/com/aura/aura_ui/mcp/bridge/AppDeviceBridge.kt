@@ -3,7 +3,6 @@ package com.aura.aura_ui.mcp.bridge
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Build
 import android.util.DisplayMetrics
 import kotlinx.coroutines.Dispatchers
@@ -278,8 +277,7 @@ class AppDeviceBridge(
     }
 
     override fun lookupApp(query: String): AppLookupResult {
-        val needle = query.trim().lowercase()
-        if (needle.isEmpty()) {
+        if (query.isBlank()) {
             return AppLookupResult(
                 found = false,
                 packageName = "",
@@ -289,24 +287,22 @@ class AppDeviceBridge(
             )
         }
 
-        val pm = appContext.packageManager
-        val flags = PackageManager.GET_META_DATA
-        val installed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(flags.toLong()))
-        } else {
-            @Suppress("DEPRECATION")
-            pm.getInstalledApplications(flags)
-        }
+        // One matcher for every surface: the registry's ranked() is what the
+        // voice command layer resolves through, aliases and Hinglish
+        // spellings included. lookup_app used to rescan installed packages
+        // with label-only scoring, so the agent and the command layer could
+        // disagree about which app "gallery" or "yutub" meant.
+        val registry = com.aura.aura_ui.automation.registry.AppCapabilityRegistry.shared(appContext)
+        val apps = registry.cachedOrNull() ?: runCatching {
+            // Bridge calls run on background MCP/agent coroutines (the same
+            // assumption the gesture runBlocking above makes); the scan is
+            // mutex-guarded and cached after this first fill.
+            runBlocking { registry.apps() }
+        }.getOrDefault(emptyList())
+        val ranked = com.aura.aura_ui.automation.registry.AppCapabilityRegistry
+            .ranked(apps, query)
 
-        // Tiers in AppNameMatch.score — label first, then the label + package words ("Google Maps"
-        // → com.google.android.apps.maps), then a bare package substring.
-        val scored = installed.mapNotNull { info ->
-            val label = pm.getApplicationLabel(info).toString()
-            val score = AppNameMatch.score(needle, label, info.packageName)
-            if (score == 0) null else Triple(score, label, info.packageName)
-        }.sortedByDescending { it.first }
-
-        if (scored.isEmpty()) {
+        if (ranked.isEmpty()) {
             return AppLookupResult(
                 found = false,
                 packageName = "",
@@ -316,12 +312,14 @@ class AppDeviceBridge(
             )
         }
 
-        val best = scored.first()
+        val best = ranked.first().second
         return AppLookupResult(
             found = true,
-            packageName = best.third,
-            appName = best.second,
-            candidates = scored.take(10).map { AppCandidate(packageName = it.third, appName = it.second) },
+            packageName = best.packageName,
+            appName = best.label,
+            candidates = ranked.take(10).map {
+                AppCandidate(packageName = it.second.packageName, appName = it.second.label)
+            },
             error = null,
         )
     }
