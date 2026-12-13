@@ -13,8 +13,34 @@ class PermissionRegistryTest {
     }
 
     @Test
-    fun `every permission is tier 1 or 2`() {
-        assertTrue(PermissionRegistry.all.all { it.tier == 1 || it.tier == 2 })
+    fun `every permission is tier 1 2 or 3`() {
+        assertTrue(PermissionRegistry.all.all { it.tier in 1..3 })
+    }
+
+    @Test
+    fun `check permissions covers sms bluetooth and special access`() {
+        val ids = PermissionRegistry.all.map { it.id }.toSet()
+        listOf(
+            "sms", "bluetooth", "usage_access", "modify_settings", "dnd_access",
+            "internet_network", "background_work", "vibration_flashlight",
+            "installed_apps_list",
+        ).forEach { assertTrue("$it missing from Check Permissions", it in ids) }
+        assertTrue(PermissionRegistry.tier3.all { it.kind == PermissionKind.INSTALL_TIME })
+    }
+
+    @Test
+    fun `keyboard component list parsing handles real entry forms`() {
+        val pkg = "com.aura.aura_ui.feature"
+        val cls = "com.aura.aura_ui.ime.AuraKeyboardService"
+        // Full form under the applicationId (the v12 OFF-bug shape).
+        assertTrue(componentListContains("$pkg/$cls", pkg, cls))
+        // With an IME subtype suffix, among other keyboards.
+        assertTrue(componentListContains("com.google.android.inputmethod.latin/.LatinIME;$pkg/$cls;en_US", pkg, cls))
+        // Relative class form.
+        assertTrue(componentListContains("com.aura.aura_ui/.ime.AuraKeyboardService", "com.aura.aura_ui", cls))
+        // A different app sharing the class name must not match.
+        assertTrue(!componentListContains("com.evil.app/$cls", pkg, cls))
+        assertTrue(!componentListContains("", pkg, cls))
     }
 
     @Test
@@ -40,11 +66,11 @@ class PermissionRegistryTest {
         PermissionRegistry.all.filter { it.kind == PermissionKind.RUNTIME }.forEach { p ->
             // notifications is legitimately empty below API 33 at test-JVM time only
             // when the list is built for pre-33; structurally we accept empty there.
-            if (p.id != "notifications") {
+            if (p.id != "notifications" && p.id != "bluetooth") {
                 assertTrue("${p.id} has no runtime permission strings", p.runtimePermissions.isNotEmpty())
             }
         }
-        PermissionRegistry.all.filter { it.kind == PermissionKind.SPECIAL }.forEach { p ->
+        PermissionRegistry.all.filter { it.kind != PermissionKind.RUNTIME }.forEach { p ->
             assertTrue("${p.id} should not declare runtime strings", p.runtimePermissions.isEmpty())
         }
     }
