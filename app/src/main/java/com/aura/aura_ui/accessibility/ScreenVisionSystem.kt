@@ -94,6 +94,13 @@ object ScreenVisionSystem {
     suspend fun describe(
         service: AuraAccessibilityService,
         userAskedVision: Boolean = false,
+        /**
+         * v18 Screen Commentary: false forces a tree-only look even when
+         * policy would allow a screenshot, so a repeated narration loop
+         * cannot turn into a screenshot stream. Default keeps the
+         * original on-demand behaviour for every existing caller.
+         */
+        allowVisionCapture: Boolean = true,
     ): ScreenVisionResult {
         val look = freshLook(service) ?: return ScreenVisionResult.Unavailable(
             "Screen abhi padh nahi pa rahi — accessibility service se screen nahi mil rahi. " +
@@ -116,10 +123,14 @@ object ScreenVisionSystem {
         }
         LiveScreenTracker.onSummary(look.description)
 
-        if (!decision.mayCapture) {
+        if (!decision.mayCapture || !allowVisionCapture) {
             return ScreenVisionResult.Described(
                 description = look.description,
-                route = decision.route,
+                route = if (decision.mayCapture) {
+                    ScreenVisionPolicy.Route.TREE
+                } else {
+                    decision.route
+                },
                 note = decision.userMessage,
             )
         }
