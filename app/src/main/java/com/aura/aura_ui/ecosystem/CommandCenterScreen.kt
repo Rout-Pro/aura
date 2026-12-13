@@ -10,11 +10,13 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeviceHub
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
@@ -59,6 +61,11 @@ fun CommandCenterScreen(
     onOpenMcpCenter: () -> Unit,
     onOpenActivity: () -> Unit,
     onOpenMemory: () -> Unit,
+    // v18 entries; optional so existing call sites stay valid.
+    onOpenMemoryGraph: () -> Unit = {},
+    onOpenCharacter: () -> Unit = {},
+    onOpenLiveVision: () -> Unit = {},
+    onOpenHomeControl: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scheme = rememberMonoScheme()
@@ -178,6 +185,13 @@ fun CommandCenterScreen(
                 )
                 MonoDivider()
                 MonoRow(
+                    icon = Icons.Outlined.PhotoCamera,
+                    title = "Live Vision",
+                    subtitle = "Screen commentary + camera vision, only when you ask",
+                    onClick = onOpenLiveVision,
+                )
+                MonoDivider()
+                MonoRow(
                     icon = Icons.Outlined.Search,
                     title = "Web Intelligence",
                     subtitle = "Research with sources and citations",
@@ -241,6 +255,27 @@ fun CommandCenterScreen(
                     title = "Memory",
                     subtitle = "Memories, commitments and learnings",
                     onClick = onOpenMemory,
+                )
+                MonoDivider()
+                MonoRow(
+                    icon = Icons.Outlined.Hub,
+                    title = "Memory Graph",
+                    subtitle = "Your memories, reminders and documents as a network",
+                    onClick = onOpenMemoryGraph,
+                )
+                MonoDivider()
+                MonoRow(
+                    icon = Icons.Outlined.SmartToy,
+                    title = "Character & Wallpaper",
+                    subtitle = "Animated companion on Home + Iris live wallpaper",
+                    onClick = onOpenCharacter,
+                )
+                MonoDivider()
+                MonoRow(
+                    icon = Icons.Outlined.Home,
+                    title = "Home Control",
+                    subtitle = "Phone controls & scenes — house devices NOT CONFIGURED",
+                    onClick = onOpenHomeControl,
                 )
             }
         }
