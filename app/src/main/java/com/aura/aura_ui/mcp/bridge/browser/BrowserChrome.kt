@@ -2,6 +2,7 @@ package com.aura.aura_ui.mcp.bridge.browser
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -85,6 +86,17 @@ internal class BrowserChrome(
         strip.addView(
             ChromeStyle.auraMark(context, 24).apply {
                 (layoutParams as LinearLayout.LayoutParams).marginStart = context.dp(12)
+            },
+        )
+        // Identity label beside the mark: the window says whose browser
+        // this is in words, not only by logo.
+        strip.addView(
+            ChromeStyle.label(context, "Iris Browser", 13f).apply {
+                typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                ).apply { marginStart = context.dp(6) }
             },
         )
 
