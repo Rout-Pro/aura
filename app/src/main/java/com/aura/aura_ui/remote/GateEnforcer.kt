@@ -56,7 +56,7 @@ object GateEnforcer {
 
     /** Stops everything AURA runs in the background and posts a notification explaining why. */
     fun shutDown(context: Context) {
-        Log.w(TAG, "Gate is blocking; stopping AURA's services")
+        Log.w(TAG, "Gate is blocking; stopping Iris's services")
         step("overlay") { AuraOverlayService.hideIfRunning() }
         step("overlay service") { context.stopService(Intent(context, AuraOverlayService::class.java)) }
         step("wake word") { context.stopService(Intent(context, WakeWordListeningService::class.java)) }
@@ -92,7 +92,7 @@ object GateEnforcer {
             )
         }.isSuccess
         if (!ok) {
-            val msg = RemoteGateManager.blockMessage() ?: "AURA is currently unavailable."
+            val msg = RemoteGateManager.blockMessage() ?: "Iris is currently unavailable."
             Handler(Looper.getMainLooper()).post {
                 Toast.makeText(context.applicationContext, msg, Toast.LENGTH_LONG).show()
             }
@@ -103,14 +103,14 @@ object GateEnforcer {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "AURA availability", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "Tells you when AURA needs an update or has been turned off."
+                NotificationChannel(CHANNEL_ID, "Iris availability", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Tells you when Iris needs an update or has been turned off."
                 },
             )
         }
         val state = RemoteGateManager.latestState
-        val title = if (state is GateState.VersionBlocked) "Update AURA to keep using it" else "AURA is turned off"
-        val body = state.blockMessageOrNull() ?: "AURA is currently unavailable."
+        val title = if (state is GateState.VersionBlocked) "Update Iris to keep using it" else "Iris is turned off"
+        val body = state.blockMessageOrNull() ?: "Iris is currently unavailable."
         val open = PendingIntent.getActivity(
             context,
             0,
