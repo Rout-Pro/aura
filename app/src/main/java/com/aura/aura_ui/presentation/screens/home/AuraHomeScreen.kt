@@ -82,6 +82,7 @@ import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.AuraWhiteLogo
 import com.aura.aura_ui.presentation.components.BloodDot
+import com.aura.aura_ui.presentation.components.dockBottomClearance
 import com.aura.aura_ui.presentation.components.LiquidGlass
 import com.aura.aura_ui.presentation.components.ambientGlow
 import com.aura.aura_ui.presentation.components.liquidGlass
@@ -271,19 +272,44 @@ fun AuraHomeScreen(
                                 modifier = Modifier.fillMaxWidth().auraHomeEnter(2),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                AuraOrb(
-                                    state = orbState,
-                                    level = audioLevelState,
-                                    onTap = {
-                                        haptic(AuraHapticType.LIGHT)
-                                        if (sessionActive) {
-                                            VoiceSessionControls.endSession()
-                                        } else {
-                                            onStartChat(null)
+                                Box(contentAlignment = Alignment.Center) {
+                                    AuraOrb(
+                                        state = orbState,
+                                        level = audioLevelState,
+                                        onTap = {
+                                            haptic(AuraHapticType.LIGHT)
+                                            if (sessionActive) {
+                                                VoiceSessionControls.endSession()
+                                            } else {
+                                                onStartChat(null)
+                                            }
+                                        },
+                                        size = (152.dp * fit).coerceIn(136.dp, 172.dp),
+                                    )
+                                    // Attention signal is a small badge, never
+                                    // a colour change: the orb keeps its
+                                    // Siri-like colours in every state (v13).
+                                    if (orbState == AuraOrbState.ERROR) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .offset(x = (-18).dp, y = 18.dp)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFF59E0B)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                "!",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontSize = 13.sp,
+                                                ),
+                                                color = Color(0xFF1A1206),
+                                            )
                                         }
-                                    },
-                                    size = (152.dp * fit).coerceIn(136.dp, 172.dp),
-                                )
+                                    }
+                                }
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     orbStatusText,
@@ -364,8 +390,9 @@ fun AuraHomeScreen(
                             Spacer(Modifier.height(14.dp))
                             AiDisclaimer(smallText = true)
                             // Clearance so the last content scrolls clear
-                            // of the floating dock overlay.
-                            Spacer(Modifier.height(104.dp))
+                            // of the floating dock overlay (dock height +
+                            // navigation-bar inset, v13).
+                            Spacer(Modifier.height(dockBottomClearance()))
                         }
                     }
                 }
@@ -488,10 +515,10 @@ private fun HeroCard(
     fit: Float,
 ) {
     Surface(
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
         color = androidx.compose.ui.graphics.Color.Transparent,
         modifier = Modifier.fillMaxWidth()
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
             // Dark green / blue atmosphere inside the frosted hero: deep
             // teal pooling top-right, deep blue bottom-left, both fading
             // into the glass so the serif headline stays the brightest thing.
@@ -511,38 +538,39 @@ private fun HeroCard(
                     ),
                 )
             }
-            .liquidGlass(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)),
+            .liquidGlass(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)),
     ) {
+        // Compact professional greeting (v13): preview-sized, never oversized.
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
                     greeting.uppercase(),
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.6.sp,
+                        letterSpacing = 2.2.sp,
                     ),
                     color = cs.sub,
                 )
                 if (runActive) BloodDot(size = 6.dp)
             }
-            Spacer(Modifier.height(7.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = "Tell me what's next.",
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 22.sp,
-                    lineHeight = 26.sp,
+                    fontSize = 19.sp,
+                    lineHeight = 23.sp,
                 ),
                 color = cs.ink,
             )
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 "Aura sees your screen and gets it done.",
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
                 color = cs.sub,
             )
         }
