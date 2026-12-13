@@ -27,10 +27,10 @@ class KwsKeywordAssetTest {
     // encoder read the tail as an unknown token and abort() the process.
     // The only wake phrase is "Wake up AURA": "wake up" is a strong common-word anchor and the
     // "aura" tail is caught by the ▁A/▁OR/▁OUR spellings.
-    private val expectedLine = "▁WA KE ▁UP ▁A UR A"
+    private val expectedLine = "▁WA KE ▁UP ▁I R IS"
 
     @Test
-    fun `keywords file exists and the first variant is the literal Wake up AURA tokenization`() {
+    fun `keywords file exists and the first variant is the literal Wake up Iris tokenization`() {
         assertTrue("keywords.txt missing at ${keywordsFile.absolutePath}", keywordsFile.exists())
         val line = keywordsFile.readLines().firstOrNull { it.isNotBlank() }?.trim()
         assertEquals(expectedLine, line)
@@ -47,7 +47,7 @@ class KwsKeywordAssetTest {
 
         val lines = keywordsFile.readLines().filter { it.isNotBlank() }
         assertTrue("expected multiple phonetic variants", lines.size >= 2)
-        assertTrue("only \"Wake up AURA\" may wake AURA", lines.all { it.startsWith("▁WA KE ▁UP ") })
+        assertTrue("only \"Wake up Iris\" (legacy Aura variants kept) may wake Iris", lines.all { it.startsWith("▁WA KE ▁UP ") })
 
         lines.forEach { raw ->
             // A space-bearing "@phrase" makes sherpa's native encoder abort() the
