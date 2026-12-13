@@ -341,7 +341,7 @@ fun CreationStudioScreen(
                         AmbientEmptyState(
                             icon = Icons.Outlined.Description,
                             title = "No files generated yet",
-                            message = "Files AURA generates for this project " +
+                            message = "Files Iris generates for this project " +
                                 "will be listed here.",
                         )
                     } else {
@@ -381,7 +381,7 @@ fun CreationStudioScreen(
                         AmbientEmptyState(
                             icon = Icons.Outlined.Build,
                             title = "No projects yet",
-                            message = "Ask AURA to create something and the " +
+                            message = "Ask Iris to create something and the " +
                                 "generated project will appear here.",
                         )
                     } else {
@@ -419,7 +419,7 @@ fun CreationStudioScreen(
             AmbientSection("New") {
                 Column {
                     AmbientBody(
-                        "New creations start as prototypes: AURA generates the " +
+                        "New creations start as prototypes: Iris generates the " +
                             "project files here, and building an installable app " +
                             "needs a computer/GitHub.",
                         dim = true,
