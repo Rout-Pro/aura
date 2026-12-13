@@ -89,26 +89,26 @@ object OemCompat {
      */
     fun overlayFixSteps(oem: Oem): List<String>? = when (oem) {
         Oem.XIAOMI -> listOf(
-            "Open Settings → Apps → Manage apps → AURA",
+            "Open Settings → Apps → Manage apps → Iris",
             "Tap \"Other permissions\"",
             "Turn ON \"Display pop-up windows while running in background\"",
             "Also turn ON \"Display pop-up windows\" if it is listed",
             "Back on the app page, turn ON \"Autostart\"",
         )
         Oem.OPPO -> listOf(
-            "Open Settings → Apps → AURA → Allow floating windows",
+            "Open Settings → Apps → Iris → Allow floating windows",
             "Turn ON \"Allow floating windows\" and \"Display over other apps\"",
-            "Open Settings → Battery → App battery usage → AURA → Allow background activity",
-            "In the Phone Manager app, enable \"Auto-launch\" for AURA",
+            "Open Settings → Battery → App battery usage → Iris → Allow background activity",
+            "In the Phone Manager app, enable \"Auto-launch\" for Iris",
         )
         Oem.VIVO -> listOf(
-            "Open Settings → Apps → AURA → Permissions → Floating windows → Allow",
-            "Open i Manager → App manager → Autostart manager → turn ON AURA",
-            "Open Settings → Battery → High background power consumption → allow AURA",
+            "Open Settings → Apps → Iris → Permissions → Floating windows → Allow",
+            "Open i Manager → App manager → Autostart manager → turn ON Iris",
+            "Open Settings → Battery → High background power consumption → allow Iris",
         )
         Oem.HUAWEI, Oem.HONOR -> listOf(
-            "Open Settings → Apps → AURA → Permissions → turn ON \"Display over other apps\"",
-            "Open Settings → Battery → App launch → AURA → switch to \"Manage manually\"",
+            "Open Settings → Apps → Iris → Permissions → turn ON \"Display over other apps\"",
+            "Open Settings → Battery → App launch → Iris → switch to \"Manage manually\"",
             "Enable all three: Auto-launch, Secondary launch, Run in background",
         )
         Oem.ONEPLUS, Oem.SAMSUNG, Oem.OTHER -> null
