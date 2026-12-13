@@ -277,7 +277,7 @@ object CreationStudio8 {
             "Unzip the exported project on a computer (or push it to GitHub)",
             "Open index.html in a browser to try the web prototype as-is",
             "For a real Android app: create an Android Studio project and port " +
-                "the screens/logic, or ask Aura to generate the Kotlin source and " +
+                "the screens/logic, or ask Iris to generate the Kotlin source and " +
                 "build it with GitHub Actions — the phone itself cannot compile it",
             "Test on a real device before sharing with anyone",
         ),
@@ -319,7 +319,7 @@ object CreationStudio8 {
             - `docs/ARCHITECTURE.md` — architecture plan and build steps
 
             ## Honest status
-            These are prototype files generated on the phone by Aura
+            These are prototype files generated on the phone by Iris
             (${spec.generatedByLabel}). Nothing here has been compiled,
             installed, or published. $PROTOTYPE_LABEL.
             """.trimIndent() + "\n",
