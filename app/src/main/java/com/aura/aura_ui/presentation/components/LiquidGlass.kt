@@ -61,7 +61,9 @@ import androidx.compose.ui.window.Dialog
 // ============================================================================
 
 object LiquidGlass {
-    val Bg = Color(0xFF050507)
+    /** Deep navy-black canvas. Kept in sync with Capsule.canvas, Mono.Canvas
+     *  and Theme.background — change all four together or screens drift apart. */
+    val Bg = Color(0xFF05070D)
     val Ink = Color(0xFFF4F4F6)
     val InkDim = Color(0x9EF4F4F6) // ink at 62%
     val InkFaint = Color(0x61F4F4F6) // ink at 38%
