@@ -34,7 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.aura.aura_ui.agent.conversation.PersonaOwner
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +66,7 @@ fun CompanionScreen(
 ) {
     val context = LocalContext.current
     val vm = remember { CompanionViewModel(context) }
-    val state by vm.state.collectAsState()
+    val state by vm.state.collectAsStateWithLifecycle()
     var keyInput by remember { mutableStateOf("") }
 
     // Refresh when returning from the voice picker so the Assistant Voice subtitle stays current.
