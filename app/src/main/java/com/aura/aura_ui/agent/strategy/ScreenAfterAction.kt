@@ -66,6 +66,34 @@ internal object ScreenAfterAction {
     }
 
     /**
+     * v16 — the user touched the screen mid-run. Touch no longer pauses a local task;
+     * instead the loop re-observes and hands the model [TOUCH_DISTURBANCE_NOTE] so it
+     * verifies and carries on. A disturbance forces a look even when the turn's own
+     * tools would not: the touch may have landed after the gesture, after the model's
+     * own look, or during a turn that changed no pixels at all — in every case the
+     * screen the model is reasoning about may no longer be the screen that exists.
+     */
+    fun shouldObserve(turn: List<Pair<String, Boolean>>, touchDisturbed: Boolean): Boolean =
+        touchDisturbed || shouldObserve(turn)
+
+    const val TOUCH_MARKER = "[USER TOUCHED THE SCREEN]"
+
+    /**
+     * What the model is told when a touch disturbance is consumed. The three
+     * prohibitions are the failure modes of carrying on blindly: assuming the disturbed
+     * step landed, repeating a step that already completed (a second send, a second
+     * delete), and continuing a plan whose premise the touch just changed.
+     */
+    const val TOUCH_DISTURBANCE_NOTE =
+        "$TOUCH_MARKER The user touched the screen while you were working, so the screen " +
+            "may have changed since your last step. Verify the current state from what " +
+            "you actually see before acting. Do not assume your previous step succeeded, " +
+            "and do not blindly repeat a completed or destructive step. Re-align with " +
+            "your plan from the current screen, then continue the task."
+
+    fun isTouchNote(text: String?): Boolean = text?.startsWith(TOUCH_MARKER) == true
+
+    /**
      * The message the model reads. Doubles as the instruction not to look again, because the
      * doctrine that would say so is not this lane's to edit — and it arrives with the screen it
      * describes, which is where the model needs it.
