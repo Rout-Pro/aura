@@ -22,12 +22,14 @@ import com.aura.aura_ui.compat.OemCompat
 // instead — the user always lands somewhere they can act.
 // ============================================================================
 
-/** Open the system page that grants [permission]. Screen-capture defers to [onScreenCapture]. */
+/** Open the system page that grants [permission]. Screen-capture defers to [onScreenCapture].
+ *  Returns true only when a page actually opened — callers must not claim
+ *  "page khol diya" on false. */
 fun openPermissionSystemPage(
     context: Context,
     permission: AuraPermission,
     onScreenCapture: () -> Unit,
-) {
+): Boolean {
     val pkg = Uri.parse("package:${context.packageName}")
 
     // Overlay is the one permission where "granted" can still mean "not working".
@@ -40,7 +42,7 @@ fun openPermissionSystemPage(
         OemCompat.hasHiddenOverlayGate(OemCompat.current)
     ) {
         OemCompat.openOverlaySettings(context)
-        return
+        return true
     }
 
     val intent = when (permission.id) {
@@ -67,13 +69,17 @@ fun openPermissionSystemPage(
         // special id appears.
         else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
     }
-    if (intent != null && !launchSettings(context, intent)) {
-        android.util.Log.w(
-            "PermissionSystem",
-            "Specific settings page unavailable for ${permission.id}; opening app page",
-        )
-        launchSettings(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
+    if (intent == null) {
+        // Screen-capture defers to the caller's consent flow; exact-alarms
+        // below API 31 needs no page. Either way nothing was opened here.
+        return permission.id == "screen_capture"
     }
+    if (launchSettings(context, intent)) return true
+    android.util.Log.w(
+        "PermissionSystem",
+        "Specific settings page unavailable for ${permission.id}; opening app page",
+    )
+    return launchSettings(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
 }
 
 /**
@@ -81,9 +87,9 @@ fun openPermissionSystemPage(
  * destination for a permanently denied runtime permission, where Android
  * will no longer show the in-app dialog.
  */
-fun openAppPermissionSettings(context: Context) {
+fun openAppPermissionSettings(context: Context): Boolean {
     val pkg = Uri.parse("package:${context.packageName}")
-    launchSettings(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
+    return launchSettings(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
 }
 
 /** Start a settings intent; false instead of a crash when the OEM has no such page. */
