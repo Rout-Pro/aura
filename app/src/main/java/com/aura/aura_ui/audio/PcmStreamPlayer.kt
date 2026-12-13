@@ -61,15 +61,16 @@ class PcmStreamPlayer {
      * calling [start] while already playing is a no-op.
      * Thread-safe: synchronized on this instance.
      */
+    /** @return true when a track is playing; false when allocation failed. */
     @Synchronized
-    fun start() {
-        if (audioTrack != null) return
+    fun start(): Boolean {
+        if (audioTrack != null) return true
 
 
         val minBuffer = AudioTrack.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
         if (minBuffer == AudioTrack.ERROR || minBuffer == AudioTrack.ERROR_BAD_VALUE) {
             Log.e(TAG, "AudioTrack.getMinBufferSize failed: $minBuffer")
-            return
+            return false
         }
         // 2× minBuffer: enough jitter headroom, but every byte in this buffer is speech already
         // COMMITTED to the speaker at barge-in time — a big buffer is a long "keeps talking over
@@ -110,9 +111,11 @@ class PcmStreamPlayer {
                 Log.w(TAG, "recordable-voice mode: playing as USAGE_MEDIA — screen recorders can capture, barge-in degrades")
             }
             Log.d(TAG, "PcmStreamPlayer started: ${SAMPLE_RATE} Hz mono 16-bit, buffer=$bufferSize bytes")
+            return audioTrack != null
         } catch (e: Exception) {
             Log.e(TAG, "Failed to create AudioTrack: ${e.message}", e)
             audioTrack = null
+            return false
         }
     }
 
