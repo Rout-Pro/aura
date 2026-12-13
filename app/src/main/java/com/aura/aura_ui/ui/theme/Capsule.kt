@@ -54,7 +54,7 @@ data class CapsuleScheme(
 
 private val CapsuleLight = CapsuleScheme(
     isDark = true,
-    canvas = Color(0xFF050507),
+    canvas = Color(0xFF05070D), // deep navy-black; sync: LiquidGlass.Bg/Mono.Canvas/Theme.background
     card = Color(0x12FFFFFF),
     cardSoft = Color(0x1FFFFFFF), // white 12% strong glass
     line = Color(0x24FFFFFF), // white 14% hairline
@@ -81,7 +81,7 @@ private val CapsuleLight = CapsuleScheme(
 // dark sheet cards, and the hero/peach light glowing FROM the dark.
 private val CapsuleDark = CapsuleScheme(
     isDark = true,
-    canvas = Color(0xFF050507),
+    canvas = Color(0xFF05070D), // deep navy-black; sync: LiquidGlass.Bg/Mono.Canvas/Theme.background
     card = Color(0x12FFFFFF),
     cardSoft = Color(0x1FFFFFFF), // white 12% strong glass
     line = Color(0x24FFFFFF), // white 14% hairline
