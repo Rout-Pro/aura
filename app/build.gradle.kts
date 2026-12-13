@@ -25,8 +25,20 @@ plugins {
 // Falls back to a safe default when git is unavailable (CI shallow clone, zip export).
 // Uses providers.exec so it stays configuration-cache compatible.
 // ─────────────────────────────────────────────────────────────────────────────
-fun auraVersionCode(): Int =
-    providers.gradleProperty("aura.versionBase").get().toInt() + gitCommitCount()
+fun auraVersionCode(): Int {
+    val fromHistory =
+        providers.gradleProperty("aura.versionBase").get().toInt() + gitCommitCount()
+    // Floor (v19): v18 shipped as versionCode 3867. The history-derived value only
+    // exceeds that while the full git history is present — a shallow clone, a zip
+    // export, or a contents-API upload with a handful of commits makes gitCommitCount()
+    // collapse (fallback 1) and the "new" APK would carry a LOWER versionCode than the
+    // installed v18, so Android would refuse to install it over the top. The floor in
+    // gradle.properties (aura.versionFloor) guarantees every v19+ build installs over
+    // v18 regardless of how the source reached the builder. Bump the floor past the
+    // shipped versionCode at every release; the workflow also verifies the built APK.
+    val floor = providers.gradleProperty("aura.versionFloor").get().toInt()
+    return maxOf(fromHistory, floor)
+}
 
 fun gitCommitCount(): Int = try {
     providers.exec {
@@ -85,12 +97,15 @@ android {
 
     defaultConfig {
         applicationId = "com.aura.aura_ui.feature"
-        // Bumped to 26 — required by Netty (HTTPS server engine for the
-        // on-device MCP server in :mcp-server). See that module for details.
+        // 26 — required by :mcp-server (WebRTC/NSD APIs) and Koog's java.time/java.nio
+        // floor. See the manifest's Koog note.
         minSdk = 26
         targetSdk = 36
-        versionCode = auraVersionCode()
-        versionName = "1.0.${auraVersionCode()}"
+        // Computed once: auraVersionCode() shells out to git, and versionCode/versionName
+        // must never disagree if the tree changes between two calls.
+        val resolvedVersionCode = auraVersionCode()
+        versionCode = resolvedVersionCode
+        versionName = "1.0.$resolvedVersionCode"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Language resource filtering lives in the androidResources block
@@ -243,13 +258,11 @@ android {
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
-            // Netty (server engine for the on-device MCP HTTPS listener) ships
-            // 13 jars, each with its own META-INF/INDEX.LIST — without these
-            // excludes APK packaging fails with "13 files found with path
-            // 'META-INF/INDEX.LIST'". The license/notice excludes are belt+
-            // suspenders for the same Netty / dependency-jar duplication.
+            // Several dependency jars ship their own META-INF/INDEX.LIST and
+            // license/notice files — without these excludes APK packaging fails on
+            // duplicate paths. (The original offender was Netty, long removed; the
+            // excludes stay because other jars still collide the same way.)
             excludes += "META-INF/INDEX.LIST"
-            excludes += "META-INF/io.netty.versions.properties"
             excludes += "META-INF/DEPENDENCIES"
             excludes += "META-INF/LICENSE"
             excludes += "META-INF/LICENSE.txt"
