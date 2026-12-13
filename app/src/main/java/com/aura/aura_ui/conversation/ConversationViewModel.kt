@@ -102,6 +102,8 @@ class ConversationViewModel : ViewModel() {
                 sessionId = sessionId,
                 conversationState = ConversationPhase.IDLE,
                 isActive = true,
+                error = null,
+                connectionStatus = null,
             )
         _messages.value = emptyList()
     }
@@ -138,6 +140,66 @@ class ConversationViewModel : ViewModel() {
                 )
             _messages.value = _messages.value + message
             Log.d(TAG, "User message added: $transcript")
+        }
+    }
+
+    /**
+     * Add a user bubble synchronously and return its id, so the caller can later
+     * mark it SENT/ERROR when the transport actually accepts or drops it. The
+     * async [addUserMessage] cannot do that — a typed Live/backend message that
+     * died in a reconnect used to vanish with no bubble and no error at all.
+     * A duplicate-suppressed repeat returns the existing bubble's id (and
+     * refreshes its status) instead of adding a second copy.
+     */
+    fun addUserMessageTracked(
+        transcript: String,
+        status: MessageStatus = MessageStatus.SENDING,
+    ): String? {
+        if (transcript.isBlank()) return null
+        if (shouldSuppressDuplicateFinalMessage(transcript, isUser = true)) {
+            val existing = _messages.value.asReversed()
+                .firstOrNull { it.isUser && !it.isStreaming }
+            if (existing != null) {
+                markMessageStatus(existing.id, status)
+                return existing.id
+            }
+        }
+        val message = ConversationMessage(
+            text = transcript,
+            isUser = true,
+            timestamp = System.currentTimeMillis(),
+            status = status,
+        )
+        _messages.value = _messages.value + message
+        return message.id
+    }
+
+    /** Update one bubble's delivery status (SENDING → SENT, or ERROR when dropped). */
+    fun markMessageStatus(messageId: String?, status: MessageStatus) {
+        if (messageId == null) return
+        _messages.value = _messages.value.map {
+            if (it.id == messageId && it.status != status) it.copy(status = status) else it
+        }
+    }
+
+    /**
+     * Lock any in-progress streaming bubbles in place without changing their
+     * text. For a link that died mid-turn: the partial bubble the user already
+     * saw stays, but it must stop being "streaming" or the next turn's text
+     * appends into the dead turn's bubble.
+     */
+    fun finalizeInterruptedStreaming() {
+        val userId = streamingUserMessageId
+        val aiId = streamingAiMessageId
+        streamingUserMessageId = null
+        streamingAiMessageId = null
+        if (userId == null && aiId == null) return
+        _messages.value = _messages.value.map {
+            if ((it.id == userId || it.id == aiId) && it.isStreaming) {
+                it.copy(isStreaming = false)
+            } else {
+                it
+            }
         }
     }
 
@@ -292,10 +354,23 @@ class ConversationViewModel : ViewModel() {
     }
 
     /**
-     * Clear error
+     * Clear error (and any transient connection status riding with it).
      */
     fun clearError() {
-        _state.value = _state.value.copy(error = null)
+        if (_state.value.error == null && _state.value.connectionStatus == null) return
+        _state.value = _state.value.copy(error = null, connectionStatus = null)
+    }
+
+    /**
+     * Transient connection status the user can actually see ("Connecting…",
+     * "Reconnecting…", "Queued…"). Separate from [ConversationState.error]:
+     * a reconnect in flight is not an error state and must not flip the phase
+     * to ERROR, but silence while the link is dead reads as "AURA atak gayi".
+     * Null clears it. Never set this to something that is not really happening.
+     */
+    fun setConnectionStatus(status: String?) {
+        if (_state.value.connectionStatus == status) return
+        _state.value = _state.value.copy(connectionStatus = status)
     }
 
     /**
@@ -307,6 +382,7 @@ class ConversationViewModel : ViewModel() {
             _state.value.copy(
                 isActive = false,
                 conversationState = ConversationPhase.IDLE,
+                connectionStatus = null,
             )
     }
 
@@ -319,6 +395,7 @@ class ConversationViewModel : ViewModel() {
                 conversationState = ConversationPhase.IDLE,
                 partialTranscript = "",
                 error = null,
+                connectionStatus = null,
             )
     }
 
@@ -488,6 +565,9 @@ data class ConversationState(
     val isActive: Boolean = false,
     val partialTranscript: String = "",
     val error: String? = null,
+    // Transient, user-visible connection status ("Reconnecting…"). See
+    // ConversationViewModel.setConnectionStatus. Null = nothing to report.
+    val connectionStatus: String? = null,
     val isServerConnected: Boolean = false,
     val processingContext: String = "",
     val suggestedCommands: List<String> = listOf(
