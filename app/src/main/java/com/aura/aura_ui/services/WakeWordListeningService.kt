@@ -85,6 +85,7 @@ class WakeWordListeningService : Service() {
         const val ACTION_START = "com.aura.aura_ui.START_WAKE_WORD"
         const val ACTION_STOP = "com.aura.aura_ui.STOP_WAKE_WORD"
         const val ACTION_TOGGLE = "com.aura.aura_ui.TOGGLE_WAKE_WORD"
+        const val ACTION_RESTART_DETECTOR = "com.aura.aura_ui.RESTART_WAKE_DETECTOR"
         
         @Volatile
         private var instance: WakeWordListeningService? = null
@@ -129,6 +130,20 @@ class WakeWordListeningService : Service() {
             ForegroundServiceCompat.startSafely(context, intent)
         }
         
+        /**
+         * Rebuild the detector in place (v18 assistant rename: keyword set
+         * changed). No-op when wake word is off; the user's toggle and the
+         * saved setting are never touched — unlike stop()+start(), which
+         * persists OFF and races its own start guard.
+         */
+        fun restartDetector(context: Context) {
+            if (instance?.isWakeWordEnabled != true) return
+            val intent = Intent(context, WakeWordListeningService::class.java).apply {
+                action = ACTION_RESTART_DETECTOR
+            }
+            runCatching { context.startService(intent) }
+        }
+
         /**
          * Check if wake word listening is currently active.
          */
@@ -192,6 +207,11 @@ class WakeWordListeningService : Service() {
         when (intent?.action) {
             ACTION_START -> enableWakeWord()
             ACTION_STOP -> disableWakeWord()
+            ACTION_RESTART_DETECTOR -> if (isWakeWordEnabled) {
+                wakeWordDetector?.release()
+                wakeWordDetector = null
+                ensureDetectorAsync()
+            }
             // The saved setting, not the in-memory flag: a process that was killed and restarted
             // starts with isWakeWordEnabled=false, so "Disable" would otherwise turn it back ON.
             ACTION_TOGGLE -> if (savedWakeWordEnabled()) disableWakeWord() else enableWakeWord()
