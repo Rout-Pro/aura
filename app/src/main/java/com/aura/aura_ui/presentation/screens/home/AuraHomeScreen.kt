@@ -579,7 +579,7 @@ private fun HeroCard(
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                "Aura sees your screen and gets it done.",
+                "Iris sees your screen and gets it done.",
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
                 color = cs.sub,
             )
