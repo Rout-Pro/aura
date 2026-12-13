@@ -67,6 +67,7 @@ import com.aura.aura_ui.presentation.components.CharcoalCard
 import com.aura.aura_ui.data.preferences.DeveloperModeStore
 import com.aura.aura_ui.mcp.McpConnectionRegistry
 import com.aura.aura_ui.mcp.McpHealthRegistry
+import com.aura.aura_ui.mcpguide.McpGuideCard
 import com.aura.aura_ui.ui.theme.Capsule
 import com.aura.aura_ui.ui.theme.CapsuleScheme
 import com.aura.mcp.McpServerHealth
@@ -183,6 +184,13 @@ fun McpCenterScreen(
             }
 
             StatusBanner(health, cs)
+
+            // v18: one honest "where am I stuck?" diagnosis + checklist.
+            McpGuideCard(
+                health = health,
+                hasLanAddress = remember(health) { McpHealthRegistry.hasLanAddress(context) },
+                connectedClients = clients.size,
+            )
 
             ServerCard(
                 health = health,
