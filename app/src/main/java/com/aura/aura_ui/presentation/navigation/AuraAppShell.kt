@@ -102,6 +102,7 @@ import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
 import com.aura.aura_ui.presentation.components.ambientGlow
+import com.aura.aura_ui.presentation.components.DockGeometry
 import com.aura.aura_ui.presentation.components.frostedGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -820,25 +821,34 @@ private fun MonoBottomBar(
     val capsule = com.aura.aura_ui.ui.theme.Capsule.scheme()
     val isTabLevel = currentRoute == null || bottomTabs.any { it.route == currentRoute }
 
+    // Preview geometry (DockGeometry): inset from both edges and lifted
+    // off the navigation bar — a floating pill, never a full-width bar.
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp),
+            .padding(
+                start = DockGeometry.SideMargin,
+                end = DockGeometry.SideMargin,
+                bottom = DockGeometry.BottomMargin,
+            ),
     ) {
         // Frosted liquid glass (v16): the old fill was the capsule colour
         // forced to 38% alpha under a 13% white wash, so screen text read
         // straight through the dock (v15 video). frostedGlass lays a
-        // near-opaque frosted base (92%→88% dark) under the same sheen,
-        // sweep and hairline: content behind survives only as a faint
+        // near-opaque deep-navy frosted base under one quiet sheen and
+        // hairline: content behind survives only as a faint
         // colour hint, the dock's own icons/labels stay crisp, and it is
         // static drawing — no blur pass to cost scroll frames. The Surface
         // itself stays transparent so nothing double-paints under it.
         Surface(
             shape = RoundedCornerShape(percent = 50),
             color = Color.Transparent,
-            shadowElevation = 0.dp,
+            // Soft lift shadow (preview 0 20px 44px rgba(0,0,0,.55)):
+            // static elevation, no per-frame cost.
+            shadowElevation = 18.dp,
             modifier = Modifier.fillMaxWidth()
+                .height(DockGeometry.Height)
                 .frostedGlass(RoundedCornerShape(percent = 50)),
         ) {
             androidx.compose.animation.AnimatedContent(
@@ -867,8 +877,8 @@ private fun CapsuleContext(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(70.dp)
-            .padding(horizontal = 7.dp, vertical = 7.dp),
+            .height(DockGeometry.Height)
+            .padding(horizontal = DockGeometry.InnerPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val backInteraction = remember { MutableInteractionSource() }
@@ -936,8 +946,8 @@ private fun CapsuleTabs(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(70.dp)
-            .padding(horizontal = 7.dp, vertical = 7.dp),
+            .height(DockGeometry.Height)
+            .padding(DockGeometry.InnerPadding),
     ) {
         val itemWidthPx = constraints.maxWidth / bottomTabs.size.toFloat()
         val highlightWidthDp = with(density) { itemWidthPx.toDp() }
@@ -948,16 +958,16 @@ private fun CapsuleTabs(
         Box(
             modifier = Modifier
                 .graphicsLayer { translationX = highlightIndex * itemWidthPx }
-                .size(width = highlightWidthDp, height = 56.dp)
+                .size(width = highlightWidthDp, height = DockGeometry.PillHeight)
                 .clip(Mono.ShapePill)
                 .background(
                     androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.12f)),
+                        listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.13f)),
                     ),
                 )
                 .border(
                     1.dp,
-                    Color.White.copy(alpha = 0.22f),
+                    Color.White.copy(alpha = 0.24f),
                     Mono.ShapePill,
                 ),
         )
@@ -1023,7 +1033,7 @@ private fun CapsuleTabItem(
             contentDescription = null,
             tint = tint,
             modifier = Modifier
-                .size(21.dp)
+                .size(22.dp)
                 .graphicsLayer {
                     scaleX = iconScale
                     scaleY = iconScale
@@ -1034,7 +1044,7 @@ private fun CapsuleTabItem(
             text = tab.label,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 10.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             ),
             color = tint,
             maxLines = 1,
