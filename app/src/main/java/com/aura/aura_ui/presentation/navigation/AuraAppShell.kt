@@ -272,7 +272,7 @@ fun AuraAppShell(
 
     when (val state = gateState) {
         is GateState.KillSwitchBlocked ->
-            BlockScreen(title = "AURA is turned off", message = state.message, updateUrl = null, scheme = scheme)
+            BlockScreen(title = "Iris is turned off", message = state.message, updateUrl = null, scheme = scheme)
         is GateState.VersionBlocked ->
             BlockScreen(title = "Update required", message = state.message, updateUrl = state.updateUrl, scheme = scheme)
         else -> {
