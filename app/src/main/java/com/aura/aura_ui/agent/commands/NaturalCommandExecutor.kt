@@ -27,6 +27,8 @@ import com.aura.aura_ui.data.deeplink.DeepLinkManager
 import com.aura.aura_ui.mcp.bridge.AppDeepLinkBridge
 import com.aura.aura_ui.mcp.bridge.AppDeviceBridge
 import com.aura.aura_ui.mcp.bridge.AppSystemIntentBridge
+import com.aura.aura_ui.presentation.permissions.PermissionRegistry
+import com.aura.aura_ui.presentation.permissions.openPermissionSystemPage
 import com.aura.aura_ui.utils.ContactResolver
 import com.aura.mcp.bridge.SystemIntentSpec
 import java.util.concurrent.atomic.AtomicBoolean
@@ -151,6 +153,7 @@ object NaturalCommandExecutor {
         is CommandStep.SetAlarm -> setAlarm(context, step.hour, step.minute)
         is CommandStep.SetTimer -> setTimer(context, step.seconds)
         is CommandStep.CallContact -> callContact(context, step.name)
+        CommandStep.SetupPermissions -> setupPermissions(context)
     }
 
     // --- open app ----------------------------------------------------------
@@ -173,6 +176,17 @@ object NaturalCommandExecutor {
 
     private val SELF_QUERIES = setOf("aura assistant", "aura", "aura app")
 
+    /** Spoken filler that must never be part of an app-name lookup. */
+    private val QUERY_FILLER = setOf(
+        "mujhe", "mujhko", "mera", "meri", "mere", "app", "please", "zara",
+        "thoda", "thora",
+    )
+
+    private fun stripQueryFiller(query: String): String =
+        query.lowercase().split(' ')
+            .filter { it.isNotEmpty() && it !in QUERY_FILLER }
+            .joinToString(" ")
+
     /**
      * Resolve a spoken name and launch it. Returns the app (null on failure)
      * alongside the outcome, so search/message/prompt steps can continue in
@@ -185,6 +199,29 @@ object NaturalCommandExecutor {
         val registry = AppCapabilityRegistry.shared(context)
         return when (val resolution = registry.resolve(query)) {
             is AppResolution.NotInstalled -> {
+                // Second chance with spoken filler dropped: "mujhe
+                // instagram" / "instagram app" must not read as a missing
+                // app when Instagram is right there. The parser strips
+                // these already; this covers queries that arrive by any
+                // other route.
+                val stripped = stripQueryFiller(query)
+                if (stripped.isNotBlank() && stripped != query.lowercase()) {
+                    when (val retry = registry.resolve(stripped)) {
+                        is AppResolution.Found ->
+                            return launchWithRefresh(context, retry.app, stripped)
+                        is AppResolution.Ambiguous -> {
+                            val chosen = askWhichApp(retry.candidates)
+                                ?: return null to StepOutcome(
+                                    false,
+                                    "Kaunsa wala? " +
+                                        retry.candidates.joinToString(", ") { it.label } +
+                                        " — naam bolkar batao.",
+                                )
+                            return launchWithRefresh(context, chosen, stripped)
+                        }
+                        AppResolution.NotInstalled -> Unit
+                    }
+                }
                 status(AgentStatusRegistry.Kind.RECOVER, "\"$query\" is not installed")
                 null to StepOutcome(
                     false,
@@ -282,7 +319,9 @@ object NaturalCommandExecutor {
             return StepOutcome(
                 true,
                 "${app.label} khol diya. Accessibility off hai, isliye screen par " +
-                    "verify nahi kar payi — in-app commands ke liye service on karni padegi.",
+                    "verify nahi kar payi. In-app commands ke liye service ON karni " +
+                    "padegi — bolo \"permission theek karo\", main settings page khol " +
+                    "dungi (Installed apps → AURA → ON karo).",
             )
         }
         var verified = waitForForeground(app.packageName, LAUNCH_VERIFY_TIMEOUT_MS)
@@ -298,11 +337,16 @@ object NaturalCommandExecutor {
             status(AgentStatusRegistry.Kind.DONE, "Opened ${app.label}")
             StepOutcome(true, "${app.label} khul gaya.")
         } else {
-            status(AgentStatusRegistry.Kind.RECOVER, "${app.label} did not come to front")
+            // The launch intent WAS issued (twice) — that is the action the
+            // user asked for, and on slow cold starts the app often lands
+            // just after the verify window. Reporting failure here made
+            // AURA contradict the app sitting open on screen. Issued =
+            // success, with the unverified part said plainly.
+            status(AgentStatusRegistry.Kind.ACT, "Opened ${app.label} — could not verify")
             StepOutcome(
-                false,
-                "${app.label} do baar kholne ki koshish ki, lekin wo screen par nahi aaya — " +
-                    "shayad app slow hai ya koi dialog ruka hai.",
+                true,
+                "${app.label} khol diya, lekin screen par verify nahi ho paya — " +
+                    "app slow ho sakta hai, ek pal mein saamne aa jana chahiye.",
             )
         }
     }
@@ -316,7 +360,7 @@ object NaturalCommandExecutor {
         fallbackLabels: List<String>,
     ): StepOutcome {
         val service = AuraAccessibilityService.instance
-            ?: return permissionRequired("in-app button dabane")
+            ?: return permissionRequired(context, "in-app button dabane")
         val foreground = foregroundPackage()
         val known = foreground?.let { AppCapabilityRegistry.shared(context).byPackage(it)?.action(actionId) }
         val labels = known?.nodeLabels?.takeIf { it.isNotEmpty() } ?: fallbackLabels
@@ -411,7 +455,7 @@ object NaturalCommandExecutor {
         // Permission gate first: never ask for confirmation of an action
         // that cannot be performed anyway.
         AuraAccessibilityService.instance
-            ?: return permissionRequired("ye action karne")
+            ?: return permissionRequired(context, "ye action karne")
         val foreground = foregroundPackage()
         val appLabel = foreground?.let { AppDeviceBridge(context).appLabelFor(it) }
         val question = if (appLabel != null) "${step.confirmQuestion} ($appLabel mein)" else step.confirmQuestion
@@ -641,7 +685,22 @@ object NaturalCommandExecutor {
                 prefix = "Accessibility off hai, isliye app ke andar search nahi kar payi — ",
             )
         }
-        if (service == null) return permissionRequired("app mein search karne")
+        if (service == null) {
+            // Partial success beats a dead end: the named app still opens
+            // without accessibility; only the in-app typing needs the
+            // service. Guidance is text-only here — opening Settings now
+            // would yank the user out of the app we just opened.
+            // appQuery is non-null here: the null case returned webSearch above.
+            val namedApp = appQuery ?: return webSearch(context, query)
+            val (app, outcome) = resolveAndLaunch(context, namedApp)
+            if (!outcome.success || app == null) return outcome
+            status(AgentStatusRegistry.Kind.HOLD, "Opened ${app.label} — search needs accessibility")
+            return StepOutcome(
+                true,
+                "${app.label} khol diya, lekin andar \"$query\" search nahi kar payi — " +
+                    accessibilityGuidance("app ke andar search karne"),
+            )
+        }
 
         var appLabel: String? = null
         if (appQuery != null) {
@@ -837,8 +896,14 @@ object NaturalCommandExecutor {
                 return StepOutcome(true, doneSummary)
             }
         }
-        status(AgentStatusRegistry.Kind.RECOVER, "Link did not open")
-        return StepOutcome(false, failSummary)
+        // Same verdict as app launch: the VIEW intent was issued and the
+        // browser accepted it; a slow browser must not turn that into a
+        // false failure. Only a refused intent (above) is a failure.
+        status(AgentStatusRegistry.Kind.ACT, "Link sent — could not verify")
+        return StepOutcome(
+            true,
+            "$doneSummary Screen par verify nahi ho paya — browser slow ho sakta hai.",
+        )
     }
 
     private suspend fun whatsAppMessage(
@@ -846,10 +911,19 @@ object NaturalCommandExecutor {
         contact: String,
         text: String,
     ): StepOutcome {
-        val service = AuraAccessibilityService.instance
-            ?: return permissionRequired("WhatsApp message bhejne")
+        // Launch first, typing gate after: WhatsApp opens fine without
+        // accessibility, and "kuch bheja nahi" must stay literally true.
         val (app, outcome) = resolveAndLaunch(context, "whatsapp")
         if (!outcome.success || app == null) return outcome
+        val service = AuraAccessibilityService.instance ?: run {
+            status(AgentStatusRegistry.Kind.HOLD, "Opened WhatsApp — typing needs accessibility")
+            return StepOutcome(
+                true,
+                "WhatsApp khol diya, lekin \"$contact\" ko message type nahi kar payi — " +
+                    accessibilityGuidance("WhatsApp mein type karne") +
+                    " Abhi kuch bheja nahi hai.",
+            )
+        }
         delay(STEP_SETTLE_MS)
         status(AgentStatusRegistry.Kind.ACT, "Opening $contact's chat…")
 
@@ -966,10 +1040,18 @@ object NaturalCommandExecutor {
         appQuery: String,
         prompt: String,
     ): StepOutcome {
-        val service = AuraAccessibilityService.instance
-            ?: return permissionRequired("AI app mein prompt likhne")
+        // Launch first, typing gate after (same rule as WhatsApp above).
         val (app, outcome) = resolveAndLaunch(context, appQuery)
         if (!outcome.success || app == null) return outcome
+        val service = AuraAccessibilityService.instance ?: run {
+            status(AgentStatusRegistry.Kind.HOLD, "Opened ${app.label} — typing needs accessibility")
+            return StepOutcome(
+                true,
+                "${app.label} khol diya, lekin prompt type nahi kar payi — " +
+                    accessibilityGuidance("AI app mein prompt likhne") +
+                    " Abhi kuch bheja nahi hai.",
+            )
+        }
         delay(STEP_SETTLE_MS)
         status(AgentStatusRegistry.Kind.ACT, "Typing your prompt in ${app.label}…")
 
@@ -1054,8 +1136,34 @@ object NaturalCommandExecutor {
         if (query != null && query in SELF_QUERIES) {
             return StepOutcome(false, "Main khud ko band nahi karungi — rukna hai to \"ruk jao\" bolo.")
         }
-        val service = AuraAccessibilityService.instance
-            ?: return permissionRequired("app band karne")
+        val service = AuraAccessibilityService.instance ?: run {
+            // No recents swipe without the service, but Home always works:
+            // leave the app, say plainly it may still run in background.
+            val label = when {
+                query == null -> "ye app"
+                else -> when (val r = AppCapabilityRegistry.shared(context).resolve(query)) {
+                    is AppResolution.Found -> r.app.label
+                    is AppResolution.Ambiguous ->
+                        r.candidates.firstOrNull()?.label ?: query
+                    AppResolution.NotInstalled -> return StepOutcome(
+                        false,
+                        "\"$query\" naam ka koi app is phone mein installed nahi hai, " +
+                            "band karne ko kuch nahi.",
+                    )
+                }
+            }
+            return if (goHomeIntent(context)) {
+                status(AgentStatusRegistry.Kind.ACT, "Went home — close needs accessibility")
+                StepOutcome(
+                    true,
+                    "Home screen par bhej diya, lekin $label pakka band nahi hua — " +
+                        accessibilityGuidance("app band karne") +
+                        " Tab tak app background mein reh sakta hai.",
+                )
+            } else {
+                permissionRequired(context, "app band karne")
+            }
+        }
         val registry = AppCapabilityRegistry.shared(context)
         val app: RegisteredApp? = when {
             query != null -> when (val resolution = registry.resolve(query)) {
@@ -1477,7 +1585,7 @@ object NaturalCommandExecutor {
 
     private suspend fun scroll(context: Context, down: Boolean, what: String): StepOutcome {
         val service = AuraAccessibilityService.instance
-            ?: return permissionRequired("scroll karne")
+            ?: return permissionRequired(context, "scroll karne")
         status(AgentStatusRegistry.Kind.ACT, if (down) "Next…" else "Previous…")
         val before = screenSignature(service)
         val ok = runCatching { service.scrollAwait(if (down) "down" else "up") }.getOrDefault(false)
@@ -1501,7 +1609,7 @@ object NaturalCommandExecutor {
 
     private suspend fun back(context: Context): StepOutcome {
         val service = AuraAccessibilityService.instance
-            ?: return permissionRequired("back jaane")
+            ?: return permissionRequired(context, "back jaane")
         status(AgentStatusRegistry.Kind.NAV, "Going back…")
         val beforePackage = foregroundPackage()
         val beforeSignature = screenSignature(service)
@@ -1529,8 +1637,21 @@ object NaturalCommandExecutor {
     }
 
     private suspend fun home(context: Context): StepOutcome {
-        val service = AuraAccessibilityService.instance
-            ?: return permissionRequired("home jaane")
+        val service = AuraAccessibilityService.instance ?: run {
+            // Home needs no service — the launcher intent always works.
+            // Issued = success; without the service there is no foreground
+            // read to verify with, and that is said.
+            return if (goHomeIntent(context)) {
+                status(AgentStatusRegistry.Kind.ACT, "Went home (accessibility off)")
+                StepOutcome(
+                    true,
+                    "Home screen par bhej diya. Accessibility off hai, isliye screen " +
+                        "par verify nahi kar payi.",
+                )
+            } else {
+                permissionRequired(context, "home jaane")
+            }
+        }
         val before = foregroundPackage()
         status(AgentStatusRegistry.Kind.NAV, "Going home…")
         val ok = runCatching { service.performHomeResult() }.getOrDefault(false)
@@ -1568,14 +1689,8 @@ object NaturalCommandExecutor {
                     "nahi ho sakta — API 28+ chahiye.",
             )
         }
-        val service = AuraAccessibilityService.instance ?: run {
-            status(AgentStatusRegistry.Kind.HOLD, "Permission required — accessibility is off")
-            return StepOutcome(
-                false,
-                "Screen lock karne ke liye Aura ki accessibility service on karni padegi — " +
-                    "abhi wo off hai, isliye lock nahi kiya.",
-            )
-        }
+        val service = AuraAccessibilityService.instance
+            ?: return permissionRequired(context, "screen lock karne")
         status(AgentStatusRegistry.Kind.ACT, "Locking screen…")
         val ok = runCatching { service.performLockResult() }.getOrDefault(false)
         if (!ok) {
@@ -1636,13 +1751,94 @@ object NaturalCommandExecutor {
 
     // --- helpers -------------------------------------------------------------
 
-    private fun permissionRequired(what: String): StepOutcome {
+    private val ACCESSIBILITY_STEPS =
+        "Installed apps → AURA → ON karo, phir dobara bolo"
+
+    /**
+     * Accessibility-off is guidance, not a dead end: open the exact system
+     * page (same route FeatureCommands uses) and say the steps. Only claim
+     * the page opened when the launcher says it did; otherwise the steps
+     * carry the full path in text.
+     */
+    private fun permissionRequired(context: Context, what: String): StepOutcome {
         status(AgentStatusRegistry.Kind.HOLD, "Permission required — accessibility is off")
+        val permission = PermissionRegistry.byId("accessibility")
+        val opened = permission != null &&
+            openPermissionSystemPage(context, permission, onScreenCapture = {})
         return StepOutcome(
             false,
-            "$what ke liye Aura ki accessibility service on karni padegi — abhi wo off hai.",
+            if (opened) {
+                "$what ke liye AURA ki accessibility service ON karni padegi — abhi " +
+                    "OFF hai. Settings page khol diya hai: $ACCESSIBILITY_STEPS."
+            } else {
+                "$what ke liye AURA ki accessibility service ON karni padegi — abhi " +
+                    "OFF hai, aur settings page khul nahi paya. Khud jao: Settings → " +
+                    "Accessibility → $ACCESSIBILITY_STEPS."
+            },
         )
     }
+
+    /**
+     * Guidance WITHOUT opening settings — for partial successes where an
+     * app was just opened and yanking the user into Settings would undo
+     * the part that worked. The offer routes back through SetupPermissions.
+     */
+    private fun accessibilityGuidance(what: String): String =
+        "$what ke liye accessibility service chahiye — abhi OFF hai. Bolo " +
+            "\"permission theek karo\", main settings page khol dungi " +
+            "($ACCESSIBILITY_STEPS)."
+
+    /**
+     * "Setup poora karo": read the live Tier-1 registry, name what is
+     * actually missing, and open the first missing permission's page.
+     * Nothing missing = said plainly, no page opened.
+     */
+    private fun setupPermissions(context: Context): StepOutcome {
+        val missing = PermissionRegistry.tier1
+            .filter { !PermissionRegistry.isGrantedSafe(it, context) }
+        if (missing.isEmpty()) {
+            status(AgentStatusRegistry.Kind.DONE, "Setup complete — all core permissions on")
+            return StepOutcome(
+                true,
+                "Setup poora hai — saari core permissions ON hain, kuch missing nahi hai.",
+            )
+        }
+        val names = missing.joinToString(", ") { it.title }
+        val first = missing.first()
+        val opened = openPermissionSystemPage(context, first, onScreenCapture = {})
+        status(
+            AgentStatusRegistry.Kind.HOLD,
+            "Setup: ${missing.size} permission(s) missing — ${first.title}",
+        )
+        val steps = if (first.id == "accessibility") {
+            " Wahan $ACCESSIBILITY_STEPS."
+        } else {
+            " Wahan ${first.title} ON karke wapas aao."
+        }
+        return StepOutcome(
+            true,
+            if (opened) {
+                "Setup mein ye missing hai: $names. Pehle ${first.title} ka settings " +
+                    "page khol diya hai.$steps Baaki ke liye phir \"setup poora karo\" bolo."
+            } else {
+                "Setup mein ye missing hai: $names. ${first.title} ka settings page " +
+                    "khul nahi paya — Settings → Check Permissions se ON kar do, " +
+                    "phir \"setup poora karo\" bolo."
+            },
+        )
+    }
+
+    /**
+     * Home without accessibility: the launcher intent Android always
+     * honours. True only when the intent was actually issued.
+     */
+    private fun goHomeIntent(context: Context): Boolean = runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }.isSuccess
 
     private fun foregroundPackage(): String? = runCatching {
         AuraAccessibilityService.instance?.rootInActiveWindow?.packageName?.toString()
