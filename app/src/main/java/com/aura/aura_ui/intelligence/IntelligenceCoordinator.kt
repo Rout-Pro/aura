@@ -351,6 +351,8 @@ object IntelligenceCoordinator {
     }
 
     private fun postNotification(context: Context, suggestion: PredictiveSuggestion): Boolean {
+        // Settings → Notifications OFF means no suggestion alerts.
+        if (!com.aura.aura_ui.data.preferences.ThemeManager.notificationsEnabled(context)) return false
         val nm = NotificationManagerCompat.from(context)
         if (!nm.areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
