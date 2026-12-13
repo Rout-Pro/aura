@@ -78,7 +78,7 @@ fun ModelManagerScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     EcoBody(
-                        "Usage and limits belong to your own provider account — AURA " +
+                        "Usage and limits belong to your own provider account — Iris " +
                             "cannot see your quota, so it never invents a number.",
                         dim = true,
                     )
