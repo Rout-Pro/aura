@@ -54,6 +54,9 @@ class UITreeExtractor(private val service: AccessibilityService) {
          * than every value in a lower one. Far above [WALK_CEILING] nodes per window.
          */
         private const val PAINT_WINDOW_STRIDE = 1_000_000L
+
+        /** Node budget for one findNodesByText search across all windows. */
+        private const val MAX_FIND_NODES = 4_000
     }
 
     /** The next paint-order value in the window being walked; see [UIElementData.paint]. */
@@ -90,7 +93,18 @@ class UITreeExtractor(private val service: AccessibilityService) {
      */
     private val offscreenText = LinkedHashSet<String>()
 
-    fun extract(): Extraction {
+    /**
+     * Serialises walks: [paintNext], [offscreenText] and the walk screen
+     * size are per-walk mutable state, and extract() is called from the
+     * agent lane, commentary and describe paths on different dispatchers.
+     * Two interleaved walks corrupted paint order and each other's
+     * offscreen text.
+     */
+    private val extractLock = Any()
+
+    fun extract(): Extraction = synchronized(extractLock) { extractLocked() }
+
+    private fun extractLocked(): Extraction {
         val elements = mutableListOf<UIElementData>()
         val stats = WalkStats()
         screenSizePx().let { (w, h) -> walkScreenW = w; walkScreenH = h }
@@ -168,8 +182,11 @@ class UITreeExtractor(private val service: AccessibilityService) {
                 return emptyList()
             }
 
-            val activeWindowId = service.rootInActiveWindow?.windowId
+            val activeRoot = service.rootInActiveWindow
+            val activeWindowId = activeRoot?.windowId
                 ?: WindowRootSelection.UNDEFINED_WINDOW_ID
+            @Suppress("DEPRECATION")
+            activeRoot?.recycle()
 
             // id -> root, for the windows that actually yielded one.
             val rootsById = LinkedHashMap<Int, AccessibilityNodeInfo>()
@@ -201,6 +218,10 @@ class UITreeExtractor(private val service: AccessibilityService) {
             }
 
             val chosen = WindowRootSelection.select(descriptors, activeWindowId, ownPackage)
+            windows.forEach {
+                @Suppress("DEPRECATION")
+                runCatching { it.recycle() }
+            }
             AgentLogger.UI.d("📱 ${windows.size} windows, walking ${chosen.size}: $chosen")
 
             // Recycle the roots we are not walking — they were only fetched to read
@@ -413,12 +434,39 @@ class UITreeExtractor(private val service: AccessibilityService) {
         }
     }
 
+    /**
+     * Nodes whose text/description contains [text] (case-insensitive),
+     * across ALL windows (dialogs/sheets are sibling windows — searching
+     * only the active window made dialog buttons unfindable), bounded in
+     * depth and count so a pathological tree cannot stack-overflow or
+     * spin. Blank text matches nothing (contains("") matched everything).
+     * Callers own the returned nodes.
+     */
     fun findNodesByText(text: String): List<AccessibilityNodeInfo> {
+        val needle = text.trim().lowercase(Locale.ROOT)
+        if (needle.isEmpty()) return emptyList()
         val matchingNodes = mutableListOf<AccessibilityNodeInfo>()
+        val budget = intArrayOf(MAX_FIND_NODES)
         try {
-            val rootNode = service.rootInActiveWindow
-            if (rootNode != null) {
-                findNodesByTextRecursive(rootNode, text.lowercase(Locale.ROOT), matchingNodes)
+            val roots = mutableListOf<AccessibilityNodeInfo>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                val windows = runCatching { service.windows }.getOrNull().orEmpty()
+                for (window in windows) {
+                    runCatching { window.root }.getOrNull()?.let { roots += it }
+                    @Suppress("DEPRECATION")
+                    runCatching { window.recycle() }
+                }
+            }
+            if (roots.isEmpty()) {
+                service.rootInActiveWindow?.let { roots += it }
+            }
+            for (root in roots) {
+                findNodesByTextRecursive(root, needle, matchingNodes, 0, budget)
+                if (root !in matchingNodes) {
+                    @Suppress("DEPRECATION")
+                    root.recycle()
+                }
+                if (budget[0] <= 0) break
             }
         } catch (e: Exception) {
             AgentLogger.UI.e("Error finding nodes by text", e)
@@ -430,7 +478,11 @@ class UITreeExtractor(private val service: AccessibilityService) {
         node: AccessibilityNodeInfo,
         searchText: String,
         results: MutableList<AccessibilityNodeInfo>,
+        depth: Int,
+        budget: IntArray,
     ) {
+        if (depth > MAX_DEPTH || budget[0] <= 0) return
+        budget[0]--
         try {
             // A password field is findable by its label, never by its value.
             val isPassword = runCatching { node.isPassword }.getOrDefault(false)
@@ -444,9 +496,12 @@ class UITreeExtractor(private val service: AccessibilityService) {
             }
 
             for (i in 0 until node.childCount) {
-                val child = node.getChild(i)
-                if (child != null) {
-                    findNodesByTextRecursive(child, searchText, results)
+                if (budget[0] <= 0) break
+                val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
+                findNodesByTextRecursive(child, searchText, results, depth + 1, budget)
+                if (child !in results) {
+                    @Suppress("DEPRECATION")
+                    child.recycle()
                 }
             }
         } catch (e: Exception) {
@@ -579,42 +634,70 @@ class UITreeExtractor(private val service: AccessibilityService) {
      * Is a password field visible right now? Bounded DFS over the active
      * window — the capture gate asks this before every screenshot, so it
      * must stay far cheaper than the capture itself. The cap fails SAFE:
-     * a tree too large to scan within the budget is reported as "password
-     * present" only when a field was actually seen; unseen is not invented.
-     * (A password field deeper than the cap in a pathological tree could
-     * be missed here — the full extraction still masks it, and the
-     * describe path checks the extracted elements, not this scan.)
+     * a tree too large to finish scanning within the budget is reported
+     * as "password present", so capture refuses rather than risk framing
+     * a password field the scan never reached.
      */
-    fun hasPasswordField(maxNodes: Int = 600): Boolean {
-        val root = runCatching { service.rootInActiveWindow }.getOrNull() ?: return false
+    fun hasPasswordField(maxNodes: Int = 2_000): Boolean {
+        // ALL windows: a password field in a dialog/sheet window is still a
+        // password screen, and scanning only the active window left the
+        // capture gate open for exactly that case.
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            val windows = runCatching { service.windows }.getOrNull().orEmpty()
+            for (window in windows) {
+                runCatching { window.root }.getOrNull()?.let { roots += it }
+                @Suppress("DEPRECATION")
+                runCatching { window.recycle() }
+            }
+        }
+        if (roots.isEmpty()) {
+            runCatching { service.rootInActiveWindow }.getOrNull()?.let { roots += it }
+        }
+        if (roots.isEmpty()) return false
+
         var visited = 0
+        var truncated = false
         val stack = ArrayDeque<AccessibilityNodeInfo>()
-        stack.addLast(root)
+        roots.forEach { stack.addLast(it) }
         var found = false
-        while (stack.isNotEmpty() && visited < maxNodes) {
+        while (stack.isNotEmpty()) {
+            if (visited >= maxNodes) {
+                truncated = true
+                break
+            }
             val node = stack.removeLast()
             visited++
             if (runCatching { node.isPassword }.getOrDefault(false)) {
                 found = true
+                if (node !in roots) {
+                    @Suppress("DEPRECATION")
+                    node.recycle()
+                }
                 break
             }
             for (i in 0 until node.childCount) {
                 runCatching { node.getChild(i) }.getOrNull()?.let { stack.addLast(it) }
             }
-            if (node !== root) {
+            if (node !in roots) {
                 @Suppress("DEPRECATION")
                 node.recycle()
             }
         }
         while (stack.isNotEmpty()) {
             val leftover = stack.removeLast()
-            if (leftover !== root) {
+            if (leftover !in roots) {
                 @Suppress("DEPRECATION")
                 leftover.recycle()
             }
         }
-        @Suppress("DEPRECATION")
-        root.recycle()
-        return found
+        roots.forEach {
+            @Suppress("DEPRECATION")
+            it.recycle()
+        }
+        // Fail SAFE: a tree too large to finish scanning is treated as
+        // password-present for capture purposes. Blocking one screenshot
+        // beats framing a password the scan never reached.
+        return found || truncated
     }
 }
