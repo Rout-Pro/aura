@@ -28,6 +28,13 @@ data class RunningTask(val label: String, val lastProgress: String? = null)
 data class AuraStateSnapshot(
     val foregroundApp: String? = null,
     val screenName: String? = null,
+    /**
+     * What is actually ON the screen (headline, texts, buttons — password
+     * values never included), from the Screen Vision System's debounced
+     * content layer. Only rendered while fresh: see [screenSummaryAtMs].
+     */
+    val screenSummary: String? = null,
+    val screenSummaryAtMs: Long = 0L,
     val browserPage: String? = null,
     val runningTask: RunningTask? = null,
     /** A task that was interrupted and could still be picked up. */
@@ -46,11 +53,18 @@ data class AuraStateSnapshot(
      * Order is deliberate and load-bearing: where the user is comes first because models read the
      * top of a block most reliably, and that is the fact most likely to change the right answer.
      */
-    fun renderForBrainLane(): String? {
+    fun renderForBrainLane(nowMs: Long = System.currentTimeMillis()): String? {
         val lines = buildList {
             foregroundApp?.let { app ->
                 add(if (screenName != null) "They are in $app, on \"$screenName\"." else "They are in $app.")
             }
+            // Realtime screen content, quoted only while it is still the
+            // screen that exists. A summary older than the freshness window
+            // is omitted rather than risking the brain describing a screen
+            // the user already left — it can ask for a fresh look instead.
+            screenSummary?.takeIf {
+                screenSummaryAtMs > 0L && nowMs - screenSummaryAtMs <= SCREEN_SUMMARY_FRESH_MS
+            }?.let { add("On screen now: $it") }
             browserPage?.let { add("A browser window is open on $it.") }
             runningTask?.let { task ->
                 val progress = task.lastProgress?.let { " ($it)" }.orEmpty()
@@ -92,5 +106,8 @@ data class AuraStateSnapshot(
     private companion object {
         /** At or below this, and off the charger, it is worth mentioning unprompted. */
         const val LOW_BATTERY_PERCENT = 20
+
+        /** Screen content older than this is not quoted as current. */
+        const val SCREEN_SUMMARY_FRESH_MS = 30_000L
     }
 }
