@@ -89,7 +89,9 @@ object LiquidGlass {
         colors = listOf(
             Color(0x1CFFFFFF), // white 11%
             Color(0x0BFFFFFF), // white ~4.5%
-            Color(0x11FFFFFF), // white ~6.5%
+            // Slightly darker than the old 6.5%: folds in the bottom shade
+            // the glass modifier used to paint as a third full-card rect.
+            Color(0x0DFFFFFF), // white ~5%
         ),
     )
 
@@ -113,7 +115,7 @@ fun Modifier.liquidGlass(
 ): Modifier = this
     .clip(shape)
     .background(if (strong) LiquidGlass.strongBrush else LiquidGlass.cardBrush)
-    // drawWithCache: the three brushes depend only on size, so they are
+    // drawWithCache: the two brushes depend only on size, so they are
     // built once per size instead of on every draw (scrolling glass cards
     // redraw constantly; brush/shader allocation there is pure waste).
     .drawWithCache {
@@ -134,16 +136,13 @@ fun Modifier.liquidGlass(
             start = Offset(0f, 0f),
             end = Offset(size.width, size.height),
         )
-        // Soft shade pooling at the bottom edge gives the glass depth.
-        val shadeBrush = Brush.verticalGradient(
-            colors = listOf(Color.Transparent, Color(0x14000000)),
-            startY = size.height * 0.72f,
-            endY = size.height,
-        )
         onDrawBehind {
+            // Two full-card rects (sheen + sweep). The old third rect — a
+            // soft black shade pooling at the bottom edge — is folded into
+            // cardBrush's darker final stop, so the depth reads the same
+            // with one less full-card gradient pass per card per frame.
             drawRect(brush = sheenBrush)
             drawRect(brush = sweepBrush)
-            drawRect(brush = shadeBrush)
             // Crisp 1px light line right on the top edge.
             drawLine(
                 color = Color(0x33FFFFFF),
@@ -290,7 +289,7 @@ fun GlassActionButton(
             horizontalArrangement = Arrangement.Center,
         ) {
             if (icon != null) {
-                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(17.dp))
+                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(com.aura.aura_ui.ui.theme.Mono.IconRow))
                 Spacer(Modifier.size(7.dp))
             }
             Text(
@@ -410,7 +409,7 @@ fun GlassIconWell(
             imageVector = icon,
             contentDescription = null,
             tint = if (danger) LiquidGlass.Danger else tint,
-            modifier = Modifier.size(19.dp),
+            modifier = Modifier.size(com.aura.aura_ui.ui.theme.Mono.IconRow),
         )
     }
 }
