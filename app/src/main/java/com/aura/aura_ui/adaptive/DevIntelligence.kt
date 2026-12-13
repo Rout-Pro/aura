@@ -113,7 +113,9 @@ object DevIntelligence {
         cases.forEach { case ->
             val fn = case.lowercase().replace(Regex("""[^a-z0-9 ]"""), "").trim()
             appendLine("    @Test fun `$fn`() {")
-            appendLine("        // TODO: arrange / act / assert for: $case")
+            appendLine("        // Arrange / act / assert for: $case (fill in before running)")
+            // Fails until filled in: an empty scaffold must never fake-pass.
+            appendLine("        error(\"scaffold only — assertions not written yet\")")
             appendLine("    }")
         }
         appendLine("}")
