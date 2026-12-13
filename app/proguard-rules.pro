@@ -107,3 +107,32 @@
 # no runtime behaviour and keeps nothing extra.
 -dontwarn com.sun.nio.file.**
 -dontwarn java.lang.management.**
+
+# --- v15 additions: manifest components added after the 2026-12-07 audit ---
+# (QS tile, Remote SMS receivers/service, routine alarm receiver — all in
+# AndroidManifest.xml; AGP keeps manifest components, belt-and-suspenders
+# like the block above. NOTE: R8/minify stays OFF in build.gradle.kts until
+# these rules are proven on a real device — do not enable from here.)
+-keep class com.aura.aura_ui.services.AuraTileService { *; }
+-keep class com.aura.aura_ui.sms.SmsReceiver { *; }
+-keep class com.aura.aura_ui.sms.SmsStatusReceiver { *; }
+-keep class com.aura.aura_ui.sms.RemoteSmsRetryReceiver { *; }
+-keep class com.aura.aura_ui.sms.BootReceiver { *; }
+-keep class com.aura.aura_ui.sms.TelegramCommandService { *; }
+-keep class com.aura.aura_ui.intelligence.RoutineReceiver { *; }
+
+# --- WorkManager workers (instantiated by class name from the work DB;
+# WorkManager ships consumer rules for its own classes, but the app's
+# worker subclasses must keep their (Context, WorkerParameters) ctor) ---
+-keep class * extends androidx.work.ListenableWorker {
+    <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class com.aura.aura_ui.agent.memory.MemoryConsolidationWorker { *; }
+-keep class com.aura.aura_ui.mcp.log.McpLogCleanupWorker { *; }
+-keep class com.aura.aura_ui.intelligence.IntelligenceWorker { *; }
+
+# --- Koog agents (ai.koog:koog-agents; heavy reflection/serialization in
+# the agent graph + tool registry — keep whole until a staged R8 pass can
+# prove narrower rules on-device) ---
+-keep class ai.koog.** { *; }
+-dontwarn ai.koog.**
