@@ -41,7 +41,8 @@ private fun Server.registerLaunchApp(bridge: DeviceBridge, deepLinks: DeepLinkBr
         description = "Open an installed app by name (app_name, e.g. \"Amazon\") or package_name. If the name " +
             "is ambiguous, the error lists candidates — call again with the right package_name. If " +
             "the app is already on screen it returns already_foreground and leaves the screen as it " +
-            "is; that is success. force restarts it at its home screen — only when the user asked.",
+            "is; that is success. force restarts it at its home screen — only when the user asked. " +
+            "Needs no accessibility or readable screen; success means the app is open.",
         inputSchema = ToolSchema(
             properties = JsonObject(
                 mapOf(
