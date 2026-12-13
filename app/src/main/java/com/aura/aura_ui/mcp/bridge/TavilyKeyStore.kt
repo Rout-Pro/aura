@@ -38,13 +38,11 @@ class TavilyKeyStore(context: Context) {
     /** Returns the stored key, or null if the user has not configured one. */
     fun getApiKey(): String? = prefs.getString(KEY_TAVILY, null)?.takeIf { it.isNotBlank() }
 
-    fun setApiKey(value: String) {
-        prefs.edit().putString(KEY_TAVILY, value.trim()).apply()
-    }
+    /** Synchronous commit: a saved key must survive an immediate process kill. */
+    fun setApiKey(value: String): Boolean =
+        prefs.edit().putString(KEY_TAVILY, value.trim()).commit()
 
-    fun clear() {
-        prefs.edit().remove(KEY_TAVILY).apply()
-    }
+    fun clear(): Boolean = prefs.edit().remove(KEY_TAVILY).commit()
 
     fun isConfigured(): Boolean = !getApiKey().isNullOrBlank()
 
