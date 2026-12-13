@@ -48,6 +48,7 @@ import com.aura.aura_ui.accessibility.gesture.GestureType
 import com.aura.aura_ui.accessibility.gesture.SemanticClicker
 import com.aura.aura_ui.accessibility.gesture.SemanticFallbackPolicy
 import com.aura.aura_ui.accessibility.gesture.SwipeDirection
+import com.aura.aura_ui.data.preferences.ScreenVisionStore
 import com.aura.aura_ui.data.preferences.ThemeManager
 import com.aura.aura_ui.network.ConnectionManager
 import com.aura.aura_ui.utils.AgentLogger
@@ -253,6 +254,10 @@ class AuraAccessibilityService : AccessibilityService() {
 
         instance = this
 
+        // Screen Vision switch: the capture gate reads it in this service,
+        // which may start before any Compose screen hydrates preferences.
+        ScreenVisionStore.hydrate(this)
+
         // Keyboard starts in AUTO mode so the user can type normally when not
         // automating.  dismissKeyboard() switches to SHOW_MODE_HIDDEN on demand
         // during automation, and restoreKeyboard() switches back to AUTO when the
@@ -439,6 +444,117 @@ class AuraAccessibilityService : AccessibilityService() {
     /** Package name → human label. Window changes are frequent; PackageManager lookups are not free. */
     private val appLabelCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    private fun appLabelFor(packageName: String): String =
+        appLabelCache.getOrPut(packageName) {
+            runCatching {
+                packageManager.getApplicationLabel(
+                    packageManager.getApplicationInfo(packageName, 0),
+                ).toString()
+            }.getOrDefault(packageName)
+        }
+
+    /**
+     * Screen Vision System, event layer: keep [LiveScreenTracker] fresh on
+     * meaningful screen changes only. Structural/semantic classification is
+     * [com.aura.mcp.cache.ScreenActivity]'s — the same one perception-cache
+     * invalidation uses — so ambient churn (scrolls, animations) never wakes
+     * this, no tree is walked per event, and the notificationTimeout=75
+     * anti-flood fix is untouched. The debounced content summary is
+     * scheduled from here, at most once per settle window.
+     */
+    private fun feedLiveScreen(event: AccessibilityEvent, eventPackageName: String) {
+        if (eventPackageName.isBlank() || eventPackageName == packageName) return
+        if (!RestrictedAppAccessibilityGate.meansAppOnScreen(event.eventType)) return
+        val changeClass = com.aura.mcp.cache.ScreenActivity.classify(
+            event.eventType,
+            event.contentChangeTypes,
+        )
+        if (changeClass == com.aura.mcp.cache.ScreenActivity.Class.AMBIENT) return
+        val structural = changeClass == com.aura.mcp.cache.ScreenActivity.Class.STRUCTURAL
+        val title = if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            event.text.firstOrNull()?.toString()?.takeIf { it.isNotBlank() }
+        } else {
+            LiveScreenTracker.current().windowTitle
+                ?.takeIf { LiveScreenTracker.current().packageName == eventPackageName }
+        }
+        // Restricted lookup only when the package actually changed — the
+        // per-event hot path stays a couple of comparisons.
+        val restricted = if (LiveScreenTracker.current().packageName == eventPackageName) {
+            LiveScreenTracker.current().restricted
+        } else {
+            com.aura.aura_ui.mcp.AppRestrictedApps.get(this).entryFor(eventPackageName) != null ||
+                com.aura.mcp.server.SensitivePolicy.screenPackage(eventPackageName) is
+                com.aura.mcp.server.SensitivePolicy.Decision.Block
+        }
+        LiveScreenTracker.onScreenEvent(
+            packageName = eventPackageName,
+            appLabel = appLabelFor(eventPackageName),
+            windowTitle = title,
+            restricted = restricted,
+            structural = structural,
+            nowMs = System.currentTimeMillis(),
+        )
+        if (structural) scheduleScreenSummaryRefresh()
+    }
+
+    private var screenSummaryJob: Job? = null
+
+    /**
+     * Content layer of the realtime screen: after the screen settles,
+     * summarise it once (tree only, password-masked, restricted apps
+     * excluded) so conversation grounding quotes current content, not a
+     * stale app name. Coalesced — a burst of structural events cancels and
+     * re-arms the same job — and rate-limited by
+     * [LiveScreenTracker.summaryRefreshDue]. Skipped while the display is
+     * off: nobody is looking at that screen.
+     */
+    private fun scheduleScreenSummaryRefresh() {
+        val power = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (power?.isInteractive == false) return
+        screenSummaryJob?.cancel()
+        screenSummaryJob = serviceScope.launch {
+            delay(LiveScreenTracker.SUMMARY_SETTLE_MS)
+            var state = LiveScreenTracker.current()
+            if (!LiveScreenTracker.summaryRefreshDue(
+                    state, packageName, System.currentTimeMillis(),
+                )
+            ) {
+                // Not due may only mean "summarised <2s ago, then the screen
+                // moved". Wait out the rate limit and re-check once, so the
+                // summary still catches up without a polling loop.
+                delay(LiveScreenTracker.MIN_SUMMARY_INTERVAL_MS)
+                state = LiveScreenTracker.current()
+                if (!LiveScreenTracker.summaryRefreshDue(
+                        state, packageName, System.currentTimeMillis(),
+                    )
+                ) {
+                    return@launch
+                }
+            }
+            val description = withContext(Dispatchers.Default) {
+                runCatching {
+                    val extraction = uiTreeExtractor.extract()
+                    val (pkg, _) = uiTreeExtractor.getCurrentApp()
+                    if (pkg.isBlank() || pkg != state.packageName) {
+                        null
+                    } else {
+                        ScreenSummary.describe(
+                            elements = extraction.elements,
+                            packageName = pkg,
+                            appLabel = state.appLabel,
+                            capturedAtMs = System.currentTimeMillis(),
+                        )
+                    }
+                }.getOrNull()
+            } ?: return@launch
+            LiveScreenTracker.onSummary(description)
+            com.aura.aura_ui.agent.state.AuraStateStore.onScreenSummary(
+                description.modelSummary(),
+                description.capturedAtMs,
+            )
+        }
+    }
+
     /**
      * Publish "which app is the user in, and what screen" to [com.aura.aura_ui.agent.state.AuraStateStore].
      *
@@ -598,6 +714,10 @@ class AuraAccessibilityService : AccessibilityService() {
                     RestrictedAppAccessibilityGate.onPackageSeen(this, eventPackageName, it.eventType)
                 }
             }
+
+            // Realtime screen context (Screen Vision System). Before the
+            // isAuraAppActive early-return: foreign screens are the point.
+            if (!isAura) feedLiveScreen(it, eventPackageName)
 
             if (it.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 AgentLogger.Auto.d("Window changed: $eventPackageName, isAuraAppActive: $isAuraAppActive")
@@ -1968,6 +2088,26 @@ class AuraAccessibilityService : AccessibilityService() {
      * all and callers degrade to UI-tree-only perception.
      */
     suspend fun captureScreenshot(): AccessibilityShot {
+        // Screen Vision policy gate — the single capture entry point is
+        // also the single refusal point. No caller (agent perception, run
+        // logger, legacy router, voice describe) may frame a restricted,
+        // banking/payment or password screen, or capture while the user
+        // has Screen Vision off in Settings. Judged on the screen that is
+        // foreground at capture time, not when the caller decided to look.
+        ScreenVisionStore.hydrate(this)
+        val foregroundPkg = uiTreeExtractor.getCurrentApp().first
+        val blockReason = ScreenVisionPolicy.captureBlockReason(
+            visionEnabled = ScreenVisionStore.enabled.value,
+            restrictedApp = foregroundPkg.isNotBlank() &&
+                com.aura.aura_ui.mcp.AppRestrictedApps.get(this).entryFor(foregroundPkg) != null,
+            sensitivePackage = com.aura.mcp.server.SensitivePolicy.screenPackage(foregroundPkg) is
+                com.aura.mcp.server.SensitivePolicy.Decision.Block,
+            passwordFieldPresent = uiTreeExtractor.hasPasswordField(),
+        )
+        if (blockReason != null) {
+            AgentLogger.Screen.w(blockReason)
+            return AccessibilityShot.Failed(blockReason, retryable = false)
+        }
         // `false` is not a lookup — the mirror is disabled, so whether a projection happens to
         // exist is irrelevant to the decision. route() pins this shut; see its KDoc.
         return when (AccessibilityCapturePolicy.route(mediaProjectionAvailable = false)) {
@@ -1978,6 +2118,22 @@ class AuraAccessibilityService : AccessibilityService() {
             )
         }
     }
+
+    /**
+     * "Screen par kya hai" — one fresh, policy-gated look at the screen as
+     * it is NOW (tree first; screenshot+OCR only when the picture is the
+     * question or the tree is too thin). See [ScreenVisionSystem].
+     */
+    suspend fun describeCurrentScreen(userAskedVision: Boolean = false): ScreenVisionResult =
+        ScreenVisionSystem.describe(this, userAskedVision)
+
+    /** Find a named element/text on the current screen, fresh. Tap + verify stay with the caller. */
+    suspend fun locateOnScreen(query: String): LocateResult =
+        ScreenVisionSystem.locate(this, query)
+
+    /** Verify an action really changed the screen. Null = cannot tell, never a guess. */
+    suspend fun verifyScreenChanged(beforeSignature: String): Boolean? =
+        ScreenVisionSystem.verifyChanged(this, beforeSignature)
 
     /**
      * Take AURA's own overlays off the glass for the duration of [block].
@@ -2130,6 +2286,8 @@ class AuraAccessibilityService : AccessibilityService() {
     }
 
     private fun cleanup() {
+        screenSummaryJob?.cancel()
+        LiveScreenTracker.reset()
         gestureInjector.cancelAll()
         // Always restore keyboard show-mode before tearing down — dismissKeyboard()
         // is called inline after every type gesture to suppress the IME during
