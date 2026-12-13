@@ -1,6 +1,7 @@
 package com.aura.aura_ui.presentation.screens.agent
 
 import com.aura.aura_ui.presentation.components.liquidGlass
+import com.aura.aura_ui.presentation.components.dockBottomClearance
 
 import com.aura.aura_ui.presentation.components.ambientGlow
 
@@ -113,6 +114,9 @@ fun ToolsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                bottom = dockBottomClearance(),
+            ),
         ) {
             itemsIndexed(visible, key = { _, t -> t.name }) { index, tool ->
                 val shape = groupedShape(index, visible.size)
