@@ -53,7 +53,7 @@ object SessionHtmlRenderer {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>$CSS</style><script>$JS</script></head><body>
 <div class="hdr">
-  <div class="title">AURA session log</div>
+  <div class="title">Iris session log</div>
   <div class="sub">${esc(sourceLabel)}${session.command?.let { " · " + esc(it) } ?: ""}</div>
   <div class="meta">${esc(stamp.format(started))}
     · ${fmtDuration(durationMs)}
@@ -96,7 +96,7 @@ ${blocks.joinToString("\n")}
     private fun utteranceBlock(u: Utterance): String {
         val who = when (u.speaker) {
             "user" -> "YOU"
-            "aura" -> "AURA"
+            "aura" -> "Iris"
             else -> "SYSTEM"
         }
         val cls = when {
