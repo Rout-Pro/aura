@@ -314,7 +314,7 @@ class MainActivity : FragmentActivity() {
         val requestScreenCapture = intent?.getBooleanExtra(EXTRA_REQUEST_SCREEN_CAPTURE, false) ?: false
         if (requestScreenCapture) {
             Log.i(TAG, "Screen capture permission request from overlay")
-            val requestSource = intent?.getStringExtra(EXTRA_REQUEST_SOURCE)
+            val requestSource = runCatching { intent?.getStringExtra(EXTRA_REQUEST_SOURCE) }.getOrNull()
             val finishAfterPermission =
                 intent?.getBooleanExtra(EXTRA_FINISH_AFTER_PERMISSION, requestSource != REQUEST_SOURCE_SETTINGS)
                     ?: (requestSource != REQUEST_SOURCE_SETTINGS)
@@ -672,7 +672,7 @@ class MainActivity : FragmentActivity() {
      * back stack.
      */
     private fun handleShortcut(intent: Intent?): Boolean {
-        return when (intent?.getStringExtra("shortcut")) {
+        return when (runCatching { intent?.getStringExtra("shortcut") }.getOrNull()) {
             "settings" -> {
                 Log.d(TAG, "Settings shortcut")
                 showingSettings = true
@@ -702,11 +702,19 @@ class MainActivity : FragmentActivity() {
     private fun handleMcpOAuthRedirect(intent: Intent?): Boolean {
         val data = intent?.data ?: return false
         if (data.scheme != "aura" || data.host != "mcp" || data.path != "/oauth") return false
+        // Shape checks before the coordinator sees it: no userinfo/fragment
+        // smuggling, bounded length (auth codes are short).
+        val raw = data.toString()
+        if (raw.length > 4_096 || data.userInfo != null || data.fragment != null) {
+            Log.w(TAG, "MCP OAuth redirect rejected: malformed callback URI")
+            return true
+        }
         val result = McpOAuthCoordinator.completeRedirect(data.toString())
         Log.i(
             TAG,
-            if (result.isSuccess) "MCP OAuth redirect captured for server '${result.getOrNull()?.serverId}'"
-            else "MCP OAuth redirect rejected: ${result.exceptionOrNull()?.message}",
+            // Never log the exception message: it can echo the auth code.
+            if (result.isSuccess) "MCP OAuth redirect captured"
+            else "MCP OAuth redirect rejected (${result.exceptionOrNull()?.javaClass?.simpleName})",
         )
         return true
     }
@@ -735,7 +743,7 @@ class MainActivity : FragmentActivity() {
         
         // Handle manual screen capture request from Settings
         if (intent.getBooleanExtra(EXTRA_REQUEST_SCREEN_CAPTURE, false)) {
-            val requestSource = intent.getStringExtra(EXTRA_REQUEST_SOURCE)
+            val requestSource = runCatching { intent.getStringExtra(EXTRA_REQUEST_SOURCE) }.getOrNull()
             val finishAfterPermission =
                 intent.getBooleanExtra(EXTRA_FINISH_AFTER_PERMISSION, requestSource != REQUEST_SOURCE_SETTINGS)
             Log.d(TAG, "Screen capture request via onNewIntent. source=$requestSource finishAfter=$finishAfterPermission")
