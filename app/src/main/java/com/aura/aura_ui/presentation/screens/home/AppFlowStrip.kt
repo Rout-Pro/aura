@@ -10,11 +10,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -42,6 +45,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -68,6 +72,7 @@ import com.aura.aura_ui.ui.theme.CapsuleScheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.ceil
 
 // ============================================================================
 // APP FLOW STRIP (v18) — the flowing row of the user's own apps, back on
@@ -78,10 +83,15 @@ import java.util.concurrent.ConcurrentHashMap
 //  - Icons are rasterised once per process (cache below), off the main
 //    thread, at the exact display size. A Home return paints complete on
 //    the first frame.
-//  - The list is duplicated once and translated as ONE layer: the offset
+//  - The list is tiled and translated as ONE layer: the offset
 //    Animatable is read only inside graphicsLayer, so a frame invalidates
 //    that layer's transform — no recomposition, no relayout, no redraw of
-//    the tiles themselves.
+//    the tiles themselves. The row uses requiredWidth (v22): a plain
+//    width() wider than the strip was coerced down to the strip's width
+//    by the parent constraints, so the layer's recorded bounds ended at
+//    the viewport edge and the tail of the loop drew as an empty gap
+//    before the strip restarted. Tiling also guarantees one period is
+//    never narrower than the viewport, however few apps there are.
 //  - The clock only advances while the strip is actually on screen
 //    (position checked in onGloballyPositioned into a plain field, never
 //    snapshot state), the activity is RESUMED, and no finger is down
@@ -161,7 +171,31 @@ internal fun flowAdvance(
     return next.coerceIn(0f, periodPx)
 }
 
-/** Process-level icon cache, shared shape with TrySayingApps' cache. */
+/**
+ * How many times the app list repeats inside ONE loop period so the
+ * period is never narrower than the viewport: with a period shorter
+ * than the strip, the wrap point would show empty space no matter how
+ * many copies follow. At least 1; a degenerate period/viewport is 1.
+ */
+internal fun flowTileRepeats(count: Int, pitchPx: Float, viewportPx: Float): Int {
+    val period = flowPeriodPx(count, pitchPx)
+    if (period <= 0f || viewportPx <= 0f) return 1
+    return ceil(viewportPx / period).toInt().coerceAtLeast(1)
+}
+
+/**
+ * How many period copies to lay out side by side so the strip stays
+ * covered at every offset in [0, period): the copies must span the
+ * viewport plus one full period of travel. Two when the period already
+ * covers the viewport (the common case), more only for a short period.
+ */
+internal fun flowCopiesNeeded(periodPx: Float, viewportPx: Float): Int {
+    if (periodPx <= 0f) return 1
+    if (viewportPx <= 0f) return 2
+    return ceil((viewportPx + periodPx) / periodPx).toInt().coerceAtLeast(2)
+}
+
+/** Process-level icon cache. */
 private object FlowIconCache {
     private val icons = ConcurrentHashMap<String, ImageBitmap>()
     fun icon(packageName: String, iconPx: Int): ImageBitmap? = icons["$packageName@$iconPx"]
@@ -263,7 +297,18 @@ fun AppFlowStrip(
 
     val animated = !reducedMotion && data.apps.size >= FLOW_MIN_ANIMATED
     val pitchPx = with(density) { FlowPitch.toPx() }
-    val periodPx = if (animated) flowPeriodPx(data.apps.size, pitchPx) else 0f
+    // Measured strip width: the tiling below needs it so one loop period
+    // is never narrower than the viewport (the empty-gap bug, v22). It
+    // is set once at first layout and only changes on rotation/resize.
+    var viewportPx by remember { mutableFloatStateOf(0f) }
+    val tileRepeats = if (animated) {
+        flowTileRepeats(data.apps.size, pitchPx, viewportPx)
+    } else {
+        1
+    }
+    val periodItems = data.apps.size * tileRepeats
+    val periodPx = if (animated) flowPeriodPx(periodItems, pitchPx) else 0f
+    val copies = flowCopiesNeeded(periodPx, viewportPx)
     val offset = remember { Animatable(0f) }
 
     LaunchedEffect(animated, resumed, periodPx) {
@@ -298,6 +343,7 @@ fun AppFlowStrip(
         modifier = modifier
             .fillMaxWidth()
             .height(if (collapsed) 0.dp else FlowStripHeight)
+            .onSizeChanged { viewportPx = it.width.toFloat() }
             .clipToBounds()
             .onGloballyPositioned { coords ->
                 val y = coords.positionInWindow().y
@@ -341,19 +387,27 @@ fun AppFlowStrip(
             animated -> {
                 Row(
                     modifier = Modifier
-                        .width(FlowPitch * (data.apps.size * 2))
+                        // requiredWidth, not width: width() is coerced to
+                        // the strip's own width by the parent constraints,
+                        // which clipped the layer's recorded bounds at the
+                        // viewport edge — the tail of the loop rendered as
+                        // an empty gap before restarting (v22 fix).
+                        .requiredWidth(FlowPitch * (periodItems * copies))
                         .graphicsLayer { translationX = -offset.value },
                 ) {
-                    // Two copies: when the offset wraps by one period the
-                    // second copy sits exactly where the first started.
-                    repeat(2) {
-                        data.apps.forEach { app ->
-                            FlowItem(
-                                cs = cs,
-                                app = app,
-                                icon = data.icons[app.packageName],
-                                onClick = { onAppTap(app) },
-                            )
+                    // Tiled copies: at every offset in [0, period) the
+                    // copies span viewport + period, so the wrap is
+                    // seamless — no empty gap, ever.
+                    repeat(copies) {
+                        repeat(tileRepeats) {
+                            data.apps.forEach { app ->
+                                FlowItem(
+                                    cs = cs,
+                                    app = app,
+                                    icon = data.icons[app.packageName],
+                                    onClick = { onAppTap(app) },
+                                )
+                            }
                         }
                     }
                 }
