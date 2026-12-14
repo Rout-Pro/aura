@@ -7,6 +7,8 @@ import android.media.AudioTrack
 import android.util.Log
 import com.aura.aura_ui.agent.conversation.CaptionReveal
 import com.aura.aura_ui.services.AgentStatusRegistry
+import com.aura.aura_ui.services.VoiceStatusRegistry
+import com.aura.aura_ui.services.pcmLevelRms
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
@@ -168,7 +170,22 @@ object PiperSpeaker {
         // onError never fired, wedging the caller in THINKING.
         var lastChunkAtMs = System.currentTimeMillis()
         val segments = ArrayList<PlaybackCaption.Segment>()
-        fun follow(t: AudioTrack) = publish(PlaybackCaption.at(full, segments, t.playbackHeadPosition))
+        // (startFrame, samples) per chunk, for the lip-sync level: the
+        // RMS is read at the playback head, so the character Orb's
+        // mouth follows the audio actually leaving the speaker, not
+        // the audio merely buffered ahead of it.
+        val playedChunks = ArrayList<Pair<Int, FloatArray>>()
+        fun follow(t: AudioTrack) {
+            publish(PlaybackCaption.at(full, segments, t.playbackHeadPosition))
+            val head = t.playbackHeadPosition
+            val chunk = playedChunks.lastOrNull { head >= it.first }
+            if (chunk != null) {
+                val window = (t.sampleRate / 20).coerceAtLeast(256) // ~50ms
+                VoiceStatusRegistry.setAudioLevel(
+                    pcmLevelRms(chunk.second, head - chunk.first, window),
+                )
+            }
+        }
         try {
             while (gen == generation.get()) {
                 val chunk = queue.poll(50, TimeUnit.MILLISECONDS)
@@ -207,6 +224,7 @@ object PiperSpeaker {
                     }
                 }
                 segments += PlaybackCaption.Segment(written, chunk.samples.size, offsets[segments.size], chunk.text.length)
+                playedChunks += written to chunk.samples
                 val slice = chunk.sampleRate * SLICE_MS / 1000
                 var offset = 0
                 while (offset < chunk.samples.size && gen == generation.get()) {
@@ -219,6 +237,8 @@ object PiperSpeaker {
             }
             return segments.isNotEmpty() && gen == generation.get()
         } finally {
+            // Speaking level back to silence: the Orb's mouth closes.
+            VoiceStatusRegistry.setAudioLevel(0f)
             out?.let {
                 if (track === it) track = null
                 runCatching { it.stop() }
