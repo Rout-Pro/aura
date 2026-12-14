@@ -175,6 +175,7 @@ fun VoiceSettingsScreen(modifier: Modifier = Modifier) {
         ) {
             item { LanguagePersonaSection(scheme) }
             item { HandsFreeSection(scheme) }
+            item { ListeningRangeSection(scheme) }
             item { QuickPanelTileSection(scheme) }
             item { AudioOutputSection(scheme) }
             item { VoiceOutputOrderSection(scheme) }
@@ -1487,6 +1488,90 @@ private fun OrderLine(number: String, title: String, subtitle: String, scheme: M
 }
 
 /** Wake word + continuous hands-free toggles, surfaced here as well as in Settings. */
+/**
+ * v23 listening range (approved preview, section 4): Near / Room /
+ * Across-the-room + mic sensitivity. Real effects only — VAD threshold
+ * scale, pause tolerance, recognizer silence extras and wake-word
+ * threshold (see ListeningRange). Android allows no mic gain knob, and
+ * the copy says so instead of promising magic.
+ */
+@Composable
+private fun ListeningRangeSection(scheme: MonoScheme) {
+    val context = LocalContext.current
+    val haptic = rememberHapticFeedback()
+    var range by remember {
+        mutableStateOf(com.aura.aura_ui.voice.ListeningRangePrefs.range(context))
+    }
+    var sensitivity by remember {
+        mutableStateOf(
+            com.aura.aura_ui.voice.ListeningRangePrefs.sensitivity(context).toFloat(),
+        )
+    }
+    Column {
+        MonoSectionLabel("Listening range", scheme)
+        MonoCardGroup(scheme) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "How far away your voice should still wake and reach Iris.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.textSecondary,
+                )
+                MonoSegmented(
+                    options = com.aura.aura_ui.voice.ListeningRange.entries.map { it.label },
+                    selectedIndex = range.ordinal,
+                    onSelect = { i ->
+                        haptic(AuraHapticType.LIGHT)
+                        range = com.aura.aura_ui.voice.ListeningRange.entries[i]
+                        com.aura.aura_ui.voice.ListeningRangePrefs.setRange(context, range)
+                    },
+                    scheme = scheme,
+                )
+                Text(
+                    range.blurb + when (range) {
+                        com.aura.aura_ui.voice.ListeningRange.NEAR ->
+                            " — normal sensitivity, fewest false wakes."
+                        com.aura.aura_ui.voice.ListeningRange.ROOM ->
+                            " — softer voices still count as speech."
+                        com.aura.aura_ui.voice.ListeningRange.ACROSS_ROOM ->
+                            " — maximum sensitivity with noise filtering, so a normal " +
+                                "speaking voice from the far side of the room still " +
+                                "reaches Iris. Best when the phone sits on a table " +
+                                "or charger."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.textSecondary,
+                )
+                SliderRow(
+                    label = "Mic sensitivity",
+                    valueText = "${sensitivity.toInt()}%",
+                    value = sensitivity,
+                    range = 0f..100f,
+                    scheme = scheme,
+                ) { v ->
+                    sensitivity = v
+                    com.aura.aura_ui.voice.ListeningRangePrefs
+                        .setSensitivity(context, v.toInt())
+                }
+                Text(
+                    "Fine-tune after choosing a range. Higher sensitivity hears " +
+                        "softer voices, but may also pick up TV or fan noise. " +
+                        "The wake word uses the new range next time it starts.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.textSecondary,
+                )
+            }
+        }
+        Hint(
+            "Far does not mean magic: Android does not let apps raise the mic " +
+                "gain, so this lowers how soft a voice Iris still treats as " +
+                "speech, waits longer through pauses, and wakes more easily. " +
+                "In a loud room or with music playing, moving closer will " +
+                "always work better. Your choice is saved.",
+            scheme,
+        )
+    }
+}
+
 @Composable
 private fun HandsFreeSection(scheme: MonoScheme) {
     val context = LocalContext.current
