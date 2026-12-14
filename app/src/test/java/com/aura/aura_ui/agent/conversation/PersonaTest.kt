@@ -391,5 +391,29 @@ class PersonaTest {
         assertTrue(pro.contains("you decline romantic or sexual roleplay"))
     }
 
+    @Test fun `v23 ruby answers naturally, rani gets raja, never formal`() {
+        val gf = Persona.modeInstruction(
+            PersonaMode.FEMALE, 0.6f, PersonaStyle.GF,
+        ).lowercase()
+        assertTrue(gf.contains("hamare raja kya bol rahe ho"))
+        assertTrue(gf.contains("never a formal or robotic reply"))
+        assertTrue(gf.contains("one caring question at a time"))
+        assertTrue(gf.contains("technical or serious switch"))
+        // Seema pakki: no explicit, never human, honest if asked.
+        assertTrue(gf.contains("nothing explicit or erotic, ever"))
+        assertTrue(gf.contains("never a real human"))
+        assertTrue(gf.contains("never guilt-trip"))
+    }
+
+    @Test fun `v23 r2 cue rule is in the base persona with honest identity`() {
+        val t = anonymous.lowercase()
+        assertTrue(t.contains("r2 command, the gaming companion cue"))
+        assertTrue(t.contains("never say the word r2 back"))
+        assertTrue(t.contains("never say ok, theek hai or samajh gayi"))
+        assertTrue(t.contains("suno na, mujhe medkit de do na please"))
+        assertTrue(t.contains("never a real"))
+        assertTrue(t.contains("girl or human"))
+    }
+
     private fun assertEquals(a: String, b: String) = org.junit.Assert.assertEquals(a, b)
 }
