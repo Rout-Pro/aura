@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -18,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
+import com.aura.aura_ui.R
 import com.aura.aura_ui.agent.conversation.PersonaStyle
 import com.aura.aura_ui.data.preferences.VoicePreferences
 import com.aura.aura_ui.presence.persona.PersonaCatalog
@@ -63,6 +66,8 @@ class IrisWallpaperService : WallpaperService() {
             )
         }
         private var backgroundShader: Shader? = null
+        private var characterBitmap: Bitmap? = null
+        private var characterBitmapCustom: Boolean? = null
 
         private val screenReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -204,7 +209,7 @@ class IrisWallpaperService : WallpaperService() {
             }
             val cy = h * 0.42f + sin(t * 1.4f) * bobAmp
             val style = WallpaperSetup.style(applicationContext)
-            val radius = min(w, h) * (if (style == WallpaperStyle.SIRI_ORB) 0.27f else 0.21f) *
+            val radius = min(w, h) * (when (style) { WallpaperStyle.LIVE_CHARACTER, WallpaperStyle.ORB_CHARACTER -> 0.30f; WallpaperStyle.SIRI_ORB -> 0.27f; else -> 0.21f }) *
                 (1f + when (status) {
                     AuraStatus.Listening -> level * 0.10f
                     AuraStatus.Speaking -> 0.03f * sin(t * 7f)
@@ -254,7 +259,11 @@ class IrisWallpaperService : WallpaperService() {
                 }
             }
 
-            if (style == WallpaperStyle.SIRI_ORB) {
+            if (style == WallpaperStyle.LIVE_CHARACTER) {
+                drawFullCharacter(canvas, w, h, status, level, t)
+            } else if (style == WallpaperStyle.ORB_CHARACTER) {
+                drawLiveCharacter(canvas, cx, cy, radius, status, level, t)
+            } else if (style == WallpaperStyle.SIRI_ORB) {
                 drawSiriOrb(canvas, cx, cy, radius, status, level, t)
             } else {
             // Glow, then the glass body in the persona accent.
@@ -306,6 +315,232 @@ class IrisWallpaperService : WallpaperService() {
                 },
                 cx, h * 0.755f, textPaint,
             )
+        }
+
+        private var fullBitmap: Bitmap? = null
+        private var fullBitmapCustom: Boolean? = null
+
+        /**
+         * v24 full-length live character: the photo the user sent
+         * (black background melts into the wallpaper), or his own
+         * picked photo when present. Gentle bob, hair/background glow,
+         * floating hearts, and a waveform + glow pulse from the real
+         * voice state while listening/speaking. Tasteful presentation;
+         * the photo is still, the life is the animation around her.
+         */
+        private fun drawFullCharacter(
+            canvas: Canvas,
+            w: Int,
+            h: Int,
+            status: AuraStatus,
+            level: Float,
+            t: Float,
+        ) {
+            val custom = WallpaperSetup.hasCustomPhoto(applicationContext)
+            if (fullBitmap == null || fullBitmapCustom != custom) {
+                fullBitmap = if (custom) {
+                    WallpaperSetup.loadCustomPhoto(applicationContext)
+                } else {
+                    null
+                } ?: runCatching {
+                    BitmapFactory.decodeResource(
+                        resources, R.drawable.iris_live_character,
+                    )
+                }.getOrNull()
+                fullBitmapCustom = custom
+            }
+            // Black base so the photo background melts into the screen.
+            paint.style = Paint.Style.FILL
+            paint.shader = null
+            paint.color = Color.BLACK
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+            val bmp = fullBitmap ?: return
+            val cx = w / 2f
+            val bob = sin(t * 1.3f) * h * 0.006f +
+                if (status == AuraStatus.Speaking) sin(t * 5f) * h * 0.002f else 0f
+            // Soft glow behind her, brighter while speaking.
+            val glowAlpha = when (status) {
+                AuraStatus.Speaking -> 120
+                AuraStatus.Listening -> 90
+                else -> 60
+            }
+            paint.shader = RadialGradient(
+                cx, h * 0.45f, w * 0.75f,
+                intArrayOf(
+                    Color.argb(glowAlpha, 255, 111, 174),
+                    Color.argb(glowAlpha / 2, 154, 107, 255),
+                    Color.TRANSPARENT,
+                ),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(cx, h * 0.45f, w * 0.75f, paint)
+            paint.shader = null
+            // Fit by height, centred; slight breathe scale.
+            val breathe = 1f + 0.008f * sin(t * 1.6f)
+            val scale = (h.toFloat() / bmp.height) * breathe
+            val dw = bmp.width * scale
+            val dh = bmp.height * scale
+            canvas.save()
+            canvas.rotate(sin(t * 0.9f) * 0.6f, cx, h * 0.5f)
+            canvas.drawBitmap(
+                bmp, null,
+                RectF(cx - dw / 2f, bob + (h - dh) / 2f, cx + dw / 2f, bob + (h + dh) / 2f),
+                paint,
+            )
+            canvas.restore()
+            // Floating hearts.
+            for (i in 0 until 9) {
+                val phase = i * 1.13f
+                val hx = cx + cos(t * 0.45f + phase) * w * 0.38f
+                val hy = h * 0.78f - ((t * 26f + i * 83f) % (h * 0.62f))
+                drawHeart(
+                    canvas, hx, hy, w * (0.014f + 0.005f * (i % 3)),
+                    Color.argb(190, 255, 111, 174),
+                )
+            }
+            // Waveform while listening/speaking, real audio level.
+            if (status == AuraStatus.Listening || status == AuraStatus.Speaking) {
+                val bars = 17
+                val barW = w * 0.012f
+                val gap = w * 0.02f
+                val totalW = bars * barW + (bars - 1) * gap
+                val baseY = h * 0.90f
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.strokeWidth = barW
+                paint.style = Paint.Style.STROKE
+                for (i in 0 until bars) {
+                    val wave = 0.35f + 0.65f * kotlin.math.abs(sin(t * 6f + i * 0.8f))
+                    val hgt = h * 0.012f + h * 0.05f * wave * (0.35f + level * 0.85f)
+                    paint.color = when (i % 3) {
+                        0 -> 0xFF3FD9F2.toInt()
+                        1 -> 0xFF9A6BFF.toInt()
+                        else -> 0xFFFF6FAE.toInt()
+                    }
+                    val x = cx - totalW / 2f + i * (barW + gap) + barW / 2f
+                    canvas.drawLine(x, baseY - hgt / 2f, x, baseY + hgt / 2f, paint)
+                }
+                paint.strokeCap = Paint.Cap.BUTT
+                paint.style = Paint.Style.FILL
+            }
+        }
+
+        /**
+         * v24 Live Character wallpaper (Maya-style): the approved Orb
+         * girl — or the user's own character photo when he has picked
+         * one — alive inside a glass globe on the home screen. Gentle
+         * bob and tilt, deep blush that pulses (strongest while
+         * speaking/shy moments), floating hearts, and a state ring from
+         * the real voice state. The photo itself is still; the life is
+         * the animation around her, said honestly in the UI copy.
+         */
+        private fun drawLiveCharacter(
+            canvas: Canvas,
+            cx: Float,
+            cy: Float,
+            radius: Float,
+            status: AuraStatus,
+            level: Float,
+            t: Float,
+        ) {
+            if (characterBitmap == null) {
+                characterBitmap = runCatching {
+                    BitmapFactory.decodeResource(
+                        resources, R.drawable.iris_orb_character,
+                    )
+                }.getOrNull()
+            }
+            // Pink glow behind the globe.
+            paint.style = Paint.Style.FILL
+            paint.xfermode = null
+            paint.shader = RadialGradient(
+                cx, cy, radius * 1.9f,
+                intArrayOf(0x55FF6FAE, 0x229A6BFF, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(cx, cy, radius * 1.9f, paint)
+            paint.shader = null
+
+            val tilt = sin(t * 1.1f) * 2.2f +
+                if (status == AuraStatus.Speaking) sin(t * 5f) * 1.2f else 0f
+            canvas.save()
+            canvas.rotate(tilt, cx, cy)
+            val clip = Path().apply { addCircle(cx, cy, radius, Path.Direction.CW) }
+            canvas.clipPath(clip)
+            paint.color = 0xFFFFD7E8.toInt()
+            canvas.drawCircle(cx, cy, radius, paint)
+            characterBitmap?.let { bmp ->
+                // Centre-crop the square-ish character into the globe.
+                val scale = (radius * 2f) / min(bmp.width, bmp.height).toFloat()
+                val dw = bmp.width * scale
+                val dh = bmp.height * scale
+                val breathe = 1f + 0.012f * sin(t * 1.6f) +
+                    if (status == AuraStatus.Speaking) level * 0.02f else 0f
+                canvas.drawBitmap(
+                    bmp, null,
+                    RectF(
+                        cx - dw * breathe / 2f, cy - dh * breathe / 2f,
+                        cx + dw * breathe / 2f, cy + dh * breathe / 2f,
+                    ),
+                    paint,
+                )
+            }
+            // Deep blush, always present, pulsing; strongest speaking.
+            val blushAlpha = (90 + 45 * sin(t * 2.2f) +
+                if (status == AuraStatus.Speaking) 55 else 0).toInt()
+                .coerceIn(40, 200)
+            for (side in floatArrayOf(-1f, 1f)) {
+                val bx = cx + side * radius * 0.34f
+                val by = cy + radius * 0.10f
+                paint.shader = RadialGradient(
+                    bx, by, radius * 0.20f,
+                    intArrayOf(
+                        Color.argb(blushAlpha, 255, 90, 140),
+                        Color.TRANSPARENT,
+                    ),
+                    null, Shader.TileMode.CLAMP,
+                )
+                canvas.drawCircle(bx, by, radius * 0.20f, paint)
+            }
+            paint.shader = null
+            // Glass shine.
+            paint.color = Color.argb(70, 255, 255, 255)
+            canvas.drawOval(
+                RectF(
+                    cx - radius * 0.62f, cy - radius * 0.86f,
+                    cx - radius * 0.05f, cy - radius * 0.52f,
+                ),
+                paint,
+            )
+            canvas.restore()
+
+            // Rim + floating hearts.
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = radius * 0.014f
+            paint.color = Color.argb(150, 255, 255, 255)
+            canvas.drawCircle(cx, cy, radius, paint)
+            paint.style = Paint.Style.FILL
+            for (i in 0 until 7) {
+                val phase = i * 1.37f
+                val hx = cx + cos(t * 0.5f + phase) * radius * (1.08f + 0.12f * sin(phase))
+                val hy = cy + sin(t * 0.7f + phase * 1.6f) * radius * 0.92f -
+                    ((t * 14f + i * 37f) % 60f)
+                drawHeart(canvas, hx, hy, radius * (0.045f + 0.012f * (i % 3)),
+                    Color.argb(200, 255, 111, 174))
+            }
+        }
+
+        private fun drawHeart(canvas: Canvas, x: Float, y: Float, r: Float, color: Int) {
+            paint.color = color
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(x - r * 0.55f, y - r * 0.25f, r * 0.62f, paint)
+            canvas.drawCircle(x + r * 0.55f, y - r * 0.25f, r * 0.62f, paint)
+            val path = Path().apply {
+                moveTo(x - r * 1.1f, y)
+                lineTo(x + r * 1.1f, y)
+                lineTo(x, y + r * 1.45f)
+                close()
+            }
+            canvas.drawPath(path, paint)
         }
 
         /**
