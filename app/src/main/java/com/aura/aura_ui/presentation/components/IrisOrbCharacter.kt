@@ -249,6 +249,7 @@ fun IrisOrbCharacter(
     val angryReaction = reactionKind == ReactionKind.ANGRY
     val roseReaction = reactionKind == ReactionKind.ROSE
     val shyReaction = reactionKind == ReactionKind.SHY
+    val cryReaction = reactionKind == ReactionKind.CRY
 
     // Same quantized 24s clock as AuraOrb: ~20fps at rest, ~60fps active,
     // and no transition at all under reduced motion (still, fully lit).
@@ -485,7 +486,27 @@ fun IrisOrbCharacter(
 
         // ── Normal: approved character girl. Funny chat: the dancing
         // morphing chibi reaction takes her place for a few seconds. ──
-        if (roseReaction) {
+        if (cryReaction) {
+            Canvas(
+                modifier = Modifier
+                    .size(size)
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    },
+            ) {
+                val c = brushes.centre
+                val r = brushes.globeRadius
+                clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r)) }) {
+                    drawCryFace(
+                        center = c,
+                        radius = r,
+                        phase = clockState.value * 24f * 1.4f,
+                        reducedMotion = reducedMotion,
+                    )
+                }
+            }
+        } else if (roseReaction) {
             Canvas(
                 modifier = Modifier
                     .size(size)
@@ -723,7 +744,7 @@ fun IrisOrbCharacter(
             // Smoothed real level, advanced by the behind-globe canvas.
             val energy = smoothedLevel.value
 
-            if (!funnyReaction && !loveReaction && !coolReaction && !shockReaction && !angryReaction && !roseReaction && !shyReaction) {
+            if (!funnyReaction && !loveReaction && !coolReaction && !shockReaction && !angryReaction && !roseReaction && !shyReaction && !cryReaction) {
                 // Blush deepens with emotion and pulses gently.
                 val blushPulse = if (reducedMotion) {
                     1f
