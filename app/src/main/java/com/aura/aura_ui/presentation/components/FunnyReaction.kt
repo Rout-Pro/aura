@@ -84,7 +84,7 @@ object FunnyReaction {
 }
 
 /** Which reaction the Orb is showing right now. */
-enum class ReactionKind { NONE, FUNNY, LOVE, COOL }
+enum class ReactionKind { NONE, FUNNY, LOVE, COOL, SHOCK }
 
 /** Pure detector: is this message love/happy chat? */
 object LoveChatDetector {
@@ -140,6 +140,7 @@ object OrbReaction {
         val kind = when {
             LoveChatDetector.isLove(text) -> ReactionKind.LOVE
             FunnyChatDetector.isFunny(text) -> ReactionKind.FUNNY
+            ShockChatDetector.isShock(text) -> ReactionKind.SHOCK
             CoolChatDetector.isCool(text) -> ReactionKind.COOL
             else -> return ReactionKind.NONE
         }
@@ -164,6 +165,27 @@ object CoolChatDetector {
         if (coolEmoji.any { it in text }) return true
         val lower = text.lowercase()
         return coolWords.any { word ->
+            Regex("""(?i)(^|[^a-z])${Regex.escape(word)}""").containsMatchIn(lower)
+        }
+    }
+}
+
+/** Pure detector: is this message shocked/surprised chat? */
+object ShockChatDetector {
+
+    private val shockEmoji = listOf("😱", "😲", "😳", "🤯", "😮", "🫢")
+
+    private val shockWords = listOf(
+        "shock", "shocked", "surprise", "surprised", "hairan", "hairani",
+        "chaunk", "achanak", "omg", "kya?!", "eh?!", "sach mein?!",
+        "हैरान", "चौंक",
+    )
+
+    fun isShock(text: String): Boolean {
+        if (text.isBlank()) return false
+        if (shockEmoji.any { it in text }) return true
+        val lower = text.lowercase()
+        return shockWords.any { word ->
             Regex("""(?i)(^|[^a-z])${Regex.escape(word)}""").containsMatchIn(lower)
         }
     }
