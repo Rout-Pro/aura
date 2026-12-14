@@ -622,6 +622,14 @@ class MainActivity : FragmentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
+                    // No stretch overscroll (v22 ghosting fix): the
+                    // Android 12+ edge-stretch scales the whole scroll
+                    // layer at the ends of Agent/Settings/Home, smearing
+                    // text into a doubled ghost. Lists now stop cleanly.
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        androidx.compose.foundation.LocalOverscrollConfiguration
+                            provides null,
+                    ) {
                     AuraAppShell(
                         onStartChat = { seed -> openChatOverlay(seed) },
                         onOpenBrowser = { openAuraBrowser() },
@@ -632,6 +640,7 @@ class MainActivity : FragmentActivity() {
                         startDestination = startDestination,
                         deepRoute = deepRoute,
                     )
+                    }
                 }
             }
         }
