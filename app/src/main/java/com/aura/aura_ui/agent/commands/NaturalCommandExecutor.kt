@@ -223,6 +223,7 @@ object NaturalCommandExecutor {
         CommandStep.LockScreen -> lockScreen(context)
         CommandStep.WakeToLockScreen -> wakeToLockScreen(context)
         is CommandStep.SearchInApp -> searchInApp(context, step.appQuery, step.query)
+        is CommandStep.PlayInApp -> playInApp(context, step.appQuery, step.query, step.kind)
         is CommandStep.OpenWebsite -> openWebsite(context, step.domain)
         is CommandStep.WhatsAppMessage -> whatsAppMessage(context, step.contact, step.text)
         is CommandStep.AskAiApp -> askAiApp(context, step.appQuery, step.prompt)
@@ -1078,6 +1079,172 @@ object NaturalCommandExecutor {
                     "nahi hui — search button dabakar dekh lo.",
             )
         }
+    }
+
+    /**
+     * Find-and-play (v22): search inside the app, tap the first matching
+     * result, verify something is playing. Context when no app is named:
+     * the foreground app if it has a known search (the user just opened
+     * YouTube, then said "ek Free Fire short chalao"), else YouTube for
+     * media. Every failure says exactly where it stopped.
+     */
+    private suspend fun playInApp(
+        context: Context,
+        appQuery: String?,
+        query: String,
+        kind: PlayKind,
+    ): StepOutcome {
+        val service = AuraAccessibilityService.instance
+        val searchQuery = playSearchQuery(query, kind)
+        var effectiveApp = appQuery
+        if (effectiveApp == null) {
+            val foreground = foregroundPackage()
+            val known = foreground?.let {
+                AppCapabilityRegistry.shared(context).byPackage(it)
+            }
+            effectiveApp = if (known?.action("open_search") != null) {
+                null // foreground app: search where the user already is
+            } else {
+                "youtube"
+            }
+        }
+        if (service == null) {
+            // Without accessibility we can still open the app; typing and
+            // tapping inside it is what needs the service. Say so plainly.
+            val namedApp = effectiveApp ?: "youtube"
+            val (app, outcome) = resolveAndLaunch(context, namedApp)
+            if (!outcome.success || app == null) return outcome
+            status(AgentStatusRegistry.Kind.HOLD, "Opened ${app.label} — play needs accessibility")
+            return StepOutcome(
+                true,
+                "${app.label} khol diya, lekin andar \"$query\" dhundhkar chalana " +
+                    "accessibility ke bina nahi ho paya — " +
+                    accessibilityGuidance("app ke andar search karke chalane"),
+            )
+        }
+        status(AgentStatusRegistry.Kind.SEARCH, "Searching for $query…")
+        val search = searchInApp(context, effectiveApp, searchQuery)
+        // Results are plausibly on screen when the search verified, or
+        // when the query was typed and only the results screen could not
+        // be confirmed — tapping a matching result is still the honest
+        // next step, and its own verification decides the reply.
+        val typedOnly = search.summary.contains("search box mein likh diya")
+        if (!search.success && !typedOnly) return search
+        delay(STEP_SETTLE_MS + 600)
+        val tappedLabel = tapFirstResult(service, query, kind)
+            ?: return StepOutcome(
+                false,
+                "\"$query\" search kar diya, lekin pehla result tap karne layak " +
+                    "nahi mila — screen par results dekhkar ek tap kar do, ya " +
+                    "naam thoda aur saaf bolo.",
+            )
+        delay(STEP_SETTLE_MS + 900)
+        val playing = verifyPlaying(service, kind)
+        val appName = effectiveApp?.replaceFirstChar { it.uppercase() } ?: "App"
+        return if (playing) {
+            status(AgentStatusRegistry.Kind.DONE, "Playing — $query")
+            StepOutcome(
+                true,
+                "Chala diya Boss — $appName par \"$query\" ka pehla result " +
+                    "chal raha hai${tappedLabel?.let { " (\"$it\")" } ?: ""}.",
+            )
+        } else {
+            status(AgentStatusRegistry.Kind.ACT, "Tapped first result — could not verify playback")
+            StepOutcome(
+                true,
+                "$appName par \"$query\" ke pehle result par tap kar diya, lekin " +
+                    "screen se confirm nahi ho paya ki wo chal raha hai — ek baar dekh lo.",
+            )
+        }
+    }
+
+    /**
+     * Tap the first real result on a search-results screen: clickable
+     * nodes with visible text, never our own UI, never the app's chrome
+     * (tabs, filters, search box). Query-word matches win; then the
+     * topmost large result. Returns the tapped label, or null.
+     */
+    private suspend fun tapFirstResult(
+        service: AuraAccessibilityService,
+        query: String,
+        kind: PlayKind,
+    ): String? {
+        val root = runCatching { service.rootInActiveWindow }.getOrNull()
+            ?: return null
+        val queryWords = query.lowercase().split(' ')
+            .filter { it.length > 2 && it !in PLAY_RESULT_STOP_WORDS }
+        data class Candidate(
+            val score: Int,
+            val top: Int,
+            val label: String,
+            val node: AccessibilityNodeInfo,
+        )
+        val candidates = mutableListOf<Candidate>()
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.add(root)
+        var visited = 0
+        while (stack.isNotEmpty() && visited < MAX_SIGNATURE_NODES * 4) {
+            val node = stack.removeLast()
+            visited++
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { stack.add(it) }
+            }
+            if (node.packageName?.toString() == service.packageName) continue
+            if (!node.isEnabled || node.isEditable) continue
+            val label = (node.text?.toString()?.trim()
+                ?: node.contentDescription?.toString()?.trim()).orEmpty()
+            if (label.length < 3) continue
+            if (isResultChromeLabel(label)) continue
+            val bounds = Rect().also { node.getBoundsInScreen(it) }
+            if (bounds.width() < 120 || bounds.height() < 36) continue
+            val score = resultMatchScore(label, queryWords)
+            // A result that shares no word with the query is only a
+            // fallback when it is a big tappable card (thumbnail row).
+            var ancestor: AccessibilityNodeInfo? = node
+            var hops = 0
+            while (ancestor != null && !ancestor.isClickable && hops < 6) {
+                ancestor = runCatching { ancestor?.parent }.getOrNull()
+                hops++
+            }
+            val clickable = ancestor?.isClickable == true
+            if (!clickable && score == 0) continue
+            candidates += Candidate(score, bounds.top, label, node)
+        }
+        val best = candidates
+            .filter { it.score > 0 }
+            .minWithOrNull(
+                compareByDescending<Candidate> { it.score }.thenBy { it.top },
+            )
+            ?: candidates.minByOrNull { it.top }
+            ?: return null
+        val clicked = runCatching { SemanticClicker.click(best.node) }
+            .getOrDefault(false)
+        if (clicked) return best.label.take(60)
+        val bounds = Rect().also { best.node.getBoundsInScreen(it) }
+        val tapped = runCatching {
+            service.tapAwait(bounds.centerX(), bounds.centerY())
+        }.getOrDefault(false)
+        return if (tapped) best.label.take(60) else null
+    }
+
+    /**
+     * Playback verification read: a Pause control (video/song playing),
+     * or the Shorts/Reels action rail (Like + Comments) with the search
+     * box gone. Anything less is reported as unverified, never claimed.
+     */
+    private fun verifyPlaying(
+        service: AuraAccessibilityService,
+        kind: PlayKind,
+    ): Boolean {
+        if (alreadyActiveOnScreen(service, "play")) return true
+        val hasLike = runCatching { service.findNodesByText("Like") }
+            .getOrDefault(emptyList())
+            .any { it.packageName?.toString() != service.packageName }
+        val hasComments = runCatching { service.findNodesByText("Comments") }
+            .getOrDefault(emptyList())
+            .any { it.packageName?.toString() != service.packageName }
+        val searchGone = findEditable(service, listOf("search", "खोज")) == null
+        return hasLike && hasComments && searchGone
     }
 
     /**
@@ -2384,3 +2551,48 @@ object NaturalCommandExecutor {
 
     private const val MAX_SIGNATURE_NODES = 200
 }
+
+
+// ── Find-and-play pure helpers (v22, unit-tested) ────────────────────────
+
+/** Words that carry no result-matching signal in a play query. */
+internal val PLAY_RESULT_STOP_WORDS = setOf(
+    "short", "shorts", "video", "gaana", "gana", "song", "reel", "reels",
+    "movie", "film", "music", "ek", "koi", "the", "a", "an",
+)
+
+/**
+ * The text actually typed into the app's search: a Shorts request
+ * searches "<query> shorts" so results are Shorts, not long videos.
+ */
+internal fun playSearchQuery(query: String, kind: PlayKind): String =
+    if (kind == PlayKind.SHORT && "short" !in query.lowercase()) {
+        "$query shorts"
+    } else {
+        query
+    }
+
+/** How well a result [label] matches the play [queryWords]: word hits. */
+internal fun resultMatchScore(label: String, queryWords: List<String>): Int {
+    if (queryWords.isEmpty()) return 0
+    val lower = label.lowercase()
+    return queryWords.count { it in lower } * 10
+}
+
+/**
+ * App chrome that must never be tapped as a "result": tabs, filters,
+ * search controls, account buttons. Exact/prefix match, case-insensitive.
+ */
+internal fun isResultChromeLabel(label: String): Boolean {
+    val lower = label.trim().lowercase()
+    return RESULT_CHROME_LABELS.any { lower == it || lower.startsWith("$it ") }
+}
+
+private val RESULT_CHROME_LABELS = setOf(
+    "home", "shorts", "subscriptions", "library", "you", "search",
+    "explore", "all", "videos", "live", "playlists", "channels",
+    "recently uploaded", "new to you", "filters", "voice search",
+    "create", "notifications", "account", "reels", "profile",
+    "for you", "following", "trending", "music", "gaming", "news",
+    "sports", "settings", "history", "downloads", "your videos",
+)
