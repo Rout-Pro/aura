@@ -84,7 +84,7 @@ object FunnyReaction {
 }
 
 /** Which reaction the Orb is showing right now. */
-enum class ReactionKind { NONE, FUNNY, LOVE, COOL, SHOCK, ANGRY, ROSE, SHY }
+enum class ReactionKind { NONE, FUNNY, LOVE, COOL, SHOCK, ANGRY, ROSE, SHY, CRY }
 
 /** Pure detector: is this message love/happy chat? */
 object LoveChatDetector {
@@ -139,6 +139,7 @@ object OrbReaction {
     fun triggerFromChat(text: String): ReactionKind {
         val kind = when {
             AngryChatDetector.isAngry(text) -> ReactionKind.ANGRY
+            CryChatDetector.isCry(text) -> ReactionKind.CRY
             RoseChatDetector.isRose(text) -> ReactionKind.ROSE
             ShyChatDetector.isShy(text) -> ReactionKind.SHY
             LoveChatDetector.isLove(text) -> ReactionKind.LOVE
@@ -251,6 +252,27 @@ object ShyChatDetector {
         if (shyEmoji.any { it in text }) return true
         val lower = text.lowercase()
         return shyWords.any { word ->
+            Regex("""(?i)(^|[^a-z])${Regex.escape(word)}""").containsMatchIn(lower)
+        }
+    }
+}
+
+/** Pure detector: sad/crying chat — fires the crying chibi. */
+object CryChatDetector {
+
+    private val cryEmoji = listOf("😭", "😢", "🥲", "💔", "😞", "😔", "🥹")
+
+    private val cryWords = listOf(
+        "rona", "ro raha", "ro rahi", "ro diya", "dukh", "dukhi",
+        "sad", "udaas", "udas", "aansu", "dil toot", "akela", "akeli",
+        "रोना", "दुख", "उदास", "आंसू",
+    )
+
+    fun isCry(text: String): Boolean {
+        if (text.isBlank()) return false
+        if (cryEmoji.any { it in text }) return true
+        val lower = text.lowercase()
+        return cryWords.any { word ->
             Regex("""(?i)(^|[^a-z])${Regex.escape(word)}""").containsMatchIn(lower)
         }
     }
