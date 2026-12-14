@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -27,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -36,6 +39,8 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -43,6 +48,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.aura.aura_ui.R
 import com.aura.aura_ui.agent.conversation.PersonaStyle
 import kotlin.math.PI
 import kotlin.math.cos
@@ -51,12 +57,15 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 // ============================================================================
-// IRIS ORB CHARACTER (v20; dancing chibi since v27) — Home's default
-// voice control. Since v27 the globe holds Iris's own original chibi
-// girl (ChibiCharacters.kt): she dances and sways, closed-eye smile,
-// deep blush, tongue peeking out, and her look morphs as she dances —
-// hair colour, cat ears, neon bow/clips. Inspired by a reference dance
-// the user shared; no copied artwork. State still reads honestly:
+// IRIS ORB CHARACTER (v20; funny-reaction chibi since v27) — Home's
+// default voice control. Normally the globe holds the approved
+// character girl (still artwork, honest animation over it: blush,
+// blinks, lip-sync mouth on the real voice level). When the chat
+// turns funny, she is replaced for a few seconds by Iris's own
+// original dancing chibi (ChibiCharacters.kt): swaying, closed-eye
+// smile, deep blush, tongue peeking out, look morphing as she dances
+// — hair colour, cat ears, neon bow/clips. Inspired by a reference
+// dance the user shared; no copied artwork. State still reads honestly:
 // listening leans in with sound arcs, thinking tilts with bouncing
 // dots, speaking opens her mouth with the smoothed REAL voice level
 // and shows the waveform. Performance follows AuraOrb's rules: one
@@ -135,6 +144,18 @@ internal fun characterOrbLook(emotion: OrbEmotion, persona: PersonaStyle): Chara
     }
 }
 
+
+// Face landmarks inside the cropped artwork, as fractions of its square.
+private const val CHEEK_LEFT_X = 0.45f
+private const val CHEEK_LEFT_Y = 0.545f
+private const val CHEEK_RIGHT_X = 0.66f
+private const val CHEEK_RIGHT_Y = 0.53f
+private const val MOUTH_X = 0.569f
+private const val MOUTH_Y = 0.569f
+private const val EYE_LEFT_X = 0.456f
+private const val EYE_LEFT_Y = 0.506f
+private const val EYE_RIGHT_X = 0.644f
+private const val EYE_RIGHT_Y = 0.494f
 
 /**
  * Mouth openness 0f..1f for a voice [level] 0f..1f while speaking.
@@ -218,6 +239,8 @@ fun IrisOrbCharacter(
     val reducedMotion = rememberReducedMotion()
     val emotion = orbEmotionFor(state, persona)
     val look = characterOrbLook(emotion, persona)
+    // Funny chat -> dancing chibi reaction replaces the normal girl.
+    val funnyReaction by FunnyReaction.active.collectAsState()
 
     // Same quantized 24s clock as AuraOrb: ~20fps at rest, ~60fps active,
     // and no transition at all under reduced motion (still, fully lit).
@@ -275,6 +298,30 @@ fun IrisOrbCharacter(
                     look.ringSecond, look.ring,
                 ),
                 center = c,
+            ),
+            blushLeft = Brush.radialGradient(
+                colors = listOf(Color(0xFFFF4D94), Color.Transparent),
+                center = Offset(
+                    c.x + (CHEEK_LEFT_X - 0.5f) * globePx,
+                    c.y + (CHEEK_LEFT_Y - 0.5f) * globePx,
+                ),
+                radius = globePx * 0.11f,
+            ),
+            blushRight = Brush.radialGradient(
+                colors = listOf(Color(0xFFFF4D94), Color.Transparent),
+                center = Offset(
+                    c.x + (CHEEK_RIGHT_X - 0.5f) * globePx,
+                    c.y + (CHEEK_RIGHT_Y - 0.5f) * globePx,
+                ),
+                radius = globePx * 0.11f,
+            ),
+            mouthGlow = Brush.radialGradient(
+                colors = listOf(Color(0xFFFFD9EC), Color.Transparent),
+                center = Offset(
+                    c.x + (MOUTH_X - 0.5f) * globePx,
+                    c.y + (MOUTH_Y - 0.5f) * globePx,
+                ),
+                radius = globePx * 0.09f,
             ),
             specular = Brush.linearGradient(
                 colors = listOf(
@@ -428,45 +475,108 @@ fun IrisOrbCharacter(
             )
         }
 
-        // ── The dancing chibi herself, alive inside the globe ──────────
-        Canvas(
-            modifier = Modifier
-                .size(size)
-                .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                },
-        ) {
-            val t = clockState.value
-            val c = brushes.centre
-            val r = brushes.globeRadius
-            // Soft pale globe so the chibi pops, glassy at the rim.
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFFF4FA), Color(0xFFF3E8FF), Color(0xFFE3D7FF),
+        // ── Normal: approved character girl. Funny chat: the dancing
+        // morphing chibi reaction takes her place for a few seconds. ──
+        if (funnyReaction) {
+            Canvas(
+                modifier = Modifier
+                    .size(size)
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    },
+            ) {
+                val t = clockState.value
+                val c = brushes.centre
+                val r = brushes.globeRadius
+                // Soft pale globe so the chibi pops, glassy at the rim.
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFFF4FA), Color(0xFFF3E8FF), Color(0xFFE3D7FF),
+                        ),
+                        center = Offset(c.x - r * 0.3f, c.y - r * 0.35f),
+                        radius = r * 1.45f,
                     ),
-                    center = Offset(c.x - r * 0.3f, c.y - r * 0.35f),
-                    radius = r * 1.45f,
-                ),
-                radius = r, center = c,
-            )
-            val mood = when (state) {
-                AuraOrbState.LISTENING -> ChibiMood.LISTENING
-                AuraOrbState.PROCESSING -> ChibiMood.THINKING
-                AuraOrbState.SPEAKING -> ChibiMood.SPEAKING
-                AuraOrbState.IDLE, AuraOrbState.ERROR -> ChibiMood.DANCE
-            }
-            clipPath(Path().apply { addCircle(c, r, Path.Direction.CW) }) {
-                drawDancingChibi(
-                    center = c,
-                    radius = r,
-                    tSec = t * 24f,
-                    mood = mood,
-                    level = smoothedLevel.value,
-                    reducedMotion = reducedMotion,
+                    radius = r, center = c,
                 )
+                val mood = when (state) {
+                    AuraOrbState.LISTENING -> ChibiMood.LISTENING
+                    AuraOrbState.PROCESSING -> ChibiMood.THINKING
+                    AuraOrbState.SPEAKING -> ChibiMood.SPEAKING
+                    AuraOrbState.IDLE, AuraOrbState.ERROR -> ChibiMood.DANCE
+                }
+                clipPath(Path().apply { addCircle(c, r, Path.Direction.CW) }) {
+                    drawDancingChibi(
+                        center = c,
+                        radius = r,
+                        tSec = t * 24f,
+                        mood = mood,
+                        level = smoothedLevel.value,
+                        reducedMotion = reducedMotion,
+                    )
+                }
             }
+        } else {
+            Image(
+                painter = painterResource(R.drawable.iris_orb_character),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(size * 0.84f)
+                    .graphicsLayer {
+                        val t = clockState.value
+                        val tSec = t * 24f
+                        val lvl = smoothedLevel.value
+                        if (reducedMotion) {
+                            translationY = 0f
+                            translationX = 0f
+                            rotationZ = 0f
+                            scaleX = pressScale
+                            scaleY = pressScale
+                        } else {
+                            val breathBob =
+                                sin(t * 2f * PI.toFloat() * 4f) * sizePx * 0.011f
+                            val speakBob = if (state == AuraOrbState.SPEAKING) {
+                                -lvl * sizePx * 0.014f
+                            } else {
+                                0f
+                            }
+                            val thinkSway = if (emotion == OrbEmotion.THINKING) {
+                                sin(t * 2f * PI.toFloat() * 3f) * sizePx * 0.010f
+                            } else {
+                                0f
+                            }
+                            translationY = breathBob + speakBob
+                            translationX = thinkSway
+                            val tiltAmp = when (emotion) {
+                                OrbEmotion.SHY -> 2.4f
+                                OrbEmotion.THINKING -> 2.0f
+                                OrbEmotion.LISTENING -> 1.6f
+                                OrbEmotion.SURPRISED -> 0f
+                                else -> 1.2f
+                            }
+                            val wave = when (emotion) {
+                                OrbEmotion.HAPPY, OrbEmotion.SHY ->
+                                    waveTiltDegrees(tSec)
+                                else -> 0f
+                            }
+                            val lean = if (emotion == OrbEmotion.LISTENING) {
+                                2.2f + lvl * 1.5f
+                            } else {
+                                0f
+                            }
+                            rotationZ = sin(t * 2f * PI.toFloat() * 2f) * tiltAmp +
+                                wave + lean
+                            val swell = 1f + lvl * 0.03f +
+                                if (emotion == OrbEmotion.SURPRISED) 0.02f else 0f +
+                                if (emotion == OrbEmotion.LISTENING) 0.025f else 0f
+                            scaleX = pressScale * swell
+                            scaleY = pressScale * swell
+                        }
+                    }
+                    .clip(CircleShape),
+            )
         }
 
         // ── Over the globe: blush, mouth glow, waveform ─────────────────
@@ -485,9 +595,108 @@ fun IrisOrbCharacter(
             // Smoothed real level, advanced by the behind-globe canvas.
             val energy = smoothedLevel.value
 
-            // Blush, mouth and eyes are drawn by the chibi herself
-            // (v27); this overlay keeps thinking dots, listening arcs,
-            // the waveform and the glass specular.
+            if (!funnyReaction) {
+                // Blush deepens with emotion and pulses gently.
+                val blushPulse = if (reducedMotion) {
+                    1f
+                } else {
+                    0.85f + 0.15f * sin(t * 2f * PI.toFloat() * 4f)
+                }
+                val blushAlpha = (look.blush * 0.5f * blushPulse).coerceIn(0f, 0.55f)
+                val cheekLeft = Offset(
+                    c.x + (CHEEK_LEFT_X - 0.5f) * r * 2f,
+                    c.y + (CHEEK_LEFT_Y - 0.5f) * r * 2f,
+                )
+                val cheekRight = Offset(
+                    c.x + (CHEEK_RIGHT_X - 0.5f) * r * 2f,
+                    c.y + (CHEEK_RIGHT_Y - 0.5f) * r * 2f,
+                )
+                drawCircle(
+                    brush = brushes.blushLeft, radius = r * 0.22f,
+                    center = cheekLeft, alpha = blushAlpha, blendMode = BlendMode.Screen,
+                )
+                drawCircle(
+                    brush = brushes.blushRight, radius = r * 0.22f,
+                    center = cheekRight, alpha = blushAlpha, blendMode = BlendMode.Screen,
+                )
+                // Lip-sync mouth on the smoothed REAL voice level.
+                if (state == AuraOrbState.SPEAKING) {
+                    val mouth = Offset(
+                        c.x + (MOUTH_X - 0.5f) * r * 2f,
+                        c.y + (MOUTH_Y - 0.5f) * r * 2f,
+                    )
+                    drawCircle(
+                        brush = brushes.mouthGlow,
+                        radius = r * (0.10f + energy * 0.10f),
+                        center = mouth,
+                        alpha = 0.25f + energy * 0.55f,
+                        blendMode = BlendMode.Screen,
+                    )
+                    val openness = lipSyncOpenness(energy)
+                    val mouthW = r * 0.16f * (0.85f + openness * 0.3f)
+                    val mouthH = r * 0.13f * openness
+                    drawOval(
+                        color = Color(0xFF7A2436),
+                        topLeft = Offset(mouth.x - mouthW / 2f, mouth.y - mouthH / 2f),
+                        size = Size(mouthW, mouthH),
+                    )
+                    if (openness > 0.3f) {
+                        val tongueH = mouthH * 0.45f
+                        drawOval(
+                            color = Color(0xFFFF8FA8),
+                            topLeft = Offset(
+                                mouth.x - mouthW * 0.32f,
+                                mouth.y + mouthH / 2f - tongueH,
+                            ),
+                            size = Size(mouthW * 0.64f, tongueH),
+                        )
+                    }
+                    drawOval(
+                        color = Color(0xFFE56B8C),
+                        topLeft = Offset(mouth.x - mouthW / 2f, mouth.y - mouthH / 2f),
+                        size = Size(mouthW, mouthH),
+                        style = Stroke(width = r * 0.012f),
+                    )
+                }
+                // Eyelid blinks over the painted eyes.
+                if (!reducedMotion && state != AuraOrbState.SPEAKING) {
+                    val blink = blinkAmount(tSec)
+                    if (blink > 0.02f) {
+                        val skin = Color(0xFFFFE7D6)
+                        for ((eyeX, eyeY) in listOf(
+                            EYE_LEFT_X to EYE_LEFT_Y,
+                            EYE_RIGHT_X to EYE_RIGHT_Y,
+                        )) {
+                            val eye = Offset(
+                                c.x + (eyeX - 0.5f) * r * 2f,
+                                c.y + (eyeY - 0.5f) * r * 2f,
+                            )
+                            val eyeW = r * 0.19f
+                            val eyeH = r * 0.20f * blink
+                            drawOval(
+                                color = skin.copy(alpha = 0.96f),
+                                topLeft = Offset(eye.x - eyeW / 2f, eye.y - r * 0.10f),
+                                size = Size(eyeW, eyeH),
+                            )
+                            if (blink > 0.45f) {
+                                drawArc(
+                                    color = Color(0xFF3A2A33).copy(alpha = blink),
+                                    startAngle = 15f,
+                                    sweepAngle = 150f,
+                                    useCenter = false,
+                                    topLeft = Offset(eye.x - eyeW / 2f, eye.y - r * 0.10f),
+                                    size = Size(eyeW, eyeH),
+                                    style = Stroke(
+                                        width = r * 0.014f,
+                                        cap = StrokeCap.Round,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
 
             // Thinking: three dots bounce above her head in sequence.
             if (!reducedMotion && emotion == OrbEmotion.THINKING) {
@@ -588,6 +797,9 @@ private class CharacterOrbBrushes(
     val globeRadius: Float,
     val glow: Brush,
     val ring: Brush,
+    val blushLeft: Brush,
+    val blushRight: Brush,
+    val mouthGlow: Brush,
     val specular: Brush,
     val heartPath: Path,
 )
