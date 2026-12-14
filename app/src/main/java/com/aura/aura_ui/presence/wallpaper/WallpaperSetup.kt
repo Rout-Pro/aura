@@ -12,7 +12,38 @@ import android.content.Intent
  * whether Iris is the current wallpaper. It never claims the wallpaper is
  * set when only the picker was shown.
  */
+/** Wallpaper look chosen in Character & Wallpaper (v23). */
+enum class WallpaperStyle(val label: String, val blurb: String) {
+    SIRI_ORB(
+        "Siri Orb",
+        "Bada rang-biranga behta Orb — cyan, baingani, gulabi; sunte/bolte " +
+            "waqt asal voice state par pulse karta hai.",
+    ),
+    CHARACTER(
+        "Character",
+        "Persona ke rang wala companion chehra, pehle jaisa.",
+    ),
+}
+
 object WallpaperSetup {
+
+    private const val PREFS = "aura_voice_settings"
+    private const val KEY_STYLE = "wallpaper_style"
+
+    fun style(context: Context): WallpaperStyle =
+        runCatching {
+            WallpaperStyle.valueOf(
+                context.applicationContext
+                    .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_STYLE, null) ?: "",
+            )
+        }.getOrDefault(WallpaperStyle.SIRI_ORB)
+
+    fun setStyle(context: Context, style: WallpaperStyle) {
+        context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_STYLE, style.name).apply()
+    }
 
     fun component(context: Context): ComponentName =
         ComponentName(context.applicationContext, IrisWallpaperService::class.java)
