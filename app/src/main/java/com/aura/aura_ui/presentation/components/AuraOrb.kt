@@ -332,13 +332,9 @@ fun AuraOrb(
                 AuraOrbState.LISTENING, AuraOrbState.SPEAKING -> lvl
                 else -> 0f
             }
-            // Speaking with no published output level still pulses gently.
-            val speakPulse = if (state == AuraOrbState.SPEAKING && lvl < 0.03f) {
-                0.25f + 0.2f * sin(t * 2f * PI.toFloat() * 12f)
-            } else {
-                0f
-            }
-            val energy = (reactive + speakPulse).coerceIn(0f, 1f)
+            // Real amplitude only (v22): engines now publish a real
+            // speaking level, so the old fake speakPulse timer is gone.
+            val energy = reactive.coerceIn(0f, 1f)
 
             val radiusScale = when (state) {
                 AuraOrbState.IDLE -> 1f + breath * 0.018f
