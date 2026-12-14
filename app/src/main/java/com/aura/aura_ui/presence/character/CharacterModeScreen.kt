@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Slider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +43,7 @@ import com.aura.aura_ui.presentation.components.AuraSwitch
 import com.aura.aura_ui.presence.persona.PersonaCatalog
 import com.aura.aura_ui.presence.wallpaper.WallpaperSetup
 import com.aura.aura_ui.presence.wallpaper.WallpaperStyle
+import com.aura.aura_ui.presence.wallpaper.WigglePart
 import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.ui.theme.HudReactorRing
 import com.aura.aura_ui.ui.theme.OrbTheme
@@ -71,6 +73,12 @@ fun CharacterModeScreen(
     var wallpaperStyle by remember { mutableStateOf(WallpaperSetup.style(context)) }
     var hasCustomPhoto by remember { mutableStateOf(WallpaperSetup.hasCustomPhoto(context)) }
     var photoNote by remember { mutableStateOf<String?>(null) }
+    var wigglePart by remember { mutableStateOf(WallpaperSetup.wigglePart(context)) }
+    var wiggleIntensity by remember {
+        mutableStateOf(WallpaperSetup.wiggleIntensity(context))
+    }
+    var wiggleSpeed by remember { mutableStateOf(WallpaperSetup.wiggleSpeed(context)) }
+    var tapReaction by remember { mutableStateOf(WallpaperSetup.tapReaction(context)) }
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri ->
@@ -438,6 +446,99 @@ fun CharacterModeScreen(
             photoNote?.let { note ->
                 Spacer(Modifier.height(6.dp))
                 Text(note, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        SectionCard {
+            Text(
+                "Wiggle customize",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "Pick a part of the live character to wiggle, like Vivo's " +
+                    "customize. Regions are approximate bands of the photo.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            WigglePart.entries.forEach { part ->
+                val selected = part == wigglePart
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable {
+                            wigglePart = part
+                            WallpaperSetup.setWigglePart(context, part)
+                        }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        part.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        Modifier.size(20.dp)
+                            .background(
+                                if (selected) Color(0xFF2FD68F) else Color.Transparent,
+                                CircleShape,
+                            )
+                            .border(
+                                1.5.dp,
+                                if (selected) Color(0xFF2FD68F)
+                                else MaterialTheme.colorScheme.outline,
+                                CircleShape,
+                            ),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Wiggle intensity",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Slider(
+                value = wiggleIntensity,
+                onValueChange = {
+                    wiggleIntensity = it
+                    WallpaperSetup.setWiggleIntensity(context, it)
+                },
+                valueRange = 0f..1f,
+            )
+            Text(
+                "Wiggle speed",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Slider(
+                value = wiggleSpeed,
+                onValueChange = {
+                    wiggleSpeed = it
+                    WallpaperSetup.setWiggleSpeed(context, it)
+                },
+                valueRange = 0.5f..2f,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Tap reaction",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "Tap the wallpaper: she wiggles with a heart burst.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                AuraSwitch(
+                    checked = tapReaction,
+                    onCheckedChange = {
+                        tapReaction = it
+                        WallpaperSetup.setTapReaction(context, it)
+                    },
+                    showStateLabel = true,
+                )
             }
         }
 
