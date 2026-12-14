@@ -39,6 +39,7 @@ import com.aura.aura_ui.presentation.components.AuraScreenScaffold
 import com.aura.aura_ui.presentation.components.AuraSwitch
 import com.aura.aura_ui.presence.persona.PersonaCatalog
 import com.aura.aura_ui.presence.wallpaper.WallpaperSetup
+import com.aura.aura_ui.presence.wallpaper.WallpaperStyle
 import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.ui.theme.HudReactorRing
 import com.aura.aura_ui.ui.theme.OrbTheme
@@ -65,6 +66,7 @@ fun CharacterModeScreen(
     var persona by remember { mutableStateOf(VoicePreferences.personaStyle(context)) }
     var wallpaperActive by remember { mutableStateOf(WallpaperSetup.isActive(context)) }
     var pickerNote by remember { mutableStateOf<String?>(null) }
+    var wallpaperStyle by remember { mutableStateOf(WallpaperSetup.style(context)) }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
@@ -287,11 +289,52 @@ fun CharacterModeScreen(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
+            // v23: Siri Orb (flowing colour sphere) or the character face.
+            WallpaperStyle.entries.forEach { entry ->
+                val selected = entry == wallpaperStyle
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable {
+                            wallpaperStyle = entry
+                            WallpaperSetup.setStyle(context, entry)
+                        }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.label, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            entry.blurb,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Box(
+                        Modifier.size(20.dp)
+                            .background(
+                                if (selected) Color(0xFF2FD68F) else Color.Transparent,
+                                CircleShape,
+                            )
+                            .border(
+                                1.5.dp,
+                                if (selected) Color(0xFF2FD68F)
+                                else MaterialTheme.colorScheme.outline,
+                                CircleShape,
+                            ),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
             Text(
                 if (wallpaperActive) {
-                    "Iris is your live wallpaper now — checked with Android. The companion " +
-                        "breathes at rest, rings while listening and arcs while speaking, " +
-                        "in the current persona's colour."
+                    "Iris is your live wallpaper now — checked with Android. " +
+                        if (wallpaperStyle == WallpaperStyle.SIRI_ORB) {
+                            "The Siri Orb flows slowly at rest and pulses with the " +
+                                "real voice state while listening or speaking."
+                        } else {
+                            "The companion breathes at rest, rings while listening " +
+                                "and arcs while speaking, in the persona's colour."
+                        }
                 } else {
                     "Iris is not your wallpaper yet. Android only lets you set a live " +
                         "wallpaper from its own picker — the button opens that picker on " +
