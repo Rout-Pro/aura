@@ -537,7 +537,25 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(contentAlignment = Alignment.BottomEnd) {
-                    SoftBlobCharacter(state = hubState, size = 58.dp)
+                    // Half-peeking character: the soft blob's upper half
+                    // rises out of a frosted circle, as marked.
+                    Box(
+                        Modifier.size(width = 72.dp, height = 62.dp),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        Box(
+                            Modifier.align(Alignment.BottomCenter).size(54.dp)
+                                .frostedGlass(CircleShape),
+                        )
+                        Box(
+                            Modifier.align(Alignment.TopCenter)
+                                .size(width = 66.dp, height = 48.dp)
+                                .clip(RoundedCornerShape(bottomStart = 33.dp, bottomEnd = 33.dp)),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            SoftBlobCharacter(state = hubState, size = 66.dp)
+                        }
+                    }
                     // Small state badge: mic / thinking / speaker /
                     // computer / search / wave — the real current state.
                     Box(
@@ -852,8 +870,6 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         )
     }
 }
-
-@Composable
 
 /**
  * Soft round cream companion for the Chat Hub header (v26) — Iris's own
