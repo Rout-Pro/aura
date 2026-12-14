@@ -105,6 +105,7 @@ import com.aura.aura_ui.presentation.components.AuraLogoAvatar
 import com.aura.aura_ui.presentation.components.AuraOrbState
 import com.aura.aura_ui.presentation.components.drawCatChibi
 import com.aura.aura_ui.presentation.components.drawCoolFace
+import com.aura.aura_ui.presentation.components.drawShockFace
 import com.aura.aura_ui.presentation.components.drawLoveFace
 import com.aura.aura_ui.presentation.components.IrisOrbCharacter
 import com.aura.aura_ui.services.AuraStatus
@@ -524,6 +525,8 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
             reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.LOVE
         val coolReaction =
             reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.COOL
+        val shockReaction =
+            reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.SHOCK
         val hubState = when {
             recording || voiceStatus == AuraStatus.Listening -> HubOrbState.LISTENING
             thinking || voiceStatus == AuraStatus.Thinking -> HubOrbState.THINKING
@@ -560,7 +563,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                     // inside the Orb, her upper half rising out of the
                     // frosted circle, as marked. State shows in the
                     // ring around her and the badge below.
-                    ChatCharacterOrb(state = hubState, funny = funnyReaction, love = loveReaction, cool = coolReaction)
+                    ChatCharacterOrb(state = hubState, funny = funnyReaction, love = loveReaction, cool = coolReaction, shock = shockReaction)
                     // Small state badge: mic / thinking / speaker /
                     // computer / search / wave — the real current state.
                     Box(
@@ -586,6 +589,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                 }
                 Text(
                     when {
+                        shockReaction -> "Shock reaction!"
                         coolReaction -> "Cool reaction!"
                         loveReaction -> "Love reaction!"
                         funnyReaction -> "Funny reaction!"
@@ -894,7 +898,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
  * and label under the Orb.
  */
 @Composable
-private fun ChatCharacterOrb(state: HubOrbState, funny: Boolean, love: Boolean, cool: Boolean) {
+private fun ChatCharacterOrb(state: HubOrbState, funny: Boolean, love: Boolean, cool: Boolean, shock: Boolean) {
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "chatOrb")
     val t by transition.animateFloat(
         initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
@@ -1039,7 +1043,26 @@ private fun ChatCharacterOrb(state: HubOrbState, funny: Boolean, love: Boolean, 
                 }
             }
         }
-        if (cool) {
+        if (shock) {
+            // Shock reaction (v27): blank white eyes, wavy panicked
+            // mouth, leaning back, arms spread — "eh?!".
+            androidx.compose.foundation.Canvas(
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .size(62.dp)
+                    .graphicsLayer {
+                        translationY = bobDp * density
+                        rotationZ = tiltDeg
+                    }
+                    .clip(CircleShape)
+                    .border(1.dp, Color(0x47FFFFFF), CircleShape),
+            ) {
+                drawShockFace(
+                    center = center,
+                    radius = size.minDimension * 0.50f,
+                    phase = t * 1.5f,
+                )
+            }
+        } else if (cool) {
             // Cool reaction (v27): deadpan close-up, glasses sliding
             // down with a shine, calm confident smile.
             androidx.compose.foundation.Canvas(
