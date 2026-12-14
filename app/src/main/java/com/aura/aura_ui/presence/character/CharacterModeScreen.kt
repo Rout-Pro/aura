@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presence.character
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,6 +69,24 @@ fun CharacterModeScreen(
     var wallpaperActive by remember { mutableStateOf(WallpaperSetup.isActive(context)) }
     var pickerNote by remember { mutableStateOf<String?>(null) }
     var wallpaperStyle by remember { mutableStateOf(WallpaperSetup.style(context)) }
+    var hasCustomPhoto by remember { mutableStateOf(WallpaperSetup.hasCustomPhoto(context)) }
+    var photoNote by remember { mutableStateOf<String?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            val saved = WallpaperSetup.saveCustomPhoto(context, uri)
+            hasCustomPhoto = WallpaperSetup.hasCustomPhoto(context)
+            if (saved) {
+                wallpaperStyle = WallpaperStyle.LIVE_CHARACTER
+                WallpaperSetup.setStyle(context, WallpaperStyle.LIVE_CHARACTER)
+                photoNote = "Your character photo is saved on this phone only. " +
+                    "Set the live wallpaper below and she will appear full-length."
+            } else {
+                photoNote = "That photo could not be read. Try another image."
+            }
+        }
+    }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
@@ -328,12 +348,21 @@ fun CharacterModeScreen(
             Text(
                 if (wallpaperActive) {
                     "Iris is your live wallpaper now — checked with Android. " +
-                        if (wallpaperStyle == WallpaperStyle.SIRI_ORB) {
-                            "The Siri Orb flows slowly at rest and pulses with the " +
-                                "real voice state while listening or speaking."
-                        } else {
-                            "The companion breathes at rest, rings while listening " +
-                                "and arcs while speaking, in the persona's colour."
+                        when (wallpaperStyle) {
+                            WallpaperStyle.LIVE_CHARACTER ->
+                                "Your character stands full-length on the home " +
+                                    "screen — gentle bob, glow, floating hearts — " +
+                                    "and reacts to the real voice state. The photo " +
+                                    "is still; the life is the animation around her."
+                            WallpaperStyle.ORB_CHARACTER ->
+                                "The Orb girl lives in the glass globe — waving, " +
+                                    "deep blush, floating hearts."
+                            WallpaperStyle.SIRI_ORB ->
+                                "The Siri Orb flows slowly at rest and pulses with the " +
+                                    "real voice state while listening or speaking."
+                            WallpaperStyle.CHARACTER ->
+                                "The companion breathes at rest, rings while listening " +
+                                    "and arcs while speaking, in the persona's colour."
                         }
                 } else {
                     "Iris is not your wallpaper yet. Android only lets you set a live " +
@@ -367,6 +396,46 @@ fun CharacterModeScreen(
                 Text(if (wallpaperActive) "Change live wallpaper" else "Set Iris live wallpaper")
             }
             pickerNote?.let { note ->
+                Spacer(Modifier.height(6.dp))
+                Text(note, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Your own character photo",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                if (hasCustomPhoto) {
+                    "Your photo is the live character now. It stays only on " +
+                        "this phone — never uploaded."
+                } else {
+                    "Give Iris a character photo and she becomes the live " +
+                        "wallpaper character in the globe. Stored only on " +
+                        "this phone, never uploaded."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { photoPicker.launch("image/*") },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (hasCustomPhoto) "Change character photo" else "Choose character photo")
+            }
+            if (hasCustomPhoto) {
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    onClick = {
+                        WallpaperSetup.clearCustomPhoto(context)
+                        hasCustomPhoto = false
+                        photoNote = "Photo removed — the approved Orb character is back."
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Remove my photo") }
+            }
+            photoNote?.let { note ->
                 Spacer(Modifier.height(6.dp))
                 Text(note, style = MaterialTheme.typography.bodySmall)
             }
