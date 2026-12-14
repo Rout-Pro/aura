@@ -18,16 +18,10 @@ import java.io.File
  */
 /** Wallpaper look chosen in Character & Wallpaper (v23). */
 enum class WallpaperStyle(val label: String, val blurb: String) {
-    LIVE_CHARACTER(
-        "Live Character",
-        "Tumhari bheji hui character poori lambai mein home screen par " +
-            "jeevant — naram bob, chamak, dil udte hue; sunte/bolte waqt " +
-            "react karti hai. Apni photo se badal bhi sakte ho.",
-    ),
     ORB_CHARACTER(
         "Orb Character",
         "Orb wali ladki sheeshe ke gole mein — haath hilati, gehra blush, " +
-            "dil udte hue.",
+            "dil udte hue. Apni photo do to wohi gole mein aa jayegi.",
     ),
     SIRI_ORB(
         "Siri Orb",
@@ -38,14 +32,6 @@ enum class WallpaperStyle(val label: String, val blurb: String) {
         "Companion Face",
         "Persona ke rang wala chhota companion chehra.",
     ),
-}
-
-enum class CharacterExpression(val label: String) {
-    AUTO("Auto (voice state)"), HAPPY("Happy"), SHY("Shy"), THINKING("Thinking"),
-}
-
-enum class WigglePart(val label: String) {
-    WHOLE("Whole character"), HAIR("Hair"), FACE("Face"), HAND("Hand"),
 }
 
 object WallpaperSetup {
@@ -60,7 +46,7 @@ object WallpaperSetup {
                     .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .getString(KEY_STYLE, null) ?: "",
             )
-        }.getOrDefault(WallpaperStyle.LIVE_CHARACTER)
+        }.getOrDefault(WallpaperStyle.ORB_CHARACTER)
 
     fun setStyle(context: Context, style: WallpaperStyle) {
         context.applicationContext
@@ -97,10 +83,10 @@ object WallpaperSetup {
         return runCatching { app.startActivity(general); true }.getOrDefault(false)
     }
 
-    // ── Custom character photo (v24) ────────────────────────────────────
-    // The user can give his own live-character photo; it is copied into
+    // ── Custom character photo (v24, globe since v27) ───────────────────
+    // The user can give his own character photo; it is copied into
     // app-private storage (never uploaded) and the wallpaper draws it
-    // inside the glass globe instead of the bundled character. Removing
+    // inside the glass globe instead of the bundled Orb girl. Removing
     // it falls back to the approved Orb girl.
 
     private fun customPhotoFile(context: Context): File =
@@ -139,49 +125,4 @@ object WallpaperSetup {
         )
     }.getOrNull()
 
-    // ── Wiggle customize (v24) ──────────────────────────────────────────
-    // Vivo-style: pick a part, set wiggle intensity/speed, tap reaction.
-    // Parts are whole character / hair / face / hand only.
-
-    private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-
-    fun wigglePart(context: Context): WigglePart = runCatching {
-        WigglePart.valueOf(prefs(context).getString("wiggle_part", null) ?: "")
-    }.getOrDefault(WigglePart.WHOLE)
-
-    fun setWigglePart(context: Context, part: WigglePart) {
-        prefs(context).edit().putString("wiggle_part", part.name).apply()
-    }
-
-    /** 0..1, default 0.5. */
-    fun wiggleIntensity(context: Context): Float =
-        prefs(context).getFloat("wiggle_intensity", 0.5f).coerceIn(0f, 1f)
-
-    fun setWiggleIntensity(context: Context, value: Float) {
-        prefs(context).edit().putFloat("wiggle_intensity", value.coerceIn(0f, 1f)).apply()
-    }
-
-    /** 0.5..2.0, default 1. */
-    fun wiggleSpeed(context: Context): Float =
-        prefs(context).getFloat("wiggle_speed", 1f).coerceIn(0.5f, 2f)
-
-    fun setWiggleSpeed(context: Context, value: Float) {
-        prefs(context).edit().putFloat("wiggle_speed", value.coerceIn(0.5f, 2f)).apply()
-    }
-
-    fun tapReaction(context: Context): Boolean =
-        prefs(context).getBoolean("wiggle_tap_reaction", true)
-
-    fun setTapReaction(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean("wiggle_tap_reaction", on).apply()
-    }
-
-    fun expression(context: Context): CharacterExpression = runCatching {
-        CharacterExpression.valueOf(prefs(context).getString("expression", null) ?: "")
-    }.getOrDefault(CharacterExpression.AUTO)
-
-    fun setExpression(context: Context, expression: CharacterExpression) {
-        prefs(context).edit().putString("expression", expression.name).apply()
-    }
 }
