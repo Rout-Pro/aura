@@ -57,6 +57,13 @@ object AuraFeatureCatalog {
             FeatureEnable.IN_APP,
         ),
         AuraFeature(
+            "chat_hub", "Chat Hub",
+            listOf("chat hub", "chat page", "chat kholo", "iris chat", "photo bhejna"),
+            "Home par IRIS dabane se poora chat page khulta hai — likhkar baat, photo bhejna (vision wala model ho to main photo dekhkar jawab deti hoon), file bhejna, voice note, aur wahin se video edit. Baatcheet phone par save rehti hai. Jawab ke liye Agent → Brain mein tumhari API key chahiye; bina key ke main imaandaari se bolti hoon, nakli jawab nahi.",
+            "Home ke upar IRIS pill ya + button dabao; neeche + se Camera, Photo library, Files, Voice note ya Video edit chuno.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
             "butler_mode", "Butler Mode",
             listOf("butler mode", "butler persona", "butler"),
             "Shaant, wafadar ghar ke aide jaisa andaaz — naam Butler, tumhe Sir bolta hai, naapi-tuli baat aur halki dry wit.",
