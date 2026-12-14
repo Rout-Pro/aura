@@ -1579,10 +1579,25 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     edgeGlow.setStateColor(android.graphics.Color.WHITE)
                     return@collect
                 }
-                // Real mic level for the in-app Edge Light Music Sync preset.
-                com.aura.aura_ui.services.VoiceStatusRegistry.setAudioLevel(
-                    if (state.conversationState == ConversationPhase.LISTENING) audioAmplitude.floatValue else 0f
-                )
+                // Real voice level for the in-app Edge Light + character
+                // Orb lip-sync. LISTENING publishes the mic level here.
+                // RESPONDING is owned by the speaking engines, which
+                // publish their real level straight to the registry
+                // (Live playback PCM, Piper PCM RMS, ElevenLabs
+                // visualizer, system-TTS word timing) — this collector
+                // must not touch it. v22 fix: it used to force the
+                // level to 0 in every phase except LISTENING, on every
+                // state emission, so while Iris spoke the Orb saw
+                // silence and the lip-sync never moved.
+                when (state.conversationState) {
+                    ConversationPhase.LISTENING ->
+                        com.aura.aura_ui.services.VoiceStatusRegistry
+                            .setAudioLevel(audioAmplitude.floatValue)
+                    ConversationPhase.RESPONDING -> Unit // engines own it
+                    else ->
+                        com.aura.aura_ui.services.VoiceStatusRegistry
+                            .setAudioLevel(0f)
+                }
                 if (_isMinimized.value) {
                     // Automation running behind the pill: acting blue.
                     edgeGlow.setStateColor(0xFF38BDF8.toInt())
