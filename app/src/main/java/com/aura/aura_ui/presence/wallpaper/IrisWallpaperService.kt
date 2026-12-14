@@ -94,7 +94,6 @@ class IrisWallpaperService : WallpaperService() {
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
-            setTouchEventsEnabled(true)
             runCatching {
                 registerReceiver(
                     screenReceiver,
@@ -110,16 +109,6 @@ class IrisWallpaperService : WallpaperService() {
             stopLoop()
             runCatching { unregisterReceiver(screenReceiver) }
             super.onDestroy()
-        }
-
-        override fun onTouchEvent(event: android.view.MotionEvent) {
-            if (event.action == android.view.MotionEvent.ACTION_DOWN &&
-                WallpaperSetup.tapReaction(applicationContext)
-            ) {
-                tapAtMs = System.currentTimeMillis()
-                if (visible && screenOn) drawFrame()
-            }
-            super.onTouchEvent(event)
         }
 
         override fun onVisibilityChanged(visible: Boolean) {
@@ -220,7 +209,7 @@ class IrisWallpaperService : WallpaperService() {
             }
             val cy = h * 0.42f + sin(t * 1.4f) * bobAmp
             val style = WallpaperSetup.style(applicationContext)
-            val radius = min(w, h) * (when (style) { WallpaperStyle.LIVE_CHARACTER, WallpaperStyle.ORB_CHARACTER -> 0.30f; WallpaperStyle.SIRI_ORB -> 0.27f; else -> 0.21f }) *
+            val radius = min(w, h) * (when (style) { WallpaperStyle.ORB_CHARACTER -> 0.30f; WallpaperStyle.SIRI_ORB -> 0.27f; else -> 0.21f }) *
                 (1f + when (status) {
                     AuraStatus.Listening -> level * 0.10f
                     AuraStatus.Speaking -> 0.03f * sin(t * 7f)
@@ -270,10 +259,8 @@ class IrisWallpaperService : WallpaperService() {
                 }
             }
 
-            if (style == WallpaperStyle.LIVE_CHARACTER) {
-                drawFullCharacter(canvas, w, h, status, level, t)
-            } else if (style == WallpaperStyle.ORB_CHARACTER) {
-                drawLiveCharacter(canvas, cx, cy, radius, status, level, t)
+            if (style == WallpaperStyle.ORB_CHARACTER) {
+                drawOrbCharacter(canvas, cx, cy, radius, status, level, t)
             } else if (style == WallpaperStyle.SIRI_ORB) {
                 drawSiriOrb(canvas, cx, cy, radius, status, level, t)
             } else {
@@ -328,202 +315,17 @@ class IrisWallpaperService : WallpaperService() {
             )
         }
 
-        private var tapAtMs = 0L
-        private var fullBitmap: Bitmap? = null
-        private var fullBitmapCustom: Boolean? = null
-
         /**
-         * v24 full-length live character: the photo the user sent
-         * (black background melts into the wallpaper), or his own
-         * picked photo when present. Gentle bob, hair/background glow,
-         * floating hearts, and a waveform + glow pulse from the real
-         * voice state while listening/speaking. Tasteful presentation;
-         * the photo is still, the life is the animation around her.
+         * Orb Character wallpaper: the approved Orb girl — or the
+         * user's own photo when he has picked one — alive inside a
+         * glass globe on the home screen (v27: the full-length live
+         * character style was removed at the user's request). Gentle
+         * tilt, deep blush that pulses on the bundled girl, floating
+         * hearts, and a state ring from the real voice state. The
+         * photo itself is still; the life is the animation around her,
+         * said honestly in the UI copy.
          */
-        private fun drawFullCharacter(
-            canvas: Canvas,
-            w: Int,
-            h: Int,
-            status: AuraStatus,
-            level: Float,
-            t: Float,
-        ) {
-            val custom = WallpaperSetup.hasCustomPhoto(applicationContext)
-            if (fullBitmap == null || fullBitmapCustom != custom) {
-                fullBitmap = if (custom) {
-                    WallpaperSetup.loadCustomPhoto(applicationContext)
-                } else {
-                    null
-                } ?: runCatching {
-                    // Original-quality asset (v24): assets bypass the
-                    // resource compiler's image conversion, so the
-                    // character photo reaches the wallpaper untouched.
-                    assets.open("iris_live_character.jpg").use {
-                        BitmapFactory.decodeStream(it)
-                    }
-                }.getOrNull()
-                fullBitmapCustom = custom
-            }
-            // Black base so the photo background melts into the screen.
-            paint.style = Paint.Style.FILL
-            paint.shader = null
-            paint.color = Color.BLACK
-            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
-            val bmp = fullBitmap ?: return
-            val cx = w / 2f
-            val bob = sin(t * 1.3f) * h * 0.006f +
-                if (status == AuraStatus.Speaking) sin(t * 5f) * h * 0.002f else 0f
-            // Soft glow behind her, brighter while speaking.
-            val glowAlpha = when (status) {
-                AuraStatus.Speaking -> 120
-                AuraStatus.Listening -> 90
-                else -> 60
-            }
-            paint.shader = RadialGradient(
-                cx, h * 0.45f, w * 0.75f,
-                intArrayOf(
-                    Color.argb(glowAlpha, 255, 111, 174),
-                    Color.argb(glowAlpha / 2, 154, 107, 255),
-                    Color.TRANSPARENT,
-                ),
-                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
-            )
-            canvas.drawCircle(cx, h * 0.45f, w * 0.75f, paint)
-            paint.shader = null
-            // Fit by height, centred; slight breathe scale.
-            val breathe = 1f + 0.008f * sin(t * 1.6f)
-            val scale = (h.toFloat() / bmp.height) * breathe
-            val dw = bmp.width * scale
-            val dh = bmp.height * scale
-            val dest = RectF(
-                cx - dw / 2f, bob + (h - dh) / 2f,
-                cx + dw / 2f, bob + (h + dh) / 2f,
-            )
-            val part = WallpaperSetup.wigglePart(applicationContext)
-            val intensity = WallpaperSetup.wiggleIntensity(applicationContext)
-            val speed = WallpaperSetup.wiggleSpeed(applicationContext)
-            val tapAge = (System.currentTimeMillis() - tapAtMs) / 1000f
-            val tapBoost = if (tapAge in 0f..1.6f) (1.6f - tapAge) / 1.6f else 0f
-            val wiggle = sin(t * 3.2f * speed) * intensity * (1f + tapBoost * 1.6f)
-            canvas.save()
-            canvas.rotate(sin(t * 0.9f) * 0.6f, cx, h * 0.5f)
-            if (part == WigglePart.WHOLE) {
-                canvas.rotate(wiggle * 2.4f, cx, h * 0.72f)
-                canvas.drawBitmap(bmp, null, dest, paint)
-            } else {
-                canvas.drawBitmap(bmp, null, dest, paint)
-                // Region wiggle: redraw the chosen band offset by the
-                // wiggle. Hair = top band, Face = upper-middle, Hand =
-                // side band. Approximate regions, said honestly in UI.
-                val (topFrac, bottomFrac, leftFrac, rightFrac) = when (part) {
-                    WigglePart.HAIR -> floatArrayOf(0f, 0.34f, 0.08f, 0.92f)
-                    WigglePart.FACE -> floatArrayOf(0.10f, 0.34f, 0.30f, 0.70f)
-                    WigglePart.HAND -> floatArrayOf(0.38f, 0.72f, 0.58f, 1f)
-                    WigglePart.WHOLE -> floatArrayOf(0f, 1f, 0f, 1f)
-                }
-                val region = RectF(
-                    dest.left + dw * leftFrac, dest.top + dh * topFrac,
-                    dest.left + dw * rightFrac, dest.top + dh * bottomFrac,
-                )
-                canvas.save()
-                canvas.clipRect(region)
-                canvas.translate(wiggle * w * 0.012f, 0f)
-                canvas.drawBitmap(bmp, null, dest, paint)
-                canvas.restore()
-            }
-            canvas.restore()
-            if (tapBoost > 0f) {
-                // Tap greeting by time of day (v24).
-                val hour = java.util.Calendar.getInstance()
-                    .get(java.util.Calendar.HOUR_OF_DAY)
-                val greeting = when (hour) {
-                    in 5..11 -> "Good morning, Boss"
-                    in 12..16 -> "Good afternoon, Boss"
-                    in 17..20 -> "Good evening, Boss"
-                    else -> "Itni raat, Boss? Main yahin hoon"
-                }
-                textPaint.textSize = w * 0.045f
-                textPaint.color = Color.argb((tapBoost * 255).toInt(), 255, 235, 245)
-                canvas.drawText(greeting, cx, h * 0.16f, textPaint)
-                // Tap reaction: heart burst + blush glow.
-                for (i in 0 until 10) {
-                    val a = i * (2f * Math.PI.toFloat() / 10f)
-                    val dist = (1f - tapBoost) * w * 0.34f + w * 0.06f
-                    drawHeart(
-                        canvas,
-                        cx + cos(a) * dist,
-                        h * 0.42f + sin(a) * dist * 0.7f - tapBoost * h * 0.05f,
-                        w * 0.02f,
-                        Color.argb((tapBoost * 230).toInt(), 255, 111, 174),
-                    )
-                }
-            }
-            // Expression (v24): Auto follows voice state; Happy/Shy/
-            // Thinking are the user's chosen mood for the character.
-            val expression = WallpaperSetup.expression(applicationContext)
-            val heartCount = when (expression) {
-                CharacterExpression.HAPPY -> 14
-                CharacterExpression.SHY -> 12
-                CharacterExpression.THINKING -> 4
-                CharacterExpression.AUTO -> 9
-            }
-            // Floating hearts.
-            for (i in 0 until heartCount) {
-                val phase = i * 1.13f
-                val hx = cx + cos(t * 0.45f + phase) * w * 0.38f
-                val hy = h * 0.78f - ((t * 26f + i * 83f) % (h * 0.62f))
-                drawHeart(
-                    canvas, hx, hy, w * (0.014f + 0.005f * (i % 3)),
-                    Color.argb(190, 255, 111, 174),
-                )
-            }
-            if (expression == CharacterExpression.THINKING) {
-                for (i in 0..2) {
-                    paint.color = Color.argb(
-                        160 + (60 * kotlin.math.sin(t * 3f + i)).toInt(),
-                        220, 228, 255,
-                    )
-                    canvas.drawCircle(
-                        cx + (i - 1) * w * 0.05f, h * 0.14f, w * 0.012f, paint,
-                    )
-                }
-            }
-            // Waveform while listening/speaking, real audio level.
-            if (status == AuraStatus.Listening || status == AuraStatus.Speaking) {
-                val bars = 17
-                val barW = w * 0.012f
-                val gap = w * 0.02f
-                val totalW = bars * barW + (bars - 1) * gap
-                val baseY = h * 0.90f
-                paint.strokeCap = Paint.Cap.ROUND
-                paint.strokeWidth = barW
-                paint.style = Paint.Style.STROKE
-                for (i in 0 until bars) {
-                    val wave = 0.35f + 0.65f * kotlin.math.abs(sin(t * 6f + i * 0.8f))
-                    val hgt = h * 0.012f + h * 0.05f * wave * (0.35f + level * 0.85f)
-                    paint.color = when (i % 3) {
-                        0 -> 0xFF3FD9F2.toInt()
-                        1 -> 0xFF9A6BFF.toInt()
-                        else -> 0xFFFF6FAE.toInt()
-                    }
-                    val x = cx - totalW / 2f + i * (barW + gap) + barW / 2f
-                    canvas.drawLine(x, baseY - hgt / 2f, x, baseY + hgt / 2f, paint)
-                }
-                paint.strokeCap = Paint.Cap.BUTT
-                paint.style = Paint.Style.FILL
-            }
-        }
-
-        /**
-         * v24 Live Character wallpaper (Maya-style): the approved Orb
-         * girl — or the user's own character photo when he has picked
-         * one — alive inside a glass globe on the home screen. Gentle
-         * bob and tilt, deep blush that pulses (strongest while
-         * speaking/shy moments), floating hearts, and a state ring from
-         * the real voice state. The photo itself is still; the life is
-         * the animation around her, said honestly in the UI copy.
-         */
-        private fun drawLiveCharacter(
+        private fun drawOrbCharacter(
             canvas: Canvas,
             cx: Float,
             cy: Float,
@@ -532,12 +334,18 @@ class IrisWallpaperService : WallpaperService() {
             level: Float,
             t: Float,
         ) {
-            if (characterBitmap == null) {
-                characterBitmap = runCatching {
+            val custom = WallpaperSetup.hasCustomPhoto(applicationContext)
+            if (characterBitmap == null || characterBitmapCustom != custom) {
+                characterBitmap = (if (custom) {
+                    WallpaperSetup.loadCustomPhoto(applicationContext)
+                } else {
+                    null
+                }) ?: runCatching {
                     BitmapFactory.decodeResource(
                         resources, R.drawable.iris_orb_character,
                     )
                 }.getOrNull()
+                characterBitmapCustom = custom
             }
             // Pink glow behind the globe.
             paint.style = Paint.Style.FILL
@@ -559,22 +367,40 @@ class IrisWallpaperService : WallpaperService() {
             paint.color = 0xFFFFD7E8.toInt()
             canvas.drawCircle(cx, cy, radius, paint)
             characterBitmap?.let { bmp ->
-                // Centre-crop the square-ish character into the globe.
-                val scale = (radius * 2f) / min(bmp.width, bmp.height).toFloat()
-                val dw = bmp.width * scale
-                val dh = bmp.height * scale
                 val breathe = 1f + 0.012f * sin(t * 1.6f) +
                     if (status == AuraStatus.Speaking) level * 0.02f else 0f
-                canvas.drawBitmap(
-                    bmp, null,
-                    RectF(
-                        cx - dw * breathe / 2f, cy - dh * breathe / 2f,
-                        cx + dw * breathe / 2f, cy + dh * breathe / 2f,
-                    ),
-                    paint,
-                )
+                if (custom && bmp.height > bmp.width) {
+                    // User photo (often full-length): fill the globe
+                    // width and anchor to the top so the face shows.
+                    val scale = (radius * 2f) / bmp.width.toFloat()
+                    val dw = bmp.width * scale * breathe
+                    val dh = bmp.height * scale * breathe
+                    canvas.drawBitmap(
+                        bmp, null,
+                        RectF(
+                            cx - dw / 2f, cy - radius,
+                            cx + dw / 2f, cy - radius + dh,
+                        ),
+                        paint,
+                    )
+                } else {
+                    // Centre-crop the square-ish character into the globe.
+                    val scale = (radius * 2f) / min(bmp.width, bmp.height).toFloat()
+                    val dw = bmp.width * scale
+                    val dh = bmp.height * scale
+                    canvas.drawBitmap(
+                        bmp, null,
+                        RectF(
+                            cx - dw * breathe / 2f, cy - dh * breathe / 2f,
+                            cx + dw * breathe / 2f, cy + dh * breathe / 2f,
+                        ),
+                        paint,
+                    )
+                }
             }
-            // Deep blush, always present, pulsing; strongest speaking.
+            // Deep blush on the bundled girl, pulsing; strongest
+            // speaking. Skipped on a user photo (cheeks unknown).
+            if (!custom) {
             val blushAlpha = (90 + 45 * sin(t * 2.2f) +
                 if (status == AuraStatus.Speaking) 55 else 0).toInt()
                 .coerceIn(40, 200)
@@ -590,6 +416,7 @@ class IrisWallpaperService : WallpaperService() {
                     null, Shader.TileMode.CLAMP,
                 )
                 canvas.drawCircle(bx, by, radius * 0.20f, paint)
+            }
             }
             paint.shader = null
             // Glass shine.
