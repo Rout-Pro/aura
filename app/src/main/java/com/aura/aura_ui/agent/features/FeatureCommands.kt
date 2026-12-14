@@ -50,6 +50,10 @@ object FeatureCommands {
         return when (val query = FeatureQueryParser.parse(goal)) {
             FeatureQuery.None -> null
             FeatureQuery.ListAll -> {
+                // A list names no single feature: clear the remembered
+                // one so a following "wo active karo" asks which feature
+                // instead of switching on a stale one from long ago.
+                prefs(app).edit().remove(KEY_LAST_FEATURE).apply()
                 status("Listing Iris features")
                 AuraFeatureCatalog.spokenList(liveConfiguredIds(app))
             }
@@ -282,7 +286,11 @@ object FeatureCommands {
                             .putLong(KEY_PENDING_AT, System.currentTimeMillis())
                             .apply()
                         status("Opening Android settings for ${feature.name}")
-                        "${feature.name} Android settings se on hota hai — wahi page khol diya hai. " +
+                        // Why first (v22): the user must hear that this is
+                        // an Android permission, not Iris dumping them in
+                        // phone Settings for her own feature.
+                        "Ye feature Android ki permission maangta hai, isliye main phone " +
+                            "Settings ka wahi page khol rahi hoon jahan ${feature.name} ON hota hai. " +
                             "Wahan ON karke wapas aao, main check karke confirm karungi ki on hua ya nahi."
                     } else {
                         status("Could not open Android settings for ${feature.name}")
