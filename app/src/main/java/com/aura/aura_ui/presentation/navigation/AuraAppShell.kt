@@ -391,6 +391,7 @@ fun AuraAppShell(
                     onOpenBrowser = onOpenBrowser,
                     onFixHealth = { navController.navigate(AuraRoutes.SETTINGS_PERMISSIONS) },
                     onOpenNotes = { navController.navigate(AuraRoutes.NOTES) },
+                    onOpenSettings = { onSelectTab(AuraRoutes.SETTINGS) },
                 )
             }
             composable(AuraRoutes.AGENT) {
