@@ -1473,3 +1473,369 @@ fun DrawScope.drawAngryFace(
         )
     }
 }
+
+/**
+ * Rose reaction (v27): an original lavender-haired cat-ear chibi
+ * holding a red rose out toward the viewer, deep blush, small shy
+ * smile, pink hearts floating around her. Fires on "I love you".
+ * Inspired by a reference the user shared; no copied artwork.
+ */
+fun DrawScope.drawRoseChibi(
+    center: Offset,
+    radius: Float,
+    phase: Float,
+    reducedMotion: Boolean = false,
+) {
+    val p = if (reducedMotion) 0.8f else phase
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFFFF0F7), Color(0xFFFFD3E8), Color(0xFFE8D7FF)),
+            center = Offset(center.x, center.y - radius * 0.3f),
+            radius = radius * 1.3f,
+        ),
+        radius = radius, center = center,
+    )
+    // Floating hearts.
+    for (i in 0 until 9) {
+        val lane = (i * 0.618f) % 1f
+        val rise = ((p * 0.20f) + i * 0.37f) % 1f
+        val hx = center.x + (lane - 0.5f) * radius * 1.75f +
+            sin(p + i * 1.9f) * radius * 0.04f
+        val hy = center.y + radius * 0.85f - rise * radius * 1.8f
+        val hs = radius * (0.055f + (i % 3) * 0.022f)
+        val alpha = sin(rise * PI.toFloat()).coerceIn(0f, 1f) * 0.85f
+        withTransform({
+            translate(hx, hy)
+            scale(hs, hs, Offset.Zero)
+        }) {
+            val heart = Path().apply {
+                moveTo(0f, 0.38f)
+                cubicTo(-0.55f, 0.02f, -0.42f, -0.42f, -0.2f, -0.42f)
+                cubicTo(-0.07f, -0.42f, 0f, -0.32f, 0f, -0.24f)
+                cubicTo(0f, -0.32f, 0.07f, -0.42f, 0.2f, -0.42f)
+                cubicTo(0.42f, -0.42f, 0.55f, 0.02f, 0f, 0.38f)
+                close()
+            }
+            drawPath(heart, Color(0xFFFF5CA8), alpha = alpha)
+        }
+    }
+    val bob = sin(p * 1.6f) * radius * 0.025f
+    val faceR = radius * 0.58f
+    val faceC = Offset(center.x, center.y - radius * 0.22f + bob)
+    val hair = Color(0xFFC9A8F0)
+    val hairShade = Color(0xFFAC82E0)
+    val skin = Color(0xFFFFE3D0)
+    val ink = Color(0xFF33202B)
+    withTransform({
+        rotate(sin(p * 1.1f) * 3f, faceC)
+    }) {
+        // Lavender hair + cat ears.
+        drawOval(
+            color = hair,
+            topLeft = Offset(faceC.x - faceR * 1.20f, faceC.y - faceR * 1.22f),
+            size = Size(faceR * 2.40f, faceR * 2.75f),
+        )
+        drawCatEars(faceC, faceR, hairShade, Color(0xFFFFB3D9))
+        // Face.
+        drawOval(
+            color = skin,
+            topLeft = Offset(faceC.x - faceR * 0.84f, faceC.y - faceR * 0.94f),
+            size = Size(faceR * 1.68f, faceR * 1.94f),
+        )
+        val fringe = Path().apply {
+            moveTo(faceC.x - faceR * 0.90f, faceC.y - faceR * 0.36f)
+            quadraticTo(
+                faceC.x - faceR * 0.88f, faceC.y - faceR * 1.18f,
+                faceC.x, faceC.y - faceR * 1.12f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.88f, faceC.y - faceR * 1.18f,
+                faceC.x + faceR * 0.90f, faceC.y - faceR * 0.36f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.45f, faceC.y - faceR * 0.64f,
+                faceC.x, faceC.y - faceR * 0.54f,
+            )
+            quadraticTo(
+                faceC.x - faceR * 0.45f, faceC.y - faceR * 0.64f,
+                faceC.x - faceR * 0.90f, faceC.y - faceR * 0.36f,
+            )
+            close()
+        }
+        drawPath(fringe, hair)
+        for (side in listOf(-1f, 1f)) {
+            drawOval(
+                color = hair,
+                topLeft = Offset(
+                    faceC.x + side * faceR * 0.88f - faceR * 0.16f,
+                    faceC.y - faceR * 0.52f,
+                ),
+                size = Size(faceR * 0.32f, faceR * 1.45f),
+            )
+        }
+        drawBlush(faceC, faceR * 0.95f, strength = 1f)
+        // Happy closed eyes + small smile.
+        val eyeY = faceC.y - faceR * 0.02f
+        for (side in listOf(-1f, 1f)) {
+            val ex = faceC.x + side * faceR * 0.38f
+            drawArc(
+                color = ink,
+                startAngle = 200f, sweepAngle = 140f, useCenter = false,
+                topLeft = Offset(ex - faceR * 0.18f, eyeY - faceR * 0.15f),
+                size = Size(faceR * 0.36f, faceR * 0.30f),
+                style = Stroke(width = faceR * 0.065f, cap = StrokeCap.Round),
+            )
+        }
+        drawArc(
+            color = ink,
+            startAngle = 30f, sweepAngle = 120f, useCenter = false,
+            topLeft = Offset(faceC.x - faceR * 0.15f, faceC.y + faceR * 0.34f),
+            size = Size(faceR * 0.30f, faceR * 0.26f),
+            style = Stroke(width = faceR * 0.055f, cap = StrokeCap.Round),
+        )
+        // Arms reaching forward holding the rose.
+        val roseC = Offset(
+            center.x + sin(p * 1.6f) * radius * 0.02f,
+            center.y + radius * 0.48f + bob,
+        )
+        for (side in listOf(-1f, 1f)) {
+            drawLine(
+                skin,
+                Offset(faceC.x + side * faceR * 0.62f, faceC.y + faceR * 1.05f),
+                Offset(roseC.x + side * radius * 0.10f, roseC.y + radius * 0.22f),
+                strokeWidth = faceR * 0.22f, cap = StrokeCap.Round,
+            )
+        }
+        // Stem + leaves.
+        drawLine(
+            Color(0xFF2E9E5B),
+            Offset(roseC.x, roseC.y + radius * 0.10f),
+            Offset(roseC.x, roseC.y + radius * 0.42f),
+            strokeWidth = radius * 0.045f, cap = StrokeCap.Round,
+        )
+        for (side in listOf(-1f, 1f)) {
+            drawOval(
+                color = Color(0xFF3FBF72),
+                topLeft = Offset(
+                    roseC.x + side * radius * 0.14f - radius * 0.11f,
+                    roseC.y + radius * 0.24f,
+                ),
+                size = Size(radius * 0.22f, radius * 0.11f),
+            )
+        }
+        // The rose itself, big in the foreground, petals layered.
+        val rr = radius * (0.30f + 0.015f * sin(p * 2.2f))
+        for (i in 0 until 6) {
+            val a = i * (2f * PI.toFloat() / 6f) + p * 0.15f
+            drawCircle(
+                Color(0xFFD92B45),
+                rr * 0.52f,
+                Offset(roseC.x + cos(a) * rr * 0.48f, roseC.y + sin(a) * rr * 0.48f),
+            )
+        }
+        drawCircle(Color(0xFFE83A4D), rr * 0.72f, roseC)
+        drawArc(
+            color = Color(0xFFB81F36),
+            startAngle = 20f, sweepAngle = 300f, useCenter = false,
+            topLeft = Offset(roseC.x - rr * 0.42f, roseC.y - rr * 0.42f),
+            size = Size(rr * 0.84f, rr * 0.84f),
+            style = Stroke(width = rr * 0.14f, cap = StrokeCap.Round),
+        )
+        drawArc(
+            color = Color(0xFFFF8FA8),
+            startAngle = 140f, sweepAngle = 220f, useCenter = false,
+            topLeft = Offset(roseC.x - rr * 0.24f, roseC.y - rr * 0.24f),
+            size = Size(rr * 0.48f, rr * 0.48f),
+            style = Stroke(width = rr * 0.12f, cap = StrokeCap.Round),
+        )
+        drawCircle(Color(0xFFFFB3C2), rr * 0.13f, roseC)
+        // Hands cupping the stem.
+        for (side in listOf(-1f, 1f)) {
+            drawCircle(
+                skin, radius * 0.085f,
+                Offset(roseC.x + side * radius * 0.10f, roseC.y + radius * 0.24f),
+            )
+        }
+    }
+}
+
+/**
+ * Shy reaction (v27): an original purple-haired chibi blushing over
+ * her whole face, both hands on her cheeks, small wavy mouth, little
+ * steam clouds of embarrassment above her head. Fires on compliments.
+ * Inspired by a reference the user shared; no copied artwork.
+ */
+fun DrawScope.drawShyFace(
+    center: Offset,
+    radius: Float,
+    phase: Float,
+    reducedMotion: Boolean = false,
+) {
+    val p = if (reducedMotion) 0.8f else phase
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFFFF0F7), Color(0xFFFFD9EC), Color(0xFFE8D7FF)),
+            center = Offset(center.x, center.y - radius * 0.3f),
+            radius = radius * 1.3f,
+        ),
+        radius = radius, center = center,
+    )
+    val sway = sin(p * 1.8f) * radius * 0.03f
+    val faceR = radius * 0.64f
+    val faceC = Offset(center.x + sway, center.y + radius * 0.10f)
+    val hair = Color(0xFF9A6BFF)
+    val hairShade = Color(0xFF7C4DE0)
+    val skin = Color(0xFFFFE3D0)
+    val ink = Color(0xFF33202B)
+    withTransform({
+        rotate(sin(p * 1.8f) * 4f, faceC)
+    }) {
+        // Purple hair mass + side puffs.
+        drawOval(
+            color = hair,
+            topLeft = Offset(faceC.x - faceR * 1.20f, faceC.y - faceR * 1.24f),
+            size = Size(faceR * 2.40f, faceR * 2.75f),
+        )
+        for (side in listOf(-1f, 1f)) {
+            drawCircle(
+                hairShade, faceR * 0.32f,
+                Offset(faceC.x + side * faceR * 0.94f, faceC.y - faceR * 0.88f),
+            )
+        }
+        // Face, then a whole-face blush wash.
+        drawOval(
+            color = skin,
+            topLeft = Offset(faceC.x - faceR * 0.84f, faceC.y - faceR * 0.94f),
+            size = Size(faceR * 1.68f, faceR * 1.94f),
+        )
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFFF6FA5).copy(alpha = 0.55f),
+                    Color(0xFFFF6FA5).copy(alpha = 0.12f),
+                ),
+                center = Offset(faceC.x, faceC.y + faceR * 0.25f),
+                radius = faceR * 0.95f,
+            ),
+            topLeft = Offset(faceC.x - faceR * 0.84f, faceC.y - faceR * 0.94f),
+            size = Size(faceR * 1.68f, faceR * 1.94f),
+        )
+        val fringe = Path().apply {
+            moveTo(faceC.x - faceR * 0.90f, faceC.y - faceR * 0.36f)
+            quadraticTo(
+                faceC.x - faceR * 0.88f, faceC.y - faceR * 1.18f,
+                faceC.x, faceC.y - faceR * 1.12f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.88f, faceC.y - faceR * 1.18f,
+                faceC.x + faceR * 0.90f, faceC.y - faceR * 0.36f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.45f, faceC.y - faceR * 0.64f,
+                faceC.x, faceC.y - faceR * 0.54f,
+            )
+            quadraticTo(
+                faceC.x - faceR * 0.45f, faceC.y - faceR * 0.64f,
+                faceC.x - faceR * 0.90f, faceC.y - faceR * 0.36f,
+            )
+            close()
+        }
+        drawPath(fringe, hair)
+        for (side in listOf(-1f, 1f)) {
+            drawOval(
+                color = hair,
+                topLeft = Offset(
+                    faceC.x + side * faceR * 0.88f - faceR * 0.16f,
+                    faceC.y - faceR * 0.52f,
+                ),
+                size = Size(faceR * 0.32f, faceR * 1.45f),
+            )
+        }
+        drawBlush(faceC, faceR * 0.98f, strength = 1f)
+        // Eyes glancing down-side, shy.
+        val eyeY = faceC.y - faceR * 0.02f
+        for (side in listOf(-1f, 1f)) {
+            val ex = faceC.x + side * faceR * 0.38f
+            drawOval(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFB79CFF), Color(0xFF7C4DE0)),
+                    startY = eyeY - faceR * 0.20f,
+                    endY = eyeY + faceR * 0.20f,
+                ),
+                topLeft = Offset(ex - faceR * 0.14f, eyeY - faceR * 0.20f),
+                size = Size(faceR * 0.28f, faceR * 0.40f),
+            )
+            drawOval(
+                color = ink,
+                topLeft = Offset(
+                    ex - faceR * 0.06f + faceR * 0.04f,
+                    eyeY - faceR * 0.02f,
+                ),
+                size = Size(faceR * 0.12f, faceR * 0.22f),
+            )
+            drawCircle(
+                Color.White.copy(alpha = 0.9f), faceR * 0.04f,
+                Offset(ex - faceR * 0.03f, eyeY - faceR * 0.08f),
+            )
+            // Worried-shy brow slanting up at the inner side.
+            drawLine(
+                ink,
+                Offset(ex - side * faceR * 0.20f, eyeY - faceR * 0.38f),
+                Offset(ex + side * faceR * 0.20f, eyeY - faceR * 0.28f),
+                strokeWidth = faceR * 0.045f, cap = StrokeCap.Round,
+            )
+        }
+        // Small wavy mouth.
+        val mouthC = Offset(faceC.x, faceC.y + faceR * 0.52f)
+        val wave = Path().apply {
+            moveTo(mouthC.x - faceR * 0.18f, mouthC.y)
+            quadraticTo(
+                mouthC.x - faceR * 0.09f, mouthC.y - faceR * 0.09f,
+                mouthC.x, mouthC.y,
+            )
+            quadraticTo(
+                mouthC.x + faceR * 0.09f, mouthC.y + faceR * 0.09f,
+                mouthC.x + faceR * 0.18f, mouthC.y,
+            )
+        }
+        drawPath(
+            wave, ink,
+            style = Stroke(width = faceR * 0.05f, cap = StrokeCap.Round),
+        )
+        // Both hands pressed to her cheeks.
+        for (side in listOf(-1f, 1f)) {
+            val handC = Offset(
+                faceC.x + side * faceR * 0.78f,
+                faceC.y + faceR * 0.42f + sin(p * 3f + side) * faceR * 0.02f,
+            )
+            drawCircle(skin, faceR * 0.27f, handC)
+            for (f in -1..1) {
+                drawLine(
+                    skin,
+                    Offset(handC.x + f * faceR * 0.12f, handC.y - faceR * 0.16f),
+                    Offset(
+                        handC.x + f * faceR * 0.14f - side * faceR * 0.04f,
+                        handC.y - faceR * 0.40f,
+                    ),
+                    strokeWidth = faceR * 0.09f, cap = StrokeCap.Round,
+                )
+            }
+        }
+        // Steam clouds of embarrassment above her head.
+        for (i in 0 until 4) {
+            val rise = ((p * 0.45f) + i * 0.27f) % 1f
+            val sx = faceC.x + (i - 1.5f) * faceR * 0.42f +
+                sin(p * 2f + i * 1.7f) * faceR * 0.06f
+            val sy = faceC.y - faceR * (1.18f + rise * 0.42f)
+            val sr = faceR * (0.13f + rise * 0.12f)
+            drawCircle(
+                Color.White.copy(alpha = 0.85f * (1f - rise)),
+                sr, Offset(sx, sy),
+            )
+            drawCircle(
+                Color.White.copy(alpha = 0.7f * (1f - rise)),
+                sr * 0.7f, Offset(sx + sr * 0.8f, sy + sr * 0.3f),
+            )
+        }
+    }
+}
