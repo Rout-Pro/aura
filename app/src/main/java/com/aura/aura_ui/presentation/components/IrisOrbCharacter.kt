@@ -246,6 +246,7 @@ fun IrisOrbCharacter(
     val loveReaction = reactionKind == ReactionKind.LOVE
     val coolReaction = reactionKind == ReactionKind.COOL
     val shockReaction = reactionKind == ReactionKind.SHOCK
+    val angryReaction = reactionKind == ReactionKind.ANGRY
 
     // Same quantized 24s clock as AuraOrb: ~20fps at rest, ~60fps active,
     // and no transition at all under reduced motion (still, fully lit).
@@ -482,7 +483,27 @@ fun IrisOrbCharacter(
 
         // ── Normal: approved character girl. Funny chat: the dancing
         // morphing chibi reaction takes her place for a few seconds. ──
-        if (shockReaction) {
+        if (angryReaction) {
+            Canvas(
+                modifier = Modifier
+                    .size(size)
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    },
+            ) {
+                val c = brushes.centre
+                val r = brushes.globeRadius
+                clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r)) }) {
+                    drawAngryFace(
+                        center = c,
+                        radius = r,
+                        phase = clockState.value * 24f * 1.3f,
+                        reducedMotion = reducedMotion,
+                    )
+                }
+            }
+        } else if (shockReaction) {
             Canvas(
                 modifier = Modifier
                     .size(size)
@@ -660,7 +681,7 @@ fun IrisOrbCharacter(
             // Smoothed real level, advanced by the behind-globe canvas.
             val energy = smoothedLevel.value
 
-            if (!funnyReaction && !loveReaction && !coolReaction && !shockReaction) {
+            if (!funnyReaction && !loveReaction && !coolReaction && !shockReaction && !angryReaction) {
                 // Blush deepens with emotion and pulses gently.
                 val blushPulse = if (reducedMotion) {
                     1f
