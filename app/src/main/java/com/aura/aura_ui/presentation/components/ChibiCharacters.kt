@@ -637,3 +637,215 @@ fun DrawScope.drawCatChibi(
         }
     }
 }
+
+/**
+ * Love/happy reaction (v27): an original close-up face inside the Orb
+ * — silver-white hair, big pink-violet eyes with a heart sparkle,
+ * deep blush, a tiny red heart mark under one eye, face bobbing
+ * toward and away from the viewer while her mouth opens and closes
+ * like she is singing, on a dreamy pink ground with floating hearts.
+ * Inspired by a reference the user shared; no copied artwork.
+ */
+fun DrawScope.drawLoveFace(
+    center: Offset,
+    radius: Float,
+    phase: Float,
+    reducedMotion: Boolean = false,
+) {
+    val p = if (reducedMotion) 0.8f else phase
+    // Dreamy pink ground.
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFFFE3F1), Color(0xFFFFB3D9), Color(0xFFE8B4F0)),
+            center = Offset(center.x, center.y - radius * 0.3f),
+            radius = radius * 1.35f,
+        ),
+        radius = radius, center = center,
+    )
+    // Floating hearts behind her.
+    for (i in 0 until 8) {
+        val lane = (i * 0.618f) % 1f
+        val rise = ((p * 0.22f) + i * 0.37f) % 1f
+        val hx = center.x + (lane - 0.5f) * radius * 1.7f +
+            sin(p + i * 1.9f) * radius * 0.04f
+        val hy = center.y + radius * 0.85f - rise * radius * 1.8f
+        val hs = radius * (0.05f + (i % 3) * 0.02f)
+        val alpha = sin(rise * PI.toFloat()).coerceIn(0f, 1f) * 0.8f
+        withTransform({
+            translate(hx, hy)
+            scale(hs, hs, Offset.Zero)
+        }) {
+            val heart = Path().apply {
+                moveTo(0f, 0.38f)
+                cubicTo(-0.55f, 0.02f, -0.42f, -0.42f, -0.2f, -0.42f)
+                cubicTo(-0.07f, -0.42f, 0f, -0.32f, 0f, -0.24f)
+                cubicTo(0f, -0.32f, 0.07f, -0.42f, 0.2f, -0.42f)
+                cubicTo(0.42f, -0.42f, 0.55f, 0.02f, 0f, 0.38f)
+                close()
+            }
+            drawPath(heart, Color(0xFFFF5CA8), alpha = alpha)
+        }
+    }
+    // Face bobbing toward/away: scale + slight tilt, singing mouth.
+    val zoom = 1f + sin(p * 1.4f) * 0.055f
+    val tilt = sin(p * 0.9f) * 3.5f
+    val faceR = radius * 0.74f * zoom
+    val faceC = Offset(
+        center.x + sin(p * 0.7f) * radius * 0.03f,
+        center.y + radius * 0.10f + sin(p * 1.4f) * radius * 0.03f,
+    )
+    val silver = Color(0xFFF2F0FA)
+    val silverShade = Color(0xFFD9D2EE)
+    val skin = Color(0xFFFFE7DA)
+    val ink = Color(0xFF3A2438)
+    withTransform({
+        rotate(tilt, faceC)
+    }) {
+        // Silver hair mass framing the close-up.
+        drawOval(
+            color = silver,
+            topLeft = Offset(faceC.x - faceR * 1.22f, faceC.y - faceR * 1.28f),
+            size = Size(faceR * 2.44f, faceR * 2.85f),
+        )
+        drawOval(
+            color = silverShade,
+            topLeft = Offset(faceC.x - faceR * 1.22f, faceC.y + faceR * 0.55f),
+            size = Size(faceR * 2.44f, faceR * 1.05f),
+        )
+        // Face.
+        drawOval(
+            color = skin,
+            topLeft = Offset(faceC.x - faceR * 0.86f, faceC.y - faceR * 0.98f),
+            size = Size(faceR * 1.72f, faceR * 2.02f),
+        )
+        // Silver fringe with a centre parting.
+        val fringe = Path().apply {
+            moveTo(faceC.x - faceR * 0.92f, faceC.y - faceR * 0.30f)
+            quadraticTo(
+                faceC.x - faceR * 0.90f, faceC.y - faceR * 1.22f,
+                faceC.x, faceC.y - faceR * 1.16f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.90f, faceC.y - faceR * 1.22f,
+                faceC.x + faceR * 0.92f, faceC.y - faceR * 0.30f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.52f, faceC.y - faceR * 0.72f,
+                faceC.x + faceR * 0.20f, faceC.y - faceR * 0.46f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.06f, faceC.y - faceR * 0.78f,
+                faceC.x, faceC.y - faceR * 0.62f,
+            )
+            quadraticTo(
+                faceC.x - faceR * 0.06f, faceC.y - faceR * 0.78f,
+                faceC.x - faceR * 0.20f, faceC.y - faceR * 0.46f,
+            )
+            quadraticTo(
+                faceC.x - faceR * 0.52f, faceC.y - faceR * 0.72f,
+                faceC.x - faceR * 0.92f, faceC.y - faceR * 0.30f,
+            )
+            close()
+        }
+        drawPath(fringe, silver)
+        // Side locks.
+        for (side in listOf(-1f, 1f)) {
+            drawOval(
+                color = silver,
+                topLeft = Offset(
+                    faceC.x + side * faceR * 0.88f - faceR * 0.17f,
+                    faceC.y - faceR * 0.55f,
+                ),
+                size = Size(faceR * 0.34f, faceR * 1.55f),
+            )
+        }
+        drawBlush(faceC, faceR * 0.92f, strength = 1f)
+        // Big pink-violet eyes with a heart sparkle.
+        val eyeY = faceC.y - faceR * 0.02f
+        for (side in listOf(-1f, 1f)) {
+            val ex = faceC.x + side * faceR * 0.40f
+            // Lash wing.
+            drawArc(
+                color = ink,
+                startAngle = 190f, sweepAngle = 160f, useCenter = false,
+                topLeft = Offset(ex - faceR * 0.21f, eyeY - faceR * 0.30f),
+                size = Size(faceR * 0.42f, faceR * 0.52f),
+                style = Stroke(width = faceR * 0.045f, cap = StrokeCap.Round),
+            )
+            drawOval(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFFF7AC3), Color(0xFF9A5CFF)),
+                    startY = eyeY - faceR * 0.26f,
+                    endY = eyeY + faceR * 0.26f,
+                ),
+                topLeft = Offset(ex - faceR * 0.17f, eyeY - faceR * 0.26f),
+                size = Size(faceR * 0.34f, faceR * 0.52f),
+            )
+            drawOval(
+                color = ink,
+                topLeft = Offset(ex - faceR * 0.07f, eyeY - faceR * 0.16f),
+                size = Size(faceR * 0.14f, faceR * 0.32f),
+            )
+            // Heart sparkle in the eye.
+            val hs = faceR * 0.11f
+            withTransform({
+                translate(ex - faceR * 0.05f, eyeY - faceR * 0.10f)
+                scale(hs, hs, Offset.Zero)
+            }) {
+                val heart = Path().apply {
+                    moveTo(0f, 0.38f)
+                    cubicTo(-0.55f, 0.02f, -0.42f, -0.42f, -0.2f, -0.42f)
+                    cubicTo(-0.07f, -0.42f, 0f, -0.32f, 0f, -0.24f)
+                    cubicTo(0f, -0.32f, 0.07f, -0.42f, 0.2f, -0.42f)
+                    cubicTo(0.42f, -0.42f, 0.55f, 0.02f, 0f, 0.38f)
+                    close()
+                }
+                drawPath(heart, Color.White.copy(alpha = 0.95f))
+            }
+            drawCircle(
+                Color.White.copy(alpha = 0.85f), faceR * 0.035f,
+                Offset(ex + faceR * 0.07f, eyeY + faceR * 0.12f),
+            )
+        }
+        // Tiny red heart mark under her left eye (viewer's right).
+        val markC = Offset(faceC.x + faceR * 0.52f, faceC.y + faceR * 0.34f)
+        val ms = faceR * 0.13f
+        withTransform({
+            translate(markC.x, markC.y)
+            scale(ms, ms, Offset.Zero)
+        }) {
+            val heart = Path().apply {
+                moveTo(0f, 0.38f)
+                cubicTo(-0.55f, 0.02f, -0.42f, -0.42f, -0.2f, -0.42f)
+                cubicTo(-0.07f, -0.42f, 0f, -0.32f, 0f, -0.24f)
+                cubicTo(0f, -0.32f, 0.07f, -0.42f, 0.2f, -0.42f)
+                cubicTo(0.42f, -0.42f, 0.55f, 0.02f, 0f, 0.38f)
+                close()
+            }
+            drawPath(heart, Color(0xFFE83A4D))
+        }
+        // Singing mouth opening and closing.
+        val mouthC = Offset(faceC.x, faceC.y + faceR * 0.52f)
+        val open = 0.30f + 0.70f * abs(sin(p * 1.8f))
+        drawOval(
+            color = Color(0xFF8A3B4D),
+            topLeft = Offset(
+                mouthC.x - faceR * 0.13f, mouthC.y - faceR * 0.15f * open,
+            ),
+            size = Size(faceR * 0.26f, faceR * 0.30f * open),
+        )
+        drawOval(
+            color = Color(0xFFFF8FA8),
+            topLeft = Offset(
+                mouthC.x - faceR * 0.085f,
+                mouthC.y + faceR * 0.15f * open - faceR * 0.09f,
+            ),
+            size = Size(faceR * 0.17f, faceR * 0.09f),
+        )
+        // Small pink bow in the silver hair.
+        drawBow(
+            Offset(faceC.x - faceR * 0.72f, faceC.y - faceR * 0.92f),
+            faceR * 0.20f, Color(0xFFFF5CA8), glow = true,
+        )
+    }
+}
