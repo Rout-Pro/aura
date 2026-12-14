@@ -2,6 +2,7 @@ package com.aura.aura_ui.videoedit
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -31,16 +32,21 @@ class VideoEditActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    VideoEditScreen(onBack = { finish() })
+                    VideoEditScreen(onBack = { finish() }, initialUri = intent.data)
                 }
             }
         }
     }
 
     companion object {
-        fun open(context: Context) {
+        fun open(context: Context, videoUri: Uri? = null) {
             val intent = Intent(context, VideoEditActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (videoUri != null) {
+                // Chat Hub (v26) hands the picked video straight to the editor.
+                intent.data = videoUri
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
             context.startActivityAsAura(intent)
         }
     }
