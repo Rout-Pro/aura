@@ -50,20 +50,32 @@ import com.aura.aura_ui.R
 import com.aura.aura_ui.agent.conversation.PersonaStyle
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.pow
 import kotlin.math.sin
 
 // ============================================================================
-// IRIS ORB CHARACTER (v20) — the approved 3D character model living inside
-// the Orb, and Home's default voice control. The character artwork is a
-// still image (res/drawable-nodpi/iris_orb_character.webp, cropped to the
-// glass globe), so the life comes from honest animation around and over
-// it, never from pretending the picture itself moves:
-//   * gentle breathing bob + tilt, hearts and sparkles drifting up,
+// IRIS ORB CHARACTER (v20, animation deepened v22) — the approved 3D
+// character model living inside the Orb, and Home's default voice
+// control. The character artwork is a still image
+// (res/drawable-nodpi/iris_orb_character.webp, cropped to the glass
+// globe), so the life comes from honest animation around and over it,
+// never from pretending the picture itself moves. v22 answered the
+// user's "animation nahi ho raha, lip-sync nahi ho raha" report — the
+// old speaking signal was a faint mouth glow, and the published level
+// was being zeroed while speaking (fixed in the overlay service), so
+// almost nothing visibly moved. Now:
+//   * breathing bob + sway, a periodic wave-tilt burst (she is waving
+//     in the artwork), eyelid blinks over the painted eyes,
 //   * a rotating glass ring whose colour follows the voice state,
 //   * blush that deepens with emotion (strongest when shy / Ruby),
-//   * while speaking, a soft glow at the mouth plus a waveform inside
-//     the globe driven by the REAL published voice level — the lip-sync
-//     feel a still image can honestly give.
+//   * while speaking, a real mouth shape at the painted mouth that
+//     opens and closes with the smoothed REAL voice level (Live PCM,
+//     Piper PCM, system-TTS word timing, ElevenLabs visualizer), a
+//     head bob on the same level, and the waveform in the globe,
+//   * listening leans in with sound arcs; thinking tilts with three
+//     bouncing dots. The catalog states the honest limit: the artwork
+//     is a still image, the movement is animation over it.
 // Performance follows AuraOrb's rules: one quantized clock (~20fps idle,
 // ~60fps active), clock/level read only in draw and layer phases, cached
 // brushes, no blur pass, and under reduced motion no clock at all.
@@ -147,8 +159,82 @@ private const val CHEEK_LEFT_X = 0.45f
 private const val CHEEK_LEFT_Y = 0.545f
 private const val CHEEK_RIGHT_X = 0.66f
 private const val CHEEK_RIGHT_Y = 0.53f
-private const val MOUTH_X = 0.565f
-private const val MOUTH_Y = 0.555f
+private const val MOUTH_X = 0.569f
+private const val MOUTH_Y = 0.569f
+private const val EYE_LEFT_X = 0.456f
+private const val EYE_LEFT_Y = 0.506f
+private const val EYE_RIGHT_X = 0.644f
+private const val EYE_RIGHT_Y = 0.494f
+
+/**
+ * Mouth openness 0f..1f for a voice [level] 0f..1f while speaking.
+ * A small floor keeps the mouth visibly alive between syllables; the
+ * power curve makes quiet speech still read as movement while loud
+ * speech opens fully. Monotonic in level — the mouth follows the real
+ * amplitude, never a timer.
+ */
+internal fun lipSyncOpenness(level: Float): Float {
+    val l = level.coerceIn(0f, 1f)
+    if (l <= 0.02f) return 0.12f
+    return (0.15f + 0.85f * l.pow(0.65f)).coerceIn(0f, 1f)
+}
+
+/**
+ * One smoothing step toward [target]: fast attack so syllable onsets
+ * snap the mouth open, slower release so it closes like a mouth, not
+ * a switch. Pure so the envelope is unit-testable.
+ */
+internal fun smoothVoiceLevel(previous: Float, target: Float): Float {
+    val t = target.coerceIn(0f, 1f)
+    val factor = if (t > previous) 0.45f else 0.22f
+    return (previous + (t - previous) * factor).coerceIn(0f, 1f)
+}
+
+/**
+ * Eyelid closure 0f..1f at time [tSeconds]: a blink every ~3.6s
+ * lasting ~0.16s, with an occasional double-blink (every third cycle)
+ * so it never feels metronomic. Zero almost everywhere.
+ */
+internal fun blinkAmount(tSeconds: Float): Float {
+    if (tSeconds < 0f) return 0f
+    val period = 3.6f
+    val cycle = tSeconds % period
+    val blinkLen = 0.16f
+    fun pulse(at: Float): Float =
+        if (at in 0f..blinkLen) sin(at / blinkLen * PI.toFloat()) else 0f
+    var amount = pulse(cycle)
+    if (floor(tSeconds / period).toInt() % 3 == 2) {
+        amount = maxOf(amount, pulse(cycle - 0.30f))
+    }
+    return amount.coerceIn(0f, 1f)
+}
+
+/**
+ * Wave-tilt in degrees at time [tSeconds]: she waves in the artwork,
+ * so every ~7s the whole character rocks side to side for ~1.4s with
+ * a soft envelope — a hello, not a constant sway. Zero between waves.
+ */
+internal fun waveTiltDegrees(tSeconds: Float): Float {
+    if (tSeconds < 0f) return 0f
+    val period = 7f
+    val cycle = tSeconds % period
+    val waveLen = 1.4f
+    if (cycle > waveLen) return 0f
+    val envelope = sin(cycle / waveLen * PI.toFloat())
+    return sin(cycle * 2f * PI.toFloat() * 2.2f) * 3.2f * envelope
+}
+
+/** Thinking-dot lift 0f..1f: three dots bounce in sequence. */
+internal fun thinkingDotLift(tSeconds: Float, index: Int): Float {
+    val phase = (tSeconds * 1.6f - index * 0.22f) % 1f
+    val wrapped = if (phase < 0f) phase + 1f else phase
+    return sin(wrapped * PI.toFloat()).coerceIn(0f, 1f)
+}
+
+/** Plain holder for the smoothed level, mutated in the draw phase. */
+private class SmoothedLevel {
+    var value: Float = 0f
+}
 
 @Composable
 fun IrisOrbCharacter(
@@ -186,6 +272,11 @@ fun IrisOrbCharacter(
             derivedStateOf { (rawClock.value * clockSteps).toInt() / clockSteps.toFloat() }
         }
     }
+
+    // Smoothed real voice level for lip-sync/head-bob, advanced in the
+    // behind-globe canvas draw (which runs before the image layer and
+    // the overlay canvas read it). Plain field: no recomposition.
+    val smoothedLevel = remember { SmoothedLevel() }
 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -283,12 +374,15 @@ fun IrisOrbCharacter(
                     level.value.coerceIn(0f, 1f)
                 else -> 0f
             }
-            val speakPulse = if (state == AuraOrbState.SPEAKING && lvl < 0.03f) {
-                0.3f + 0.2f * sin(t * 2f * PI.toFloat() * 12f)
+            // Real amplitude only (v22): the old fake speakPulse timer
+            // is gone — engines now publish a real speaking level, and
+            // the smoothing envelope shapes it like a mouth.
+            smoothedLevel.value = if (reducedMotion) {
+                lvl
             } else {
-                0f
+                smoothVoiceLevel(smoothedLevel.value, lvl)
             }
-            val energy = (lvl + speakPulse).coerceIn(0f, 1f)
+            val energy = smoothedLevel.value
             val c = brushes.centre
             val r = brushes.globeRadius
             val breath = sin(t * 2f * PI.toFloat() * 4f)
@@ -396,36 +490,63 @@ fun IrisOrbCharacter(
             modifier = Modifier
                 .size(size * 0.84f)
                 .graphicsLayer {
-                    // Read in the layer phase only: breathing bob, a shy
-                    // tilt, and a voice-driven swell while speaking. No
-                    // recomposition per frame.
+                    // Read in the layer phase only: breathing bob, sway,
+                    // wave-tilt bursts, listening lean-in, and a head
+                    // bob on the smoothed real voice level while
+                    // speaking. No recomposition per frame.
                     val t = clockState.value
-                    val lvl = if (state == AuraOrbState.SPEAKING) {
-                        level.value.coerceIn(0f, 1f)
+                    val tSec = t * 24f
+                    val lvl = smoothedLevel.value
+                    if (reducedMotion) {
+                        translationY = 0f
+                        translationX = 0f
+                        rotationZ = 0f
+                        scaleX = pressScale
+                        scaleY = pressScale
                     } else {
-                        0f
-                    }
-                    val bob = if (reducedMotion) {
-                        0f
-                    } else {
-                        sin(t * 2f * PI.toFloat() * 4f) * sizePx * 0.008f
-                    }
-                    translationY = bob
-                    rotationZ = if (reducedMotion) {
-                        0f
-                    } else {
-                        val tiltAmp = when (emotion) {
-                            OrbEmotion.SHY -> 2.2f
-                            OrbEmotion.THINKING -> 1.6f
-                            OrbEmotion.SURPRISED -> 0f
-                            else -> 1.1f
+                        val breathBob =
+                            sin(t * 2f * PI.toFloat() * 4f) * sizePx * 0.011f
+                        // Head dips/nods with her own voice while speaking.
+                        val speakBob = if (state == AuraOrbState.SPEAKING) {
+                            -lvl * sizePx * 0.014f
+                        } else {
+                            0f
                         }
-                        sin(t * 2f * PI.toFloat() * 2f) * tiltAmp
+                        // Thinking: a slow curious sway side to side.
+                        val thinkSway = if (emotion == OrbEmotion.THINKING) {
+                            sin(t * 2f * PI.toFloat() * 3f) * sizePx * 0.010f
+                        } else {
+                            0f
+                        }
+                        translationY = breathBob + speakBob
+                        translationX = thinkSway
+                        val tiltAmp = when (emotion) {
+                            OrbEmotion.SHY -> 2.4f
+                            OrbEmotion.THINKING -> 2.0f
+                            OrbEmotion.LISTENING -> 1.6f
+                            OrbEmotion.SURPRISED -> 0f
+                            else -> 1.2f
+                        }
+                        val wave = when (emotion) {
+                            OrbEmotion.HAPPY, OrbEmotion.SHY ->
+                                waveTiltDegrees(tSec)
+                            else -> 0f
+                        }
+                        // Listening leans toward the user: a steady
+                        // slight tilt on top of the sway.
+                        val lean = if (emotion == OrbEmotion.LISTENING) {
+                            2.2f + lvl * 1.5f
+                        } else {
+                            0f
+                        }
+                        rotationZ = sin(t * 2f * PI.toFloat() * 2f) * tiltAmp +
+                            wave + lean
+                        val swell = 1f + lvl * 0.03f +
+                            if (emotion == OrbEmotion.SURPRISED) 0.02f else 0f +
+                            if (emotion == OrbEmotion.LISTENING) 0.025f else 0f
+                        scaleX = pressScale * swell
+                        scaleY = pressScale * swell
                     }
-                    val swell = 1f + lvl * 0.025f +
-                        if (emotion == OrbEmotion.SURPRISED) 0.02f else 0f
-                    scaleX = pressScale * swell
-                    scaleY = pressScale * swell
                 }
                 .clip(CircleShape),
         )
@@ -440,19 +561,11 @@ fun IrisOrbCharacter(
                 },
         ) {
             val t = clockState.value
+            val tSec = t * 24f
             val c = brushes.centre
             val r = brushes.globeRadius
-            val lvl = when (state) {
-                AuraOrbState.LISTENING, AuraOrbState.SPEAKING ->
-                    level.value.coerceIn(0f, 1f)
-                else -> 0f
-            }
-            val speakPulse = if (state == AuraOrbState.SPEAKING && lvl < 0.03f) {
-                0.3f + 0.2f * sin(t * 2f * PI.toFloat() * 12f)
-            } else {
-                0f
-            }
-            val energy = (lvl + speakPulse).coerceIn(0f, 1f)
+            // Smoothed real level, advanced by the behind-globe canvas.
+            val energy = smoothedLevel.value
 
             // Blush deepens with emotion and pulses gently; shy/Ruby is
             // unmistakable, exactly as asked. Screen blend so it tints
@@ -480,9 +593,12 @@ fun IrisOrbCharacter(
                 center = cheekRight, alpha = blushAlpha, blendMode = BlendMode.Screen,
             )
 
-            // Lip-sync feel: the mouth glows and swells with the real
-            // voice level while speaking. The artwork is a still image,
-            // so this glow + the waveform below are the honest signal.
+            // Lip-sync (v22): a real mouth shape at the painted mouth
+            // that opens and closes with the smoothed REAL voice level
+            // — dark mouth interior, tongue at the bottom, lip sheen on
+            // top — plus the soft glow. The artwork is a still image,
+            // so this animated mouth over it is the honest signal, and
+            // it is now unmistakable instead of a faint glow.
             if (state == AuraOrbState.SPEAKING) {
                 val mouth = Offset(
                     c.x + (MOUTH_X - 0.5f) * r * 2f,
@@ -495,6 +611,118 @@ fun IrisOrbCharacter(
                     alpha = 0.25f + energy * 0.55f,
                     blendMode = BlendMode.Screen,
                 )
+                val openness = lipSyncOpenness(energy)
+                val mouthW = r * 0.16f * (0.85f + openness * 0.3f)
+                val mouthH = r * 0.13f * openness
+                // Mouth interior.
+                drawOval(
+                    color = Color(0xFF7A2436),
+                    topLeft = Offset(mouth.x - mouthW / 2f, mouth.y - mouthH / 2f),
+                    size = Size(mouthW, mouthH),
+                )
+                // Tongue along the bottom of the open mouth.
+                if (openness > 0.3f) {
+                    val tongueH = mouthH * 0.45f
+                    drawOval(
+                        color = Color(0xFFFF8FA8),
+                        topLeft = Offset(
+                            mouth.x - mouthW * 0.32f,
+                            mouth.y + mouthH / 2f - tongueH,
+                        ),
+                        size = Size(mouthW * 0.64f, tongueH),
+                    )
+                }
+                // Lip outline so the shape reads at Orb size.
+                drawOval(
+                    color = Color(0xFFE56B8C),
+                    topLeft = Offset(mouth.x - mouthW / 2f, mouth.y - mouthH / 2f),
+                    size = Size(mouthW, mouthH),
+                    style = Stroke(width = r * 0.012f),
+                )
+            }
+
+            // Eyelid blinks over the painted eyes — the still artwork
+            // cannot blink, so skin-tone lids sweep down briefly. Not
+            // while speaking (eyes stay bright) or under reduced motion.
+            if (!reducedMotion && state != AuraOrbState.SPEAKING) {
+                val blink = blinkAmount(tSec)
+                if (blink > 0.02f) {
+                    val skin = Color(0xFFFFE7D6)
+                    for ((eyeX, eyeY) in listOf(
+                        EYE_LEFT_X to EYE_LEFT_Y,
+                        EYE_RIGHT_X to EYE_RIGHT_Y,
+                    )) {
+                        val eye = Offset(
+                            c.x + (eyeX - 0.5f) * r * 2f,
+                            c.y + (eyeY - 0.5f) * r * 2f,
+                        )
+                        val eyeW = r * 0.19f
+                        val eyeH = r * 0.20f * blink
+                        drawOval(
+                            color = skin.copy(alpha = 0.96f),
+                            topLeft = Offset(eye.x - eyeW / 2f, eye.y - r * 0.10f),
+                            size = Size(eyeW, eyeH),
+                        )
+                        // Lash line at the lid's lower edge.
+                        if (blink > 0.45f) {
+                            drawArc(
+                                color = Color(0xFF3A2A33).copy(alpha = blink),
+                                startAngle = 15f,
+                                sweepAngle = 150f,
+                                useCenter = false,
+                                topLeft = Offset(
+                                    eye.x - eyeW / 2f,
+                                    eye.y - r * 0.10f,
+                                ),
+                                size = Size(eyeW, eyeH),
+                                style = Stroke(
+                                    width = r * 0.014f,
+                                    cap = StrokeCap.Round,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Thinking: three dots bounce above her head in sequence.
+            if (!reducedMotion && emotion == OrbEmotion.THINKING) {
+                for (i in 0 until 3) {
+                    val lift = thinkingDotLift(tSec, i)
+                    drawCircle(
+                        color = Color(0xFFB7A6FF).copy(alpha = 0.45f + lift * 0.55f),
+                        radius = r * (0.030f + lift * 0.016f),
+                        center = Offset(
+                            c.x + r * (0.34f + i * 0.17f),
+                            c.y - r * 0.78f - lift * r * 0.10f,
+                        ),
+                    )
+                }
+            }
+
+            // Listening: sound arcs ripple in from both sides, sized by
+            // the real microphone level — she is visibly hearing you.
+            if (!reducedMotion && state == AuraOrbState.LISTENING) {
+                for (side in listOf(-1f, 1f)) {
+                    for (arc in 0 until 2) {
+                        val phase = (t * 6f + arc * 0.5f) % 1f
+                        val arcR = r * (0.86f + phase * 0.22f)
+                        drawArc(
+                            color = look.ring.copy(
+                                alpha = (1f - phase) * (0.25f + energy * 0.55f),
+                            ),
+                            startAngle = if (side < 0f) 140f else -40f,
+                            sweepAngle = 80f,
+                            useCenter = false,
+                            topLeft = Offset(c.x - arcR, c.y - arcR),
+                            size = Size(arcR * 2f, arcR * 2f),
+                            style = Stroke(
+                                width = r * 0.020f,
+                                cap = StrokeCap.Round,
+                            ),
+                        )
+                    }
+                }
             }
 
             // Waveform inside the bottom of the globe while listening or
