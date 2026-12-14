@@ -137,9 +137,17 @@ fun AuraScreenScaffold(
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     scrollable: Boolean = true,
+    /**
+     * Extra bottom space beyond dock clearance — for screens that float
+     * their own bar above the dock (Settings search, v24) so the last
+     * card can still scroll fully clear of both bars.
+     */
+    extraBottomClearance: Dp = 0.dp,
+    /** Caller-owned scroll state (Settings search scrolls to a section). */
+    externalScrollState: androidx.compose.foundation.ScrollState? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val scroll = rememberScrollState()
+    val scroll = externalScrollState ?: rememberScrollState()
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -156,7 +164,9 @@ fun AuraScreenScaffold(
         // Bottom clearance for the floating dock overlay: content scrolls
         // behind its glass, and the last row can scroll fully clear of it
         // (includes the navigation-bar inset — see dockBottomClearance).
-        val clearance = effectiveBottomClearance(dockBottomClearance(), imeBottomDp())
+        val clearance = effectiveBottomClearance(
+            dockBottomClearance() + extraBottomClearance, imeBottomDp(),
+        )
         val bodyModifier = if (scrollable) {
             Modifier.fillMaxWidth().weight(1f).imePadding().verticalScroll(scroll)
                 .padding(horizontal = Mono.ScreenH)
