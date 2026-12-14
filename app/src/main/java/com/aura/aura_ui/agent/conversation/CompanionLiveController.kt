@@ -1579,7 +1579,10 @@ class CompanionLiveController(
                 // Muted/held: the mic hardware stays warm but nothing is
                 // forwarded, metered, or treated as barge-in speech.
                 if (micMuted || held) continue
-                onAmplitude(amplitude(buffer, n))
+                // While the model is speaking, the playback drain owns
+                // the amplitude channel (lip-sync follows HER voice);
+                // the mic here mostly hears echo and would overwrite it.
+                if (!player.isPlaying) onAmplitude(amplitude(buffer, n))
                 // Reconnect handshake in flight: keep metering locally, forward NOTHING.
                 // Audio sent before SetupComplete makes the server reject the fresh
                 // session (1007) — this gate is what stops every routine GoAway from
