@@ -117,6 +117,14 @@ object NaturalCommandExecutor {
                 return executePlan(context.applicationContext, early.steps)
             }
         }
+        // Live wallpaper activation (v24) before feature commands: the
+        // user said "tumhare andar jo live wallpaper system hai wo active
+        // karo" and Iris opened phone Settings and changed his mobile
+        // wallpaper. Never again: Iris sets her own style in-app, asks
+        // first, and only then opens Android's picker (the one step
+        // Android reserves for the user). No confirmation = no picker,
+        // wallpaper untouched.
+        liveWallpaperCommand(context.applicationContext, goal)?.let { return it }
         // Feature questions/commands first ("tumhare andar kya-kya hai",
         // "Edge Light kya hai", "use on kar do") — answered from the real
         // feature registry, never invented by a model.
@@ -133,6 +141,60 @@ object NaturalCommandExecutor {
                 parse.message
             }
             is CommandParse.Plan -> executePlan(context.applicationContext, parse.steps)
+        }
+    }
+
+
+    /**
+     * "Live wallpaper active/on/set karo" — deterministic, confirmation
+     * first. Returns null when the utterance is not a wallpaper
+     * activation (questions like "wallpaper kya hai" fall through to
+     * the feature catalog explain lane).
+     */
+    private suspend fun liveWallpaperCommand(context: Context, goal: String): String? {
+        val g = goal.lowercase()
+        if ("wallpaper" !in g) return null
+        val activateWords = listOf(
+            "active", "activate", "on karo", "on kar do", "chalu", "lagao",
+            "laga do", "set karo", "set kar do", "chalao",
+        )
+        if (activateWords.none { it in g }) return null
+        val setup = com.aura.aura_ui.presence.wallpaper.WallpaperSetup
+        // Character words pick the live character; otherwise keep the
+        // user's saved style, defaulting to the live character.
+        if ("character" in g || "ladki" in g || "maya" in g) {
+            setup.setStyle(
+                context,
+                com.aura.aura_ui.presence.wallpaper.WallpaperStyle.LIVE_CHARACTER,
+            )
+        }
+        val style = setup.style(context)
+        if (setup.isActive(context)) {
+            status(AgentStatusRegistry.Kind.DONE, "Live wallpaper already active")
+            return "Live wallpaper pehle se active hai — ${style.label} wala. " +
+                "Android se check karke bata rahi hoon, kuch badla nahi."
+        }
+        status(AgentStatusRegistry.Kind.HOLD, "Live wallpaper: confirmation")
+        val yes = confirmViaAskUser(AskUserBroker.shared, CONFIRM_TIMEOUT_MS)(
+            "Main apna ${style.label} live wallpaper taiyaar kar dungi. " +
+                "Android ka niyam hai ki wallpaper lagane ka aakhri tap tumhe " +
+                "picker mein \"Set wallpaper\" dabakar karna hoga. " +
+                "Picker kholun? Bina tumhare haan ke wallpaper nahi badlega.",
+        )
+        if (!yes) {
+            status(AgentStatusRegistry.Kind.HOLD, "Live wallpaper: not changed")
+            return "Theek hai, wallpaper nahi badla. Jab chaho bolo " +
+                "\"live wallpaper active karo\", main pehle poochhkar hi picker kholungi."
+        }
+        val opened = setup.openPicker(context)
+        return if (opened) {
+            status(AgentStatusRegistry.Kind.HOLD, "Wallpaper picker opened")
+            "Picker khol diya hai — wahan Iris par \"Set wallpaper\" dabao. " +
+                "Lag jaane par main Android se check karke confirm karungi."
+        } else {
+            status(AgentStatusRegistry.Kind.HOLD, "Wallpaper picker failed")
+            "Picker khul nahi paya, wallpaper nahi badla. Home screen par " +
+                "long-press → Wallpaper → Live wallpapers → Iris se laga sakte ho."
         }
     }
 
