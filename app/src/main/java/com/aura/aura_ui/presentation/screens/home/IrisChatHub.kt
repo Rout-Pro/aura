@@ -540,7 +540,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(contentAlignment = Alignment.BottomEnd) {
-                    // Half-peeking character (v27): the character girl
+                    // Half-peeking character (v27): the cat-hat chibi
                     // inside the Orb, her upper half rising out of the
                     // frosted circle, as marked. State shows in the
                     // ring around her and the badge below.
@@ -861,11 +861,11 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
 }
 
 /**
- * Chat Hub character (v27) — the user's character girl inside the Orb,
- * half-peeking out of a frosted circle in the header. The photo is a
- * clean face/upper crop of the picture he sent (lossless WebP, no
- * quality loss, no glitchy edges: one circular clip, nothing redrawn
- * over her face). She bobs and tilts gently; the REAL hub state shows
+ * Chat Hub character (v27) — Iris's own original cat-hat chibi
+ * (blonde hair, green eyes, black cat hat, red bow, tail, paw dance;
+ * inspired by a reference the user shared, no copied artwork)
+ * half-peeking out of a frosted circle in the header. She bobs and
+ * tilts gently; the REAL hub state shows
  * around her — green listening rings, thinking dots, a rotating search
  * arc, a working pulse ring, speaking waveform bars — plus the badge
  * and label under the Orb.
@@ -1016,11 +1016,10 @@ private fun ChatCharacterOrb(state: HubOrbState) {
                 }
             }
         }
-        // The girl herself: one clean circular clip, gentle bob/tilt.
-        Image(
-            painter = painterResource(R.drawable.iris_chat_character),
-            contentDescription = "Iris character",
-            contentScale = ContentScale.Crop,
+        // The cat-hat chibi herself (v27): original Canvas character
+        // doing her paw dance inside the circle; state ring/badge
+        // around her as before. No photo, nothing over her face.
+        androidx.compose.foundation.Canvas(
             modifier = Modifier.align(Alignment.TopCenter)
                 .size(58.dp)
                 .graphicsLayer {
@@ -1029,7 +1028,35 @@ private fun ChatCharacterOrb(state: HubOrbState) {
                 }
                 .clip(CircleShape)
                 .border(1.dp, Color(0x47FFFFFF), CircleShape),
-        )
+        ) {
+            drawRect(
+                brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                    colors = listOf(Color(0xFFFFF4FA), Color(0xFFE8F7E9)),
+                    center = center,
+                    radius = size.minDimension * 0.72f,
+                ),
+                size = size,
+            )
+            com.aura.aura_ui.presentation.components.drawCatChibi(
+                center = center,
+                radius = size.minDimension * 0.48f,
+                phase = t,
+                mood = when (state) {
+                    HubOrbState.LISTENING ->
+                        com.aura.aura_ui.presentation.components.ChibiMood.LISTENING
+                    HubOrbState.THINKING ->
+                        com.aura.aura_ui.presentation.components.ChibiMood.THINKING
+                    HubOrbState.SPEAKING ->
+                        com.aura.aura_ui.presentation.components.ChibiMood.SPEAKING
+                    HubOrbState.SEARCHING ->
+                        com.aura.aura_ui.presentation.components.ChibiMood.SEARCHING
+                    HubOrbState.WORKING ->
+                        com.aura.aura_ui.presentation.components.ChibiMood.WORKING
+                    HubOrbState.IDLE ->
+                        com.aura.aura_ui.presentation.components.ChibiMood.DANCE
+                },
+            )
+        }
     }
 }
 
