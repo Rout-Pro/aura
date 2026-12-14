@@ -2,7 +2,12 @@ package com.aura.aura_ui.presentation.navigation
 
 import androidx.compose.foundation.border
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -24,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -873,14 +879,26 @@ private fun titleFor(route: String?): String =
             .orEmpty()
 
 /**
- * The Capsule nav (2026-07-10 redesign): one BLACK floating capsule strip in
- * both themes — AURA's control element. On top-level tabs it holds the four
- * icons (active = highlight round + vermilion dot); on subpages it MORPHS into
- * ‹ back · title, so the capsule is the only navigation chrome in the app.
+ * The dock — v23 "Ruby App Fixed Dock #06: Split Liquid Island
+ * (Zero-Clip)", the user's exact design in native Compose:
+ * two frosted liquid-glass islands 10dp apart — a wide left pill
+ * (Home/Agent/MCP) and a separate round right pill (Settings alone) —
+ * 60dp tall, 48dp tabs, fully round. The selected tab expands
+ * (flex 2.35) and shows its label beside the outlined icon; the rest
+ * are icon-only. Settings selected expands the right island while the
+ * left pill shrinks. Spring ~0.42s, label slides/fades in, and widths
+ * are normalised by DockGeometry so nothing ever clips.
+ *
+ * Material: honest frosted glass (near-opaque base + inset highlight +
+ * hairline border + drop shadow), not a live backdrop blur — blur
+ * would re-rasterise scrolling content and bring back lag/ghosting.
+ * On subpages the left island morphs into ‹ back · title and the right
+ * island stays as the Settings shortcut.
  */
 @Composable
 private fun MonoBottomBar(
     currentRoute: String?,
+
     scheme: MonoScheme,
     onSelect: (String) -> Unit,
     onBack: () -> Unit,
@@ -888,8 +906,6 @@ private fun MonoBottomBar(
     val capsule = com.aura.aura_ui.ui.theme.Capsule.scheme()
     val isTabLevel = currentRoute == null || bottomTabs.any { it.route == currentRoute }
 
-    // Preview geometry (DockGeometry): inset from both edges and lifted
-    // off the navigation bar — a floating pill, never a full-width bar.
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -900,165 +916,216 @@ private fun MonoBottomBar(
                 bottom = DockGeometry.BottomMargin,
             ),
     ) {
-        // Frosted liquid glass (v16): the old fill was the capsule colour
-        // forced to 38% alpha under a 13% white wash, so screen text read
-        // straight through the dock (v15 video). frostedGlass lays a
-        // near-opaque deep-navy frosted base under one quiet sheen and
-        // hairline: content behind survives only as a faint
-        // colour hint, the dock's own icons/labels stay crisp, and it is
-        // static drawing — no blur pass to cost scroll frames. The Surface
-        // itself stays transparent so nothing double-paints under it.
-        Surface(
-            shape = RoundedCornerShape(percent = 50),
-            color = Color.Transparent,
-            // Soft lift shadow (preview 0 20px 44px rgba(0,0,0,.55)):
-            // static elevation, no per-frame cost.
-            shadowElevation = 18.dp,
-            modifier = Modifier.fillMaxWidth()
-                .height(DockGeometry.Height)
-                .frostedGlass(RoundedCornerShape(percent = 50)),
-        ) {
-            androidx.compose.animation.AnimatedContent(
-                targetState = isTabLevel,
-                transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
-                label = "capsuleMode",
-            ) { tabLevel ->
-                if (tabLevel) {
-                    CapsuleTabs(currentRoute = currentRoute, capsule = capsule, onSelect = onSelect)
-                } else {
-                    CapsuleContext(title = titleFor(currentRoute), capsule = capsule, onBack = onBack)
-                }
+        androidx.compose.animation.AnimatedContent(
+            targetState = isTabLevel,
+            transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+            label = "dockMode",
+        ) { tabLevel ->
+            if (tabLevel) {
+                CapsuleTabs(currentRoute = currentRoute, capsule = capsule, onSelect = onSelect)
+            } else {
+                CapsuleContext(
+                    title = titleFor(currentRoute),
+                    capsule = capsule,
+                    onBack = onBack,
+                    onOpenSettings = { onSelect(AuraRoutes.SETTINGS) },
+                )
             }
         }
     }
 }
 
-/** Subpage mode: ‹ back (left) · page title (center) · symmetry spacer (right). */
+/** One frosted liquid-glass island: pill shape, inset highlight, drop shadow. */
+@Composable
+private fun DockIsland(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = Color.Transparent,
+        shadowElevation = 18.dp,
+        modifier = modifier
+            .height(DockGeometry.Height)
+            .frostedGlass(CircleShape),
+    ) {
+        Box(
+            modifier = Modifier.padding(DockGeometry.InnerPadding),
+            contentAlignment = Alignment.Center,
+        ) { content() }
+    }
+}
+
+/** Subpage mode: ‹ back · title in the left island, Settings island right. */
 @Composable
 private fun CapsuleContext(
     title: String,
     capsule: com.aura.aura_ui.ui.theme.CapsuleScheme,
     onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val haptic = rememberHapticFeedback()
     // Two fast taps used to pop two screens (navigateUp twice before the
-    // capsule morphed back to tabs). One back per guard window.
+    // dock morphed back to tabs). One back per guard window.
     val backGuard = rememberTapGuard()
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(DockGeometry.Height)
-            .padding(horizontal = DockGeometry.InnerPadding),
+        modifier = Modifier.width(DockGeometry.DesignWidth.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement
+            .spacedBy(DockGeometry.IslandGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val backInteraction = remember { MutableInteractionSource() }
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .auraPressScale(backInteraction, pressedScale = 0.92f)
-                .clip(Mono.ShapePill)
-                .background(Color.White.copy(alpha = 0.10f))
-                .clickable(
-                    interactionSource = backInteraction,
-                    indication = ripple(color = Color.White.copy(alpha = 0.35f)),
-                    onClick = {
-                        if (backGuard.tryAcquire()) {
-                            haptic(AuraHapticType.LIGHT)
-                            onBack()
-                        }
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
-                tint = capsule.onCapsule,
-                modifier = Modifier.size(17.dp),
-            )
+        DockIsland(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val backInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .size(DockGeometry.PillHeight)
+                        .auraPressScale(backInteraction, pressedScale = 0.92f)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .clickable(
+                            interactionSource = backInteraction,
+                            indication = ripple(color = Color.White.copy(alpha = 0.35f)),
+                            onClick = {
+                                if (backGuard.tryAcquire()) {
+                                    haptic(AuraHapticType.LIGHT)
+                                    onBack()
+                                }
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = capsule.onCapsule,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = capsule.onCapsule,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 12.dp),
+                )
+            }
         }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = capsule.onCapsule,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.size(32.dp))
+        DockIsland(modifier = Modifier.width(DockGeometry.Height)) {
+            val settingsInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(DockGeometry.PillHeight)
+                    .auraPressScale(settingsInteraction, pressedScale = 0.92f)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = settingsInteraction,
+                        indication = ripple(color = Color.White.copy(alpha = 0.30f)),
+                        onClick = {
+                            haptic(AuraHapticType.LIGHT)
+                            onOpenSettings()
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = "Settings",
+                    tint = capsule.onCapsuleDim,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+    }
     }
 }
 
-/** Top-level mode: the four tab icons with the sliding highlight. */
+/**
+ * Top-level mode: split islands with expanding selected tab. Each tab's
+ * flex springs between 1 and 2.35 (~0.42s soft spring); island/tab
+ * widths come from DockGeometry's normalised math, so the two islands
+ * plus the 10dp gap always sum to the dock width — zero clip, mid-
+ * animation included. Reduced motion snaps instead of springing.
+ */
 @Composable
 private fun CapsuleTabs(
     currentRoute: String?,
     capsule: com.aura.aura_ui.ui.theme.CapsuleScheme,
     onSelect: (String) -> Unit,
 ) {
-    val selectedIndex = bottomTabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
-    // Animated as a float index and read inside graphicsLayer below, so each
-    // spring frame only moves the highlight layer — it never recomposes the
-    // tab row (the old animateDpAsState + Modifier.offset read the value in
-    // composition and rebuilt the whole capsule every frame).
     val reducedMotion = rememberReducedMotion()
-    val highlightIndex by animateFloatAsState(
-        targetValue = selectedIndex.toFloat(),
-        // Preview spring: cubic-bezier(.34,1.45,.44,1) — a gentle overshoot.
-        // Reduced motion: the pill snaps to the selected tab instead.
-        animationSpec = if (reducedMotion) {
-            androidx.compose.animation.core.snap()
-        } else {
-            spring(dampingRatio = 0.72f, stiffness = 340f)
-        },
-        label = "navHighlight",
-    )
-    val density = LocalDensity.current
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(DockGeometry.Height)
-            .padding(DockGeometry.InnerPadding),
-    ) {
-        val itemWidthPx = constraints.maxWidth / bottomTabs.size.toFloat()
-        val highlightWidthDp = with(density) { itemWidthPx.toDp() }
-
-        // Active pill fills the whole tab slot and springs between tabs
-        // (preview .dock-pill). Read in graphicsLayer only — no recomposition
-        // of the tab row per spring frame.
-        Box(
-            modifier = Modifier
-                .graphicsLayer { translationX = highlightIndex * itemWidthPx }
-                .size(width = highlightWidthDp, height = DockGeometry.PillHeight)
-                .clip(Mono.ShapePill)
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.13f)),
-                    ),
-                )
-                .border(
-                    1.dp,
-                    Color.White.copy(alpha = 0.24f),
-                    Mono.ShapePill,
-                ),
+    val flexSpec = if (reducedMotion) {
+        androidx.compose.animation.core.snap()
+    } else {
+        // ~0.42s soft cubic-like spring, gentle settle, no bounce clip.
+        spring<Float>(dampingRatio = 0.86f, stiffness = 175f)
+    }
+    val flexes = bottomTabs.map { tab ->
+        val flex by animateFloatAsState(
+            targetValue = DockGeometry.flexFor(tab.route == currentRoute),
+            animationSpec = flexSpec,
+            label = "dockFlex-${tab.label}",
         )
-
-        Row(modifier = Modifier.fillMaxSize()) {
-            bottomTabs.forEach { tab ->
+        flex
+    }
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Design width centred; only narrower screens scale down.
+        val totalWidth = minOf(maxWidth.value, DockGeometry.DesignWidth)
+        val (leftWidth, rightWidth) = DockGeometry.islandWidths(totalWidth, flexes)
+        Row(
+            modifier = Modifier.width(totalWidth.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement
+                .spacedBy(DockGeometry.IslandGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DockIsland(modifier = Modifier.width(leftWidth.dp)) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    bottomTabs.take(3).forEachIndexed { index, tab ->
+                        CapsuleTabItem(
+                            tab = tab,
+                            selected = tab.route == currentRoute,
+                            capsule = capsule,
+                            onSelect = onSelect,
+                            modifier = Modifier.width(
+                                DockGeometry.tabWidth(totalWidth, flexes, index).dp,
+                            ),
+                        )
+                    }
+                }
+            }
+            DockIsland(modifier = Modifier.width(rightWidth.dp)) {
+                val tab = bottomTabs[3]
                 CapsuleTabItem(
                     tab = tab,
                     selected = tab.route == currentRoute,
                     capsule = capsule,
                     onSelect = onSelect,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.width(
+                        DockGeometry.tabWidth(totalWidth, flexes, 3).dp,
+                    ),
                 )
             }
         }
     }
 }
 
-/** One dock tab: spring press-scale, ripple pulse, animated tint + icon pop. */
+/**
+ * One dock tab: outlined vector icon always; the label slides/fades in
+ * beside it only when selected. Selected gets the light glass
+ * highlight so the choice reads at a glance. Zero-clip: single line,
+ * no wrap, content centred inside the tab's normalised width.
+ */
 @Composable
 private fun CapsuleTabItem(
     tab: BottomTab,
@@ -1069,58 +1136,73 @@ private fun CapsuleTabItem(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val haptic = rememberHapticFeedback()
-    val isSelected = selected
     val tint by animateColorAsState(
         targetValue = if (selected) capsule.onCapsule else capsule.onCapsuleDim,
-        animationSpec = tween(160),
+        animationSpec = tween(200),
         label = "tabTint",
     )
-    val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1.08f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 450f),
-        label = "tabIconPop",
+    val highlightAlpha by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(260),
+        label = "tabHighlight",
     )
-    Column(
+    Row(
         modifier = modifier
-            .fillMaxSize()
+            .height(DockGeometry.PillHeight)
             .semantics(mergeDescendants = true) {
                 role = Role.Tab
-                this.selected = isSelected
+                this.selected = selected
             }
             .auraPressScale(interaction, pressedScale = 0.94f)
-            .clip(Mono.ShapePill)
+            .clip(CircleShape)
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.26f * highlightAlpha),
+                        Color.White.copy(alpha = 0.13f * highlightAlpha),
+                    ),
+                ),
+            )
+            .border(
+                1.dp,
+                Color.White.copy(alpha = 0.24f * highlightAlpha),
+                CircleShape,
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = Color.White.copy(alpha = 0.30f)),
             ) {
                 if (!selected) haptic(AuraHapticType.LIGHT)
                 onSelect(tab.route)
-            },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+            }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
     ) {
         Icon(
-            imageVector = if (selected) tab.selectedIcon else tab.icon,
-            // Null: merged tab semantics announce the label text below once.
+            // Outlined thin-line vector icons in both states (design #06).
+            imageVector = tab.icon,
+            // Null: merged tab semantics announce the label once.
             contentDescription = null,
             tint = tint,
-            modifier = Modifier
-                .size(18.dp)
-                .graphicsLayer {
-                    scaleX = iconScale
-                    scaleY = iconScale
-                },
+            modifier = Modifier.size(22.dp),
         )
-        Spacer(Modifier.height(1.dp))
-        Text(
-            text = tab.label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 9.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-            ),
-            color = tint,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        )
+        AnimatedVisibility(
+            visible = selected,
+            enter = fadeIn(tween(240)) + expandHorizontally(tween(320)),
+            exit = fadeOut(tween(160)) + shrinkHorizontally(tween(240)),
+        ) {
+            Text(
+                text = tab.label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = tint,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
     }
 }
