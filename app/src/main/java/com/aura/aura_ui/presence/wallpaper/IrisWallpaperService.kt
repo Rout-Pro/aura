@@ -8,6 +8,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -200,7 +203,8 @@ class IrisWallpaperService : WallpaperService() {
                 else -> h * 0.004f
             }
             val cy = h * 0.42f + sin(t * 1.4f) * bobAmp
-            val radius = min(w, h) * 0.21f *
+            val style = WallpaperSetup.style(applicationContext)
+            val radius = min(w, h) * (if (style == WallpaperStyle.SIRI_ORB) 0.27f else 0.21f) *
                 (1f + when (status) {
                     AuraStatus.Listening -> level * 0.10f
                     AuraStatus.Speaking -> 0.03f * sin(t * 7f)
@@ -250,6 +254,9 @@ class IrisWallpaperService : WallpaperService() {
                 }
             }
 
+            if (style == WallpaperStyle.SIRI_ORB) {
+                drawSiriOrb(canvas, cx, cy, radius, status, level, t)
+            } else {
             // Glow, then the glass body in the persona accent.
             paint.style = Paint.Style.FILL
             paint.shader = RadialGradient(
@@ -278,6 +285,7 @@ class IrisWallpaperService : WallpaperService() {
             )
 
             drawFace(canvas, cx, cy, radius, persona, status, t)
+            }
 
             // Persona name + honest state word, quiet at the bottom.
             textPaint.textSize = min(w, h) * 0.038f
@@ -298,6 +306,131 @@ class IrisWallpaperService : WallpaperService() {
                 },
                 cx, h * 0.755f, textPaint,
             )
+        }
+
+        /**
+         * v23 Siri-style Orb: cyan/violet/pink/teal light flowing inside
+         * one glowing sphere (approved preview, section 2). Calm = slow
+         * drift; listening/speaking = faster flow + pulse from the real
+         * voice state/level. Same battery rules as the rest of the
+         * wallpaper: visible-only frames, low idle fps, screen-off stop.
+         * Paints are reused; gradients are the only per-frame allocation,
+         * as in the character path.
+         */
+        private fun drawSiriOrb(
+            canvas: Canvas,
+            cx: Float,
+            cy: Float,
+            radius: Float,
+            status: AuraStatus,
+            level: Float,
+            t: Float,
+        ) {
+            val speed = when (status) {
+                AuraStatus.Speaking -> 2.6f
+                AuraStatus.Listening -> 1.7f
+                AuraStatus.Thinking, AuraStatus.Acting, AuraStatus.Verifying -> 1.3f
+                AuraStatus.Idle -> 0.7f
+            }
+            val ft = t * speed
+            // Halo.
+            paint.style = Paint.Style.FILL
+            paint.xfermode = null
+            paint.shader = RadialGradient(
+                cx, cy, radius * 1.9f,
+                intArrayOf(0x559A6BFF, 0x223FD9F2, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(cx, cy, radius * 1.9f, paint)
+            paint.shader = null
+
+            canvas.save()
+            val clip = Path().apply { addCircle(cx, cy, radius, Path.Direction.CW) }
+            canvas.clipPath(clip)
+            // Deep sphere base.
+            paint.color = 0xFF0A0A18.toInt()
+            canvas.drawCircle(cx, cy, radius, paint)
+            // Flowing colour blobs, screen-blended like the preview.
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+            for (i in SIRI_COLORS.indices) {
+                val phase = SIRI_PHASES[i]
+                val bx = cx + cos(ft * 0.55f + phase) * radius * SIRI_ORBITS[i]
+                val by = cy + sin(ft * 0.42f + phase * 1.3f) * radius * SIRI_ORBITS[i]
+                val br = radius * SIRI_SIZES[i] *
+                    (1f + 0.10f * sin(ft * 0.8f + phase) +
+                        if (status == AuraStatus.Listening) level * 0.15f else 0f)
+                paint.shader = RadialGradient(
+                    bx, by, br,
+                    intArrayOf(
+                        withAlpha(SIRI_COLORS[i], 235),
+                        withAlpha(SIRI_COLORS[i], 90),
+                        Color.TRANSPARENT,
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
+                )
+                canvas.drawCircle(bx, by, br, paint)
+            }
+            // Bright core drift.
+            val coreX = cx + cos(ft * 0.7f + 1.2f) * radius * 0.18f
+            val coreY = cy + sin(ft * 0.6f) * radius * 0.18f
+            paint.shader = RadialGradient(
+                coreX, coreY, radius * 0.5f,
+                intArrayOf(0xB3FFFFFF.toInt(), Color.TRANSPARENT),
+                null, Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(coreX, coreY, radius * 0.5f, paint)
+            paint.shader = null
+            paint.xfermode = null
+            // Inner shade + specular shine.
+            paint.shader = RadialGradient(
+                cx - radius * 0.35f, cy - radius * 0.4f, radius * 1.8f,
+                intArrayOf(Color.TRANSPARENT, 0x66000000),
+                floatArrayOf(0.55f, 1f), Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(cx, cy, radius, paint)
+            paint.shader = null
+            paint.color = Color.argb(90, 255, 255, 255)
+            canvas.drawOval(
+                RectF(
+                    cx - radius * 0.55f, cy - radius * 0.82f,
+                    cx - radius * 0.02f, cy - radius * 0.5f,
+                ),
+                paint,
+            )
+            canvas.restore()
+            // Rim light.
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = radius * 0.012f
+            paint.color = Color.argb(110, 255, 255, 255)
+            canvas.drawCircle(cx, cy, radius, paint)
+            paint.style = Paint.Style.FILL
+
+            // Waveform under the Orb while listening/speaking, driven by
+            // the real audio level (speaking level is published by the
+            // speaking engine; listening by the mic).
+            if (status == AuraStatus.Listening || status == AuraStatus.Speaking) {
+                val bars = 13
+                val barW = radius * 0.045f
+                val gap = radius * 0.075f
+                val totalW = bars * barW + (bars - 1) * gap
+                val baseY = cy + radius * 1.28f
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.strokeWidth = barW
+                for (i in 0 until bars) {
+                    val wave = 0.35f + 0.65f *
+                        kotlin.math.abs(sin(ft * 3.2f + i * 0.85f))
+                    val hgt = radius * 0.05f +
+                        radius * 0.22f * wave * (0.35f + level * 0.85f)
+                    paint.color = when (i % 3) {
+                        0 -> 0xFF3FD9F2.toInt()
+                        1 -> 0xFF9A6BFF.toInt()
+                        else -> 0xFFFF6FAE.toInt()
+                    }
+                    val x = cx - totalW / 2f + i * (barW + gap) + barW / 2f
+                    canvas.drawLine(x, baseY - hgt / 2f, x, baseY + hgt / 2f, paint)
+                }
+                paint.strokeCap = Paint.Cap.BUTT
+            }
         }
 
         private fun drawFace(
@@ -378,3 +511,11 @@ class IrisWallpaperService : WallpaperService() {
             Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
     }
 }
+
+// Siri Orb blobs: cyan, violet, pink, teal (preview section 2).
+private val SIRI_COLORS = intArrayOf(
+    0xFF3FD9F2.toInt(), 0xFF9A6BFF.toInt(), 0xFFFF6FAE.toInt(), 0xFF2EE6C8.toInt(),
+)
+private val SIRI_PHASES = floatArrayOf(0f, 2.1f, 4.2f, 5.3f)
+private val SIRI_ORBITS = floatArrayOf(0.42f, 0.46f, 0.40f, 0.30f)
+private val SIRI_SIZES = floatArrayOf(0.78f, 0.85f, 0.80f, 0.55f)
