@@ -59,6 +59,12 @@ fun rememberReducedMotion(): Boolean {
  * default, the app-wide button feel) while [interaction] is pressed and springs
  * back on release. Pair with a ripple indication on the clickable itself for
  * the tap pulse. No scale at all under reduced motion.
+ *
+ * The graphicsLayer exists ONLY while the scale is off 1 (v22 ghosting
+ * fix): every row and card used to carry a permanent layer even at rest,
+ * so a scrolling list composited dozens of identity layers and stale
+ * layer content smeared over neighbouring cards. At rest there is no
+ * layer at all; the brief press animation recomposes this node only.
  */
 @Composable
 fun Modifier.auraPressScale(
@@ -73,9 +79,13 @@ fun Modifier.auraPressScale(
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
         label = "auraPress",
     )
-    return this.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
+    return if (scale == 1f) {
+        this
+    } else {
+        this.graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
     }
 }
 
