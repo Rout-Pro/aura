@@ -46,12 +46,12 @@ class FrostedChromeTest {
 
     @Test
     fun `dock geometry is the small iOS-like floating pill`() {
-        // v22: smaller dock at the user's request — 54dp tall, wider
-        // side insets, 4dp inner padding. Nothing oversized.
-        assertEquals(22.dp, DockGeometry.SideMargin)
-        assertEquals(54.dp, DockGeometry.Height)
-        assertEquals(4.dp, DockGeometry.InnerPadding)
-        assertEquals(46.dp, DockGeometry.PillHeight)
+        // v23 (approved preview): slimmer dock again — 46dp tall, wider
+        // side insets, 3dp inner padding. Nothing oversized.
+        assertEquals(34.dp, DockGeometry.SideMargin)
+        assertEquals(46.dp, DockGeometry.Height)
+        assertEquals(3.dp, DockGeometry.InnerPadding)
+        assertEquals(40.dp, DockGeometry.PillHeight)
         assertEquals(10.dp, DockGeometry.BottomMargin)
     }
 }
