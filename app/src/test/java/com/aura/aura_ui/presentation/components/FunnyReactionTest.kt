@@ -1,0 +1,32 @@
+package com.aura.aura_ui.presentation.components
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FunnyReactionTest {
+
+    @Test
+    fun `laughter and emoji are funny`() {
+        assertTrue(FunnyChatDetector.isFunny("hahaha ye kya tha"))
+        assertTrue(FunnyChatDetector.isFunny("hehehe mast"))
+        assertTrue(FunnyChatDetector.isFunny("bahut funny hai 😂"))
+        assertTrue(FunnyChatDetector.isFunny("🤣🤣"))
+    }
+
+    @Test
+    fun `mazaak words are funny`() {
+        assertTrue(FunnyChatDetector.isFunny("ek joke sunao"))
+        assertTrue(FunnyChatDetector.isFunny("mazaak kar rahi ho kya"))
+        assertTrue(FunnyChatDetector.isFunny("hasi aa gayi mujhe"))
+        assertTrue(FunnyChatDetector.isFunny("मजाक मत करो"))
+    }
+
+    @Test
+    fun `normal chat is not funny`() {
+        assertFalse(FunnyChatDetector.isFunny("kal subah 7 baje utha dena"))
+        assertFalse(FunnyChatDetector.isFunny("YouTube open karo"))
+        assertFalse(FunnyChatDetector.isFunny(""))
+        assertFalse(FunnyChatDetector.isFunny("battery kitni hai"))
+    }
+}
