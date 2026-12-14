@@ -430,6 +430,18 @@ class IrisWallpaperService : WallpaperService() {
             }
             canvas.restore()
             if (tapBoost > 0f) {
+                // Tap greeting by time of day (v24).
+                val hour = java.util.Calendar.getInstance()
+                    .get(java.util.Calendar.HOUR_OF_DAY)
+                val greeting = when (hour) {
+                    in 5..11 -> "Good morning, Boss"
+                    in 12..16 -> "Good afternoon, Boss"
+                    in 17..20 -> "Good evening, Boss"
+                    else -> "Itni raat, Boss? Main yahin hoon"
+                }
+                textPaint.textSize = w * 0.045f
+                textPaint.color = Color.argb((tapBoost * 255).toInt(), 255, 235, 245)
+                canvas.drawText(greeting, cx, h * 0.16f, textPaint)
                 // Tap reaction: heart burst + blush glow.
                 for (i in 0 until 10) {
                     val a = i * (2f * Math.PI.toFloat() / 10f)
@@ -443,8 +455,17 @@ class IrisWallpaperService : WallpaperService() {
                     )
                 }
             }
+            // Expression (v24): Auto follows voice state; Happy/Shy/
+            // Thinking are the user's chosen mood for the character.
+            val expression = WallpaperSetup.expression(applicationContext)
+            val heartCount = when (expression) {
+                CharacterExpression.HAPPY -> 14
+                CharacterExpression.SHY -> 12
+                CharacterExpression.THINKING -> 4
+                CharacterExpression.AUTO -> 9
+            }
             // Floating hearts.
-            for (i in 0 until 9) {
+            for (i in 0 until heartCount) {
                 val phase = i * 1.13f
                 val hx = cx + cos(t * 0.45f + phase) * w * 0.38f
                 val hy = h * 0.78f - ((t * 26f + i * 83f) % (h * 0.62f))
@@ -452,6 +473,17 @@ class IrisWallpaperService : WallpaperService() {
                     canvas, hx, hy, w * (0.014f + 0.005f * (i % 3)),
                     Color.argb(190, 255, 111, 174),
                 )
+            }
+            if (expression == CharacterExpression.THINKING) {
+                for (i in 0..2) {
+                    paint.color = Color.argb(
+                        160 + (60 * kotlin.math.sin(t * 3f + i)).toInt(),
+                        220, 228, 255,
+                    )
+                    canvas.drawCircle(
+                        cx + (i - 1) * w * 0.05f, h * 0.14f, w * 0.012f, paint,
+                    )
+                }
             }
             // Waveform while listening/speaking, real audio level.
             if (status == AuraStatus.Listening || status == AuraStatus.Speaking) {
