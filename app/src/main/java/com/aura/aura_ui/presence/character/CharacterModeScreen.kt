@@ -44,6 +44,7 @@ import com.aura.aura_ui.presence.persona.PersonaCatalog
 import com.aura.aura_ui.presence.wallpaper.WallpaperSetup
 import com.aura.aura_ui.presence.wallpaper.WallpaperStyle
 import com.aura.aura_ui.presence.wallpaper.WigglePart
+import com.aura.aura_ui.presence.wallpaper.CharacterExpression
 import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.ui.theme.HudReactorRing
 import com.aura.aura_ui.ui.theme.OrbTheme
@@ -79,6 +80,7 @@ fun CharacterModeScreen(
     }
     var wiggleSpeed by remember { mutableStateOf(WallpaperSetup.wiggleSpeed(context)) }
     var tapReaction by remember { mutableStateOf(WallpaperSetup.tapReaction(context)) }
+    var expression by remember { mutableStateOf(WallpaperSetup.expression(context)) }
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri ->
@@ -476,6 +478,39 @@ fun CharacterModeScreen(
                 ) {
                     Text(
                         part.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        Modifier.size(20.dp)
+                            .background(
+                                if (selected) Color(0xFF2FD68F) else Color.Transparent,
+                                CircleShape,
+                            )
+                            .border(
+                                1.5.dp,
+                                if (selected) Color(0xFF2FD68F)
+                                else MaterialTheme.colorScheme.outline,
+                                CircleShape,
+                            ),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("Expression", style = MaterialTheme.typography.bodyMedium)
+            CharacterExpression.entries.forEach { entry ->
+                val selected = entry == expression
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable {
+                            expression = entry
+                            WallpaperSetup.setExpression(context, entry)
+                        }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        entry.label,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
