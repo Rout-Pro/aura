@@ -946,7 +946,7 @@ private fun CapsuleContext(
         val backInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(38.dp)
                 .auraPressScale(backInteraction, pressedScale = 0.92f)
                 .clip(Mono.ShapePill)
                 .background(Color.White.copy(alpha = 0.10f))
@@ -978,7 +978,7 @@ private fun CapsuleContext(
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.size(44.dp))
+        Spacer(Modifier.size(38.dp))
     }
 }
 
@@ -1097,17 +1097,17 @@ private fun CapsuleTabItem(
             contentDescription = null,
             tint = tint,
             modifier = Modifier
-                .size(22.dp)
+                .size(20.dp)
                 .graphicsLayer {
                     scaleX = iconScale
                     scaleY = iconScale
                 },
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(1.dp))
         Text(
             text = tab.label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             ),
             color = tint,
