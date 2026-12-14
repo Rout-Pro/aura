@@ -72,6 +72,16 @@ class HomeDesignLogicTest {
     }
 
     @Test
+    fun `try saying line rotates through the examples and wraps`() {
+        assertEquals(0, trySayingIndexAt(0, 3))
+        assertEquals(1, trySayingIndexAt(1, 3))
+        assertEquals(2, trySayingIndexAt(2, 3))
+        assertEquals(0, trySayingIndexAt(3, 3))
+        assertEquals(2, trySayingIndexAt(101, 3))
+        assertEquals(-1, trySayingIndexAt(0, 0))
+    }
+
+    @Test
     fun `try saying prompts carry no hardcoded contact name and packages are sane`() {
         TRY_SAYING_APPS.forEach { app ->
             assertTrue(app.prompt.isNotBlank())
