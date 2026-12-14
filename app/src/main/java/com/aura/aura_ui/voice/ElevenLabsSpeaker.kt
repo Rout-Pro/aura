@@ -4,11 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.audiofx.Visualizer
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.aura.aura_ui.audio.AudioOutputRouter
 import com.aura.aura_ui.services.AgentStatusRegistry
+import com.aura.aura_ui.services.VoiceStatusRegistry
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -168,6 +170,7 @@ object ElevenLabsSpeaker {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "elevenlabs-play") }
     private val generation = AtomicInteger()
     @Volatile private var player: MediaPlayer? = null
+    @Volatile private var visualizer: Visualizer? = null
 
     /**
      * Sentence downloads warmed by [prefetch] while the previous sentence
@@ -455,6 +458,50 @@ object ElevenLabsSpeaker {
             if (gen != generation.get()) return false
             player = mp
             mp.start()
+            // Lip-sync level: a Visualizer on this player's own audio
+            // session measures the real waveform leaving the speaker.
+            // Best-effort — if the device refuses (no permission, OEM
+            // quirk), playback continues and the Orb simply gets no
+            // level from this engine; never fake one.
+            visualizer = runCatching {
+                Visualizer(mp.audioSessionId).apply {
+                    captureSize = Visualizer.getCaptureSizeRange()[0]
+                    setDataCaptureListener(
+                        object : Visualizer.OnDataCaptureListener {
+                            override fun onWaveFormDataCapture(
+                                visualizer: Visualizer?,
+                                waveform: ByteArray?,
+                                samplingRate: Int,
+                            ) {
+                                if (waveform == null || waveform.isEmpty()) return
+                                var sumSquares = 0.0
+                                for (b in waveform) {
+                                    val v = (b.toInt() and 0xFF) - 128
+                                    sumSquares += (v * v).toDouble()
+                                }
+                                val rms = kotlin.math.sqrt(
+                                    sumSquares / waveform.size,
+                                ) / 128.0
+                                VoiceStatusRegistry.setAudioLevel(
+                                    (rms * 2.6).toFloat().coerceIn(0f, 1f),
+                                )
+                            }
+
+                            override fun onFftDataCapture(
+                                visualizer: Visualizer?,
+                                fft: ByteArray?,
+                                samplingRate: Int,
+                            ) = Unit
+                        },
+                        Visualizer.getMaxCaptureRate() / 2,
+                        true,
+                        false,
+                    )
+                    enabled = true
+                }
+            }.onFailure {
+                Log.w(TAG, "ElevenLabs visualizer unavailable: ${it.message}")
+            }.getOrNull()
             onFirstAudio()
             val capMs = com.aura.aura_ui.agent.conversation.VoiceStallPolicy
                 .elevenLabsChunkCapMs(chunkLength)
@@ -472,6 +519,10 @@ object ElevenLabsSpeaker {
             Log.w(TAG, "ElevenLabs playback error: ${t.message}")
             false
         } finally {
+            runCatching { visualizer?.enabled = false }
+            runCatching { visualizer?.release() }
+            visualizer = null
+            VoiceStatusRegistry.setAudioLevel(0f)
             if (player === mp) player = null
             runCatching { mp.release() }
         }
