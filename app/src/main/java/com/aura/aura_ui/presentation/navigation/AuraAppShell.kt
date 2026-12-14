@@ -445,6 +445,8 @@ fun AuraAppShell(
                     onOpenAssistantName = { navController.navigate(AuraRoutes.SETTINGS_ASSISTANT_NAME) },
                     onOpenRoutinesTools = { navController.navigate(AuraRoutes.SETTINGS_ROUTINES_TOOLS) },
                     onOpenGuidedSetup = { navController.navigate(AuraRoutes.SETTINGS_GUIDED_SETUP) },
+                    onOpenVoice = { navController.navigate(AuraRoutes.AGENT_VOICE) },
+                    onOpenCharacter = { navController.navigate(AuraRoutes.AGENT_CHARACTER) },
                     onOpenEvalSuite = if (BuildConfig.DEBUG) {
                         { navController.navigate(AuraRoutes.EVAL_SUITE) }
                     } else {
