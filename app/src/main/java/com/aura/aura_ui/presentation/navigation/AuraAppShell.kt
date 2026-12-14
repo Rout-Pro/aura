@@ -173,6 +173,7 @@ object AuraRoutes {
     const val AGENT_MEMORY = "agent/memory"
     const val AGENT_MEMORY_GRAPH = "agent/memory_graph"
     const val AGENT_CHARACTER = "agent/character"
+    const val AGENT_R2 = "agent/r2_companion"
     const val AGENT_INTELLIGENCE = "agent/intelligence"
     const val AGENT_MCP_SERVERS = "agent/mcp_servers"
     const val AGENT_COMPANION = "agent/companion"
@@ -391,6 +392,7 @@ fun AuraAppShell(
                     onOpenMemory = { navController.navigate(AuraRoutes.AGENT_MEMORY) },
                     onOpenMemoryGraph = { navController.navigate(AuraRoutes.AGENT_MEMORY_GRAPH) },
                     onOpenCharacter = { navController.navigate(AuraRoutes.AGENT_CHARACTER) },
+                    onOpenR2 = { navController.navigate(AuraRoutes.AGENT_R2) },
                     onOpenIntelligence = { navController.navigate(AuraRoutes.AGENT_INTELLIGENCE) },
                     onOpenCommandCenter = { navController.navigate(AuraRoutes.AGENT_COMMAND_CENTER) },
                     onOpenMcpServers = { navController.navigate(AuraRoutes.AGENT_MCP_SERVERS) },
@@ -487,6 +489,11 @@ fun AuraAppShell(
                     onOpenMemoryGraph = { navController.navigate(AuraRoutes.AGENT_MEMORY_GRAPH) },
                 )
             }
+            composable(AuraRoutes.AGENT_R2) {
+                com.aura.aura_ui.gaming.R2CompanionScreen(
+                    onBack = { navController.navigateUp() },
+                )
+            }
             composable(AuraRoutes.AGENT_INTELLIGENCE) {
                 IntelligenceDashboardScreen(
                     onNavigateBack = { navController.navigateUp() },
@@ -494,6 +501,7 @@ fun AuraAppShell(
                     onOpenMemory = { navController.navigate(AuraRoutes.AGENT_MEMORY) },
                     onOpenMemoryGraph = { navController.navigate(AuraRoutes.AGENT_MEMORY_GRAPH) },
                     onOpenCharacter = { navController.navigate(AuraRoutes.AGENT_CHARACTER) },
+                    onOpenR2 = { navController.navigate(AuraRoutes.AGENT_R2) },
                 )
             }
             composable(AuraRoutes.AGENT_MCP_SERVERS) {
@@ -529,6 +537,7 @@ fun AuraAppShell(
                     onOpenMemory = { navController.navigate(AuraRoutes.AGENT_MEMORY) },
                     onOpenMemoryGraph = { navController.navigate(AuraRoutes.AGENT_MEMORY_GRAPH) },
                     onOpenCharacter = { navController.navigate(AuraRoutes.AGENT_CHARACTER) },
+                    onOpenR2 = { navController.navigate(AuraRoutes.AGENT_R2) },
                     onOpenLiveVision = { navController.navigate(AuraRoutes.AGENT_LIVE_VISION) },
                     onOpenHomeControl = { navController.navigate(AuraRoutes.AGENT_HOME_CONTROL) },
                     onOpenWorldMonitor = {
@@ -816,6 +825,7 @@ private val routeTitles = mapOf(
     AuraRoutes.AGENT_INTELLIGENCE to "Intelligence",
     AuraRoutes.AGENT_MCP_SERVERS to "MCP Servers",
     AuraRoutes.AGENT_COMPANION to "Companion",
+    AuraRoutes.AGENT_R2 to "R2 Companion",
     AuraRoutes.AGENT_VOICE to "Voice",
     AuraRoutes.AGENT_COMMAND_CENTER to "Command Center",
     AuraRoutes.AGENT_NETWORK to "Agent Network",
@@ -946,7 +956,7 @@ private fun CapsuleContext(
         val backInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(32.dp)
                 .auraPressScale(backInteraction, pressedScale = 0.92f)
                 .clip(Mono.ShapePill)
                 .background(Color.White.copy(alpha = 0.10f))
@@ -966,7 +976,7 @@ private fun CapsuleContext(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Back",
                 tint = capsule.onCapsule,
-                modifier = Modifier.size(19.dp),
+                modifier = Modifier.size(17.dp),
             )
         }
         Text(
@@ -978,7 +988,7 @@ private fun CapsuleContext(
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.size(38.dp))
+        Spacer(Modifier.size(32.dp))
     }
 }
 
@@ -1097,7 +1107,7 @@ private fun CapsuleTabItem(
             contentDescription = null,
             tint = tint,
             modifier = Modifier
-                .size(20.dp)
+                .size(18.dp)
                 .graphicsLayer {
                     scaleX = iconScale
                     scaleY = iconScale
@@ -1107,7 +1117,7 @@ private fun CapsuleTabItem(
         Text(
             text = tab.label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 9.5.sp,
+                fontSize = 9.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             ),
             color = tint,
