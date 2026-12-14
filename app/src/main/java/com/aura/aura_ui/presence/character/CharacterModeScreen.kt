@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Slider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,8 +42,6 @@ import com.aura.aura_ui.presentation.components.AuraSwitch
 import com.aura.aura_ui.presence.persona.PersonaCatalog
 import com.aura.aura_ui.presence.wallpaper.WallpaperSetup
 import com.aura.aura_ui.presence.wallpaper.WallpaperStyle
-import com.aura.aura_ui.presence.wallpaper.WigglePart
-import com.aura.aura_ui.presence.wallpaper.CharacterExpression
 import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.ui.theme.HudReactorRing
 import com.aura.aura_ui.ui.theme.OrbTheme
@@ -74,13 +71,6 @@ fun CharacterModeScreen(
     var wallpaperStyle by remember { mutableStateOf(WallpaperSetup.style(context)) }
     var hasCustomPhoto by remember { mutableStateOf(WallpaperSetup.hasCustomPhoto(context)) }
     var photoNote by remember { mutableStateOf<String?>(null) }
-    var wigglePart by remember { mutableStateOf(WallpaperSetup.wigglePart(context)) }
-    var wiggleIntensity by remember {
-        mutableStateOf(WallpaperSetup.wiggleIntensity(context))
-    }
-    var wiggleSpeed by remember { mutableStateOf(WallpaperSetup.wiggleSpeed(context)) }
-    var tapReaction by remember { mutableStateOf(WallpaperSetup.tapReaction(context)) }
-    var expression by remember { mutableStateOf(WallpaperSetup.expression(context)) }
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri ->
@@ -88,10 +78,11 @@ fun CharacterModeScreen(
             val saved = WallpaperSetup.saveCustomPhoto(context, uri)
             hasCustomPhoto = WallpaperSetup.hasCustomPhoto(context)
             if (saved) {
-                wallpaperStyle = WallpaperStyle.LIVE_CHARACTER
-                WallpaperSetup.setStyle(context, WallpaperStyle.LIVE_CHARACTER)
+                wallpaperStyle = WallpaperStyle.ORB_CHARACTER
+                WallpaperSetup.setStyle(context, WallpaperStyle.ORB_CHARACTER)
                 photoNote = "Your character photo is saved on this phone only. " +
-                    "Set the live wallpaper below and she will appear full-length."
+                    "Set the live wallpaper below and she will appear inside " +
+                    "the glass globe."
             } else {
                 photoNote = "That photo could not be read. Try another image."
             }
@@ -359,11 +350,6 @@ fun CharacterModeScreen(
                 if (wallpaperActive) {
                     "Iris is your live wallpaper now — checked with Android. " +
                         when (wallpaperStyle) {
-                            WallpaperStyle.LIVE_CHARACTER ->
-                                "Your character stands full-length on the home " +
-                                    "screen — gentle bob, glow, floating hearts — " +
-                                    "and reacts to the real voice state. The photo " +
-                                    "is still; the life is the animation around her."
                             WallpaperStyle.ORB_CHARACTER ->
                                 "The Orb girl lives in the glass globe — waving, " +
                                     "deep blush, floating hearts."
@@ -417,12 +403,12 @@ fun CharacterModeScreen(
             )
             Text(
                 if (hasCustomPhoto) {
-                    "Your photo is the live character now. It stays only on " +
-                        "this phone — never uploaded."
+                    "Your photo is inside the wallpaper globe now. It stays " +
+                        "only on this phone — never uploaded."
                 } else {
-                    "Give Iris a character photo and she becomes the live " +
-                        "wallpaper character in the globe. Stored only on " +
-                        "this phone, never uploaded."
+                    "Give Iris a character photo and she appears inside " +
+                        "the wallpaper globe. Stored only on this phone, " +
+                        "never uploaded."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -448,132 +434,6 @@ fun CharacterModeScreen(
             photoNote?.let { note ->
                 Spacer(Modifier.height(6.dp))
                 Text(note, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-        SectionCard {
-            Text(
-                "Wiggle customize",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                "Pick a part of the live character to wiggle, like Vivo's " +
-                    "customize. Regions are approximate bands of the photo.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(10.dp))
-            WigglePart.entries.forEach { part ->
-                val selected = part == wigglePart
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .clickable {
-                            wigglePart = part
-                            WallpaperSetup.setWigglePart(context, part)
-                        }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        part.label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box(
-                        Modifier.size(20.dp)
-                            .background(
-                                if (selected) Color(0xFF2FD68F) else Color.Transparent,
-                                CircleShape,
-                            )
-                            .border(
-                                1.5.dp,
-                                if (selected) Color(0xFF2FD68F)
-                                else MaterialTheme.colorScheme.outline,
-                                CircleShape,
-                            ),
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text("Expression", style = MaterialTheme.typography.bodyMedium)
-            CharacterExpression.entries.forEach { entry ->
-                val selected = entry == expression
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .clickable {
-                            expression = entry
-                            WallpaperSetup.setExpression(context, entry)
-                        }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        entry.label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box(
-                        Modifier.size(20.dp)
-                            .background(
-                                if (selected) Color(0xFF2FD68F) else Color.Transparent,
-                                CircleShape,
-                            )
-                            .border(
-                                1.5.dp,
-                                if (selected) Color(0xFF2FD68F)
-                                else MaterialTheme.colorScheme.outline,
-                                CircleShape,
-                            ),
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Wiggle intensity",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Slider(
-                value = wiggleIntensity,
-                onValueChange = {
-                    wiggleIntensity = it
-                    WallpaperSetup.setWiggleIntensity(context, it)
-                },
-                valueRange = 0f..1f,
-            )
-            Text(
-                "Wiggle speed",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Slider(
-                value = wiggleSpeed,
-                onValueChange = {
-                    wiggleSpeed = it
-                    WallpaperSetup.setWiggleSpeed(context, it)
-                },
-                valueRange = 0.5f..2f,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Tap reaction",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        "Tap the wallpaper: she wiggles with a heart burst.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                AuraSwitch(
-                    checked = tapReaction,
-                    onCheckedChange = {
-                        tapReaction = it
-                        WallpaperSetup.setTapReaction(context, it)
-                    },
-                    showStateLabel = true,
-                )
             }
         }
 
