@@ -59,7 +59,7 @@ object AuraFeatureCatalog {
         AuraFeature(
             "chat_hub", "Chat Hub",
             listOf("chat hub", "chat page", "chat kholo", "iris chat", "photo bhejna"),
-            "Home par IRIS dabane se poora chat page khulta hai — likhkar baat, photo bhejna (vision wala model ho to main photo dekhkar jawab deti hoon), file bhejna, voice note, aur wahin se video edit. Baatcheet phone par save rehti hai. Jawab ke liye Agent → Brain mein tumhari API key chahiye; bina key ke main imaandaari se bolti hoon, nakli jawab nahi.",
+            "Home par IRIS dabane se poora chat page khulta hai — likhkar baat, photo bhejna (vision wala model ho to main photo dekhkar jawab deti hoon), file bhejna, voice note, aur wahin se video edit. Upar beech mein character ladki Orb ke andar aadhi jhaankti hai, haalat ke hisaab se ring aur badge badalte hain. Baatcheet phone par save rehti hai. Jawab ke liye Agent → Brain mein tumhari API key chahiye; bina key ke main imaandaari se bolti hoon, nakli jawab nahi.",
             "Home ke upar IRIS pill ya + button dabao; neeche + se Camera, Photo library, Files, Voice note ya Video edit chuno.",
             FeatureEnable.INFO_ONLY,
         ),
@@ -93,8 +93,8 @@ object AuraFeatureCatalog {
         ),
         AuraFeature(
             "live_wallpaper", "Live Wallpaper",
-            listOf("live wallpaper", "wallpaper", "home screen companion", "live character", "wallpaper character", "character wallpaper"),
-            "Home screen par jeevant character — Orb wali ladki sheeshe ke gole mein haath hilati, gehra blush, dil udte hue, sunte/bolte waqt react karti hai. Apni character photo bhi de sakte ho, wohi live character ban jayegi. Siri Orb wala andaaz bhi hai. Photo sthir hoti hai, jeevantapan uske aas-paas ki animation hai.",
+            listOf("live wallpaper", "wallpaper", "home screen companion", "wallpaper character", "character wallpaper"),
+            "Home screen par jeevant wallpaper — Orb wali ladki sheeshe ke gole mein haath hilati, gehra blush, dil udte hue, sunte/bolte waqt react karti hai. Apni photo do to wohi gole mein aa jayegi. Siri Orb aur Companion Face andaaz bhi hain. Photo sthir hoti hai, jeevantapan uske aas-paas ki animation hai.",
             "Bolo \"live wallpaper active karo\" — main pehle poochhungi, phir Android ka picker kholungi jahan Set wallpaper dabana hoga; bina tumhare haan ke wallpaper kabhi nahi badlega. Photo ke liye Agent tab → Character & Wallpaper → Choose character photo.",
             FeatureEnable.INFO_ONLY,
         ),
@@ -117,13 +117,6 @@ object AuraFeatureCatalog {
             listOf("settings search", "setting dhundho", "search bar"),
             "Settings tab ke neeche One UI jaisa search bar — awaaz, wallpaper, permission jaise shabdon se setting dhundho, tap karte hi wahi screen khulti hai ya section highlight hota hai. Haal ki khoj ke sujhaav bhi dikhte hain. Sirf Settings tab par dikhta hai.",
             "Settings tab → neeche search bar mein likho.",
-            FeatureEnable.INFO_ONLY,
-        ),
-        AuraFeature(
-            "wiggle_customize", "Wiggle Customize",
-            listOf("wiggle", "wiggle customize", "character hilana"),
-            "Live character ka hissa chuno — poori character, baal, chehra ya haath — wiggle ki tezii aur raftaar slider se, tap par dilon ke saath reaction aur samay ke hisaab se greeting. Expression bhi badal sakte ho: Auto, Happy, Shy, Thinking.",
-            "Agent tab → Character & Wallpaper → Wiggle customize.",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
