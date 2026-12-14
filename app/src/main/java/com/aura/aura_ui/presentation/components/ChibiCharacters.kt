@@ -372,10 +372,13 @@ fun DrawScope.drawCatChibi(
     val headR = radius * 0.42f
     val headC = Offset(cx, baseY - radius * 1.08f)
     val skin = Color(0xFFFFE3D0)
-    val blonde = Color(0xFFF6D47C)
-    val blondeDark = Color(0xFFE8B84B)
+    // Morphing look like the main Orb dance: hair and bow cycle neon
+    // colours smoothly while she dances (blonde/red is home base).
+    val form = danceFormAt(if (reducedMotion) 0f else phase / 4f)
+    val blonde = lerp(Color(0xFFF6D47C), form.hair, 0.45f)
+    val blondeDark = lerp(Color(0xFFE8B84B), form.hair, 0.55f)
     val black = Color(0xFF23202B)
-    val red = Color(0xFFE83A4D)
+    val red = lerp(Color(0xFFE83A4D), form.bow, 0.45f)
     val ink = Color(0xFF33202B)
     // Fingers-on-cheeks pose for a slice of each dance cycle.
     val cheekPose = sin(p * 0.5f) > 0.45f && mood == ChibiMood.DANCE
