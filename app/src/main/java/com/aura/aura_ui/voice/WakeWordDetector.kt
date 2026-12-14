@@ -68,7 +68,13 @@ interface WakeWordDetector {
          */
         fun create(context: Context): WakeWordDetector {
             return try {
-                val detector = SherpaKwsWakeWordDetector(context)
+                // v23 listening range: farther range = lower trigger
+                // threshold (easier wake from across the room, more false
+                // accepts in noise — stated in Settings → Voice).
+                val detector = SherpaKwsWakeWordDetector(
+                    context,
+                    keywordsThreshold = ListeningRangePrefs.range(context).wakeThreshold,
+                )
                 Log.i("WakeWordDetector", "✅ SherpaKwsWakeWordDetector created (free, offline)")
                 detector
             } catch (e: Exception) {
