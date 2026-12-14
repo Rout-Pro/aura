@@ -18,8 +18,9 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class OrbTheme(val label: String, val blurb: String) {
     CHARACTER(
         "Character",
-        "Iris herself inside the glass Orb — blushing, hearts drifting, " +
-            "ring and waveform reacting to her voice. The default look.",
+        "Iris's dancing chibi inside the glass Orb — swaying, blushing, " +
+            "her look morphing (hair, cat ears, neon bow) as she dances; " +
+            "ring and waveform react to her voice. The default look.",
     ),
     CLASSIC(
         "Classic",
