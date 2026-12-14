@@ -104,6 +104,7 @@ import com.aura.aura_ui.data.preferences.VoicePreferences
 import com.aura.aura_ui.presentation.components.AuraLogoAvatar
 import com.aura.aura_ui.presentation.components.AuraOrbState
 import com.aura.aura_ui.presentation.components.drawCatChibi
+import com.aura.aura_ui.presentation.components.drawOrbReactionFace
 import com.aura.aura_ui.presentation.components.IrisOrbCharacter
 import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.services.VoiceStatusRegistry
@@ -1048,7 +1049,7 @@ private fun ChatCharacterOrb(state: HubOrbState, reactionKind: com.aura.aura_ui.
                     .clip(CircleShape)
                     .border(1.dp, Color(0x47FFFFFF), CircleShape),
             ) {
-                com.aura.aura_ui.presentation.components.drawOrbReactionFace(
+                drawOrbReactionFace(
                     kind = reactionKind,
                     center = center,
                     radius = size.minDimension * 0.50f,
