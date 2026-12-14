@@ -101,7 +101,7 @@ object AuraFeatureCatalog {
         AuraFeature(
             "edge_light", "Edge Light",
             listOf("edge light", "edge glow", "screen light", "border light"),
-            "Screen ke kinaron par rang-birangi roshni — Listening mein hari, state ke hisaab se rang badalta hai. Presets aur speed/intensity sliders hain.",
+            "Screen ke kinaron par rang-birangi roshni — Listening mein hari, state ke hisaab se rang badalta hai. Presets aur speed/intensity sliders hain. Phone ghumane par (jaise landscape game) frame turant chaaron kinaron par sahi baith jata hai, aadhi patti nahi banti.",
             "Settings → Edge Light, ya bolo \"Edge Light on kar do\".",
             FeatureEnable.IN_APP,
         ),
@@ -570,7 +570,7 @@ object AuraFeatureCatalog {
                 "orb character", "character orb", "orb ke andar ladki",
                 "orb wali ladki", "blush", "dil wale orb",
             ),
-            "Home par Orb ke andar main khud hoon — do choti, neele-gulabi bow, neeli shirt, gaalon par gehra blush, haath hilati hui, dil aur sitare udte hue. Sunte-bolte waqt ring aur waveform meri asal awaaz ke saath badalte hain, bolte waqt munh ke paas chamak aati hai, aur Ruby mode mein blush aur dil sabse zyada hote hain. Yehi default look hai; tap karne par wahi awaaz wala kaam hota hai. Tasveer sthir hai, isliye jeevantapan animation se aata hai — honth sach mein nahi hilte, ye main saaf bolti hoon.",
+            "Home par Orb ke andar main khud hoon — do choti, neele-gulabi bow, neeli shirt, gaalon par gehra blush, haath hilati hui, dil aur sitare udte hue. Main saans leti hui hilti hoon, beech-beech mein aankhein jhapakti hoon aur haath hilane jaisa jhukaav aata hai. Sunte waqt main tumhari taraf jhukti hoon aur aas-paas awaaz ki lehrein aati hain; sochte waqt sir ke upar teen bindu uchhalte hain. Bolte waqt mera munh meri asal awaaz ki taakat ke saath khulta-band hota hai — lip-sync animation awaaz se judi hai, nakli timer se nahi — aur sir bhi awaaz ke saath hilta hai. Ruby mode mein blush aur dil sabse zyada hote hain. Yehi default look hai; tap karne par wahi awaaz wala kaam hota hai. Ek imaandaar seema: meri tasveer sthir hai, isliye ye jeevantapan uske upar ki animation se aata hai, tasveer khud nahi badalti.",
             "Agent tab → Character & Wallpaper → Orb theme. Wahan se Classic Siri-jaisa Orb ya HUD Reactor bhi chun sakte ho, choice turant Home par lag jati hai.",
             FeatureEnable.INFO_ONLY,
         ),
