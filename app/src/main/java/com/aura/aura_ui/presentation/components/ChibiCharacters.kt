@@ -1073,3 +1073,206 @@ fun DrawScope.drawCoolFace(
         }
     }
 }
+
+/**
+ * Shock reaction (v27): an original startled close-up in the Orb —
+ * big blank white round eyes with no pupils, raised brows, wavy
+ * panicked open mouth, leaning back with arms spread, hair flying,
+ * sweat drops and burst lines, like she just said "eh?!". Inspired
+ * by a reference the user shared; no copied artwork.
+ */
+fun DrawScope.drawShockFace(
+    center: Offset,
+    radius: Float,
+    phase: Float,
+    reducedMotion: Boolean = false,
+) {
+    val p = if (reducedMotion) 0.9f else phase
+    // Pale burst ground with radiating shock lines.
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFF3D6), Color(0xFFFFE3EC)),
+            center = center,
+            radius = radius * 1.3f,
+        ),
+        radius = radius, center = center,
+    )
+    val jitter = sin(p * 9f) * radius * 0.012f
+    for (i in 0 until 12) {
+        val a = i * (2f * PI.toFloat() / 12f) + sin(p * 2f) * 0.05f
+        val r1 = radius * 0.80f
+        val r2 = radius * (0.94f + 0.04f * sin(p * 6f + i))
+        drawLine(
+            Color(0xFFFFB84D).copy(alpha = 0.75f),
+            Offset(center.x + cos(a) * r1, center.y + sin(a) * r1),
+            Offset(center.x + cos(a) * r2, center.y + sin(a) * r2),
+            strokeWidth = radius * 0.03f, cap = StrokeCap.Round,
+        )
+    }
+    val faceR = radius * 0.66f
+    val faceC = Offset(
+        center.x + jitter,
+        center.y + radius * 0.06f + sin(p * 7f) * radius * 0.015f,
+    )
+    val hair = Color(0xFF3A2A4A)
+    val skin = Color(0xFFFFE9DC)
+    val ink = Color(0xFF2B1E33)
+    withTransform({
+        // Leaning back from the shock.
+        rotate(-6f + sin(p * 5f) * 2f, Offset(faceC.x, faceC.y + faceR))
+    }) {
+        // Arms spread wide in panic, behind the hair.
+        for (side in listOf(-1f, 1f)) {
+            val shoulder = Offset(
+                faceC.x + side * faceR * 0.55f, faceC.y + faceR * 0.95f,
+            )
+            val hand = Offset(
+                faceC.x + side * faceR * 1.35f,
+                faceC.y + faceR * (0.35f + 0.10f * sin(p * 8f + side)),
+            )
+            drawLine(skin, shoulder, hand, strokeWidth = faceR * 0.20f, cap = StrokeCap.Round)
+            drawCircle(skin, faceR * 0.17f, hand)
+            // Spread fingers.
+            for (f in -1..1) {
+                drawLine(
+                    skin, hand,
+                    Offset(
+                        hand.x + side * faceR * 0.16f,
+                        hand.y + f * faceR * 0.14f - faceR * 0.08f,
+                    ),
+                    strokeWidth = faceR * 0.07f, cap = StrokeCap.Round,
+                )
+            }
+        }
+        // Hair flying up and out.
+        drawOval(
+            color = hair,
+            topLeft = Offset(faceC.x - faceR * 1.18f, faceC.y - faceR * 1.34f),
+            size = Size(faceR * 2.36f, faceR * 2.70f),
+        )
+        for (i in -2..2) {
+            val sx = faceC.x + i * faceR * 0.34f
+            val strand = Path().apply {
+                moveTo(sx, faceC.y - faceR * 1.05f)
+                quadraticTo(
+                    sx + i * faceR * 0.16f + sin(p * 8f + i) * faceR * 0.05f,
+                    faceC.y - faceR * 1.55f,
+                    sx + i * faceR * 0.30f,
+                    faceC.y - faceR * 1.78f,
+                )
+            }
+            drawPath(
+                strand, hair,
+                style = Stroke(width = faceR * 0.09f, cap = StrokeCap.Round),
+            )
+        }
+        // Face, a little pale.
+        drawOval(
+            color = skin,
+            topLeft = Offset(faceC.x - faceR * 0.84f, faceC.y - faceR * 0.96f),
+            size = Size(faceR * 1.68f, faceR * 1.98f),
+        )
+        // Jagged fringe standing on end.
+        val fringe = Path().apply {
+            moveTo(faceC.x - faceR * 0.90f, faceC.y - faceR * 0.42f)
+            quadraticTo(
+                faceC.x - faceR * 0.88f, faceC.y - faceR * 1.22f,
+                faceC.x, faceC.y - faceR * 1.16f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.88f, faceC.y - faceR * 1.22f,
+                faceC.x + faceR * 0.90f, faceC.y - faceR * 0.42f,
+            )
+            lineTo(faceC.x + faceR * 0.55f, faceC.y - faceR * 0.72f)
+            lineTo(faceC.x + faceR * 0.30f, faceC.y - faceR * 0.48f)
+            lineTo(faceC.x, faceC.y - faceR * 0.74f)
+            lineTo(faceC.x - faceR * 0.30f, faceC.y - faceR * 0.48f)
+            lineTo(faceC.x - faceR * 0.55f, faceC.y - faceR * 0.72f)
+            close()
+        }
+        drawPath(fringe, hair)
+        for (side in listOf(-1f, 1f)) {
+            drawOval(
+                color = hair,
+                topLeft = Offset(
+                    faceC.x + side * faceR * 0.88f - faceR * 0.16f,
+                    faceC.y - faceR * 0.55f,
+                ),
+                size = Size(faceR * 0.32f, faceR * 1.45f),
+            )
+        }
+        drawBlush(faceC, faceR * 0.90f, strength = 0.35f)
+        // Raised brows high on the forehead.
+        val eyeY = faceC.y - faceR * 0.02f
+        for (side in listOf(-1f, 1f)) {
+            val ex = faceC.x + side * faceR * 0.38f
+            drawArc(
+                color = ink,
+                startAngle = 195f, sweepAngle = 150f, useCenter = false,
+                topLeft = Offset(ex - faceR * 0.24f, eyeY - faceR * 0.62f),
+                size = Size(faceR * 0.48f, faceR * 0.34f),
+                style = Stroke(width = faceR * 0.055f, cap = StrokeCap.Round),
+            )
+            // Big blank white round eye, pupils gone.
+            drawCircle(Color.White, faceR * 0.27f, Offset(ex, eyeY))
+            drawCircle(
+                ink, faceR * 0.27f, Offset(ex, eyeY),
+                style = Stroke(width = faceR * 0.04f),
+            )
+            // Tiny trembling dot where the pupil fled.
+            drawCircle(
+                ink.copy(alpha = 0.55f), faceR * 0.035f,
+                Offset(
+                    ex + sin(p * 11f + side * 2f) * faceR * 0.05f,
+                    eyeY - faceR * 0.10f,
+                ),
+            )
+        }
+        // Wavy panicked open mouth.
+        val mouthC = Offset(faceC.x, faceC.y + faceR * 0.54f)
+        val mouth = Path().apply {
+            val w = faceR * 0.34f
+            val h = faceR * (0.30f + 0.06f * sin(p * 9f))
+            moveTo(mouthC.x - w, mouthC.y)
+            quadraticTo(mouthC.x - w * 0.5f, mouthC.y - h, mouthC.x, mouthC.y - h * 0.55f)
+            quadraticTo(mouthC.x + w * 0.5f, mouthC.y - h, mouthC.x + w, mouthC.y)
+            quadraticTo(mouthC.x + w * 0.5f, mouthC.y + h, mouthC.x, mouthC.y + h * 0.75f)
+            quadraticTo(mouthC.x - w * 0.5f, mouthC.y + h, mouthC.x - w, mouthC.y)
+            close()
+        }
+        drawPath(mouth, Color(0xFF8A3B4D))
+        drawOval(
+            color = Color(0xFFFF8FA8),
+            topLeft = Offset(mouthC.x - faceR * 0.16f, mouthC.y + faceR * 0.10f),
+            size = Size(faceR * 0.32f, faceR * 0.16f),
+        )
+        // Sweat drops flying off.
+        for (i in 0 until 4) {
+            val side = if (i % 2 == 0) -1f else 1f
+            val dropPhase = ((p * 0.9f) + i * 0.27f) % 1f
+            val dx = faceC.x + side * faceR * (0.95f + dropPhase * 0.45f)
+            val dy = faceC.y - faceR * (0.55f - dropPhase * 0.35f) +
+                dropPhase * dropPhase * faceR * 0.5f
+            val dr = faceR * 0.09f * (1f - dropPhase * 0.4f)
+            val drop = Path().apply {
+                moveTo(dx, dy - dr * 1.7f)
+                quadraticTo(dx + dr, dy, dx, dy + dr)
+                quadraticTo(dx - dr, dy, dx, dy - dr * 1.7f)
+                close()
+            }
+            drawPath(drop, Color(0xFF57C7E8).copy(alpha = 1f - dropPhase * 0.6f))
+        }
+        // Exclamation marks popping beside her head.
+        for (side in listOf(-1f, 1f)) {
+            val ex = faceC.x + side * faceR * 1.12f
+            val ey = faceC.y - faceR * 0.95f + sin(p * 6f + side) * faceR * 0.05f
+            drawLine(
+                Color(0xFFE83A4D),
+                Offset(ex, ey), Offset(ex, ey + faceR * 0.34f),
+                strokeWidth = faceR * 0.09f, cap = StrokeCap.Round,
+            )
+            drawCircle(Color(0xFFE83A4D), faceR * 0.055f,
+                Offset(ex, ey + faceR * 0.50f))
+        }
+    }
+}
