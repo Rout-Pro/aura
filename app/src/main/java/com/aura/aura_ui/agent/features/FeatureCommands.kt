@@ -204,6 +204,14 @@ object FeatureCommands {
                             "Bolo \"ElevenLabs on kar do\" to main ON kar dungi."
                     else -> "Abhi ElevenLabs key saved nahi hai."
                 }
+                "live_wallpaper" -> {
+                    val setup = com.aura.aura_ui.presence.wallpaper.WallpaperSetup
+                    if (setup.isActive(context)) {
+                        "Abhi ${setup.style(context).label} live wallpaper active hai — Android se check kiya."
+                    } else {
+                        "Abhi Iris ka live wallpaper active nahi hai. Bolo \"live wallpaper active karo\" — main pehle poochhkar picker kholungi."
+                    }
+                }
                 "memory" -> {
                     val prefs = MemoryPrefs(context)
                     "Abhi memory saving " +
