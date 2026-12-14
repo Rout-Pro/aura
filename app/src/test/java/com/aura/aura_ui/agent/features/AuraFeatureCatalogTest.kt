@@ -47,6 +47,20 @@ class AuraFeatureCatalogTest {
         assertEquals(null, (pronoun as FeatureQuery.Enable).feature)
     }
 
+    @Test fun `wo active karo is a pronoun enable of her own feature`() {
+        // v22 user report: after hearing the feature list, "wo active
+        // karo" opened the phone Settings. "active karo" was not an
+        // enable word and "wo" was not a pronoun — both now are, so the
+        // request resolves inside Iris (or asks which feature).
+        for (phrase in listOf("wo active karo", "ye active kar do", "use active karo")) {
+            val q = FeatureQueryParser.parse(phrase)
+            assertTrue("$phrase -> $q", q is FeatureQuery.Enable)
+            assertEquals(null, (q as FeatureQuery.Enable).feature)
+        }
+        val named = FeatureQueryParser.parse("edge light active karo")
+        assertEquals("edge_light", (named as FeatureQuery.Enable).feature?.id)
+    }
+
     @Test fun `unrelated commands are not claimed`() {
         assertEquals(FeatureQuery.None, FeatureQueryParser.parse("torch on kar do"))
         assertEquals(FeatureQuery.None, FeatureQueryParser.parse("instagram kholo"))
