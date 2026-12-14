@@ -75,4 +75,71 @@ class FunnyReactionTest {
         assertFalse(FunnyChatDetector.isFunny(""))
         assertFalse(FunnyChatDetector.isFunny("battery kitni hai"))
     }
+
+    // ---- v28 detectors ----
+
+    @Test
+    fun `v28 mood detectors fire`() {
+        assertTrue(FrustratedChatDetector.isFrustrated("bahut pareshan ho gaya hoon"))
+        assertTrue(FrustratedChatDetector.isFrustrated("tang aa gaya is kaam se"))
+        assertTrue(SleepyChatDetector.isSleepy("good night Iris, sone ja raha hoon"))
+        assertTrue(SleepyChatDetector.isSleepy("neend aa rahi hai 😴"))
+        assertTrue(MadChatDetector.isMad("mujhe bahut gussa aa raha hai"))
+        assertTrue(StudyChatDetector.isStudy("kal exam hai, padhai ka stress hai"))
+        assertTrue(SadCalmChatDetector.isSadCalm("aaj bahut thak gaya hoon"))
+        assertTrue(RomanticTeaseChatDetector.isRomanticTease("flirt kar rahi ho kya 😏"))
+        assertTrue(SulkyChatDetector.isSulky("main naraz hoon, manaao mujhe"))
+        assertTrue(MorningChatDetector.isMorning("good morning Iris, uth gaya"))
+        assertTrue(PlayfulChatDetector.isPlayful("masti karo na 😛"))
+        assertTrue(AloofChatDetector.isAloof("whatever, ignore karo 🙄"))
+        assertTrue(ShySelfieChatDetector.isShySelfie("ek selfie bhej do 📸"))
+        assertTrue(CatPawChatDetector.isCatPaw("nyaa, billi jaise panja dikhao 🐾"))
+        assertTrue(StartledChatDetector.isStartled("main chaunk gaya achanak"))
+        assertTrue(StartledChatDetector.isStartled("dar gaya main 😨"))
+        assertTrue(ShySideChatDetector.isShySide("nazar chura rahi ho, awkward lag raha"))
+        assertTrue(CoyChatDetector.isCoy("kitni pyaari lag rahi ho aaj"))
+        assertTrue(BounceChatDetector.isBounce("paas aa jao, aa gayi main 🤗"))
+        assertTrue(DanceChatDetector.isDance("dance karo, gaana bajao 💃"))
+        assertTrue(DemonChatDetector.isDemon("shaitan ho tum, shararti 😈"))
+        assertTrue(RomanticChatDetector.isRomantic("kuch romantic baat karo"))
+        assertTrue(RainyChatDetector.isRainy("baarish mein udaas hoon"))
+        assertTrue(RainyChatDetector.isRainy("aaj mood off hai"))
+        assertTrue(SleepyShyChatDetector.isSleepyShy("late night baat karte hain"))
+    }
+
+    @Test
+    fun `v28 detectors stay quiet on normal chat`() {
+        val normal = "kal subah 7 baje utha dena"
+        assertFalse(FrustratedChatDetector.isFrustrated(normal))
+        assertFalse(SleepyChatDetector.isSleepy(normal))
+        assertFalse(MadChatDetector.isMad(normal))
+        assertFalse(StudyChatDetector.isStudy(normal))
+        assertFalse(SadCalmChatDetector.isSadCalm(normal))
+        assertFalse(SulkyChatDetector.isSulky(normal))
+        assertFalse(MorningChatDetector.isMorning(normal))
+        assertFalse(DanceChatDetector.isDance(normal))
+        assertFalse(DemonChatDetector.isDemon(normal))
+        assertFalse(RomanticChatDetector.isRomantic(normal))
+        assertFalse(RainyChatDetector.isRainy("baarish ho rahi hai bahar"))
+        assertFalse(CatPawChatDetector.isCatPaw(normal))
+    }
+
+    @Test
+    fun `negation guard blocks v28 reactions`() {
+        assertFalse(MadChatDetector.isMad("gussa nahi hai mujhe"))
+        assertFalse(SleepyChatDetector.isSleepy("neend nahi aa rahi"))
+        assertFalse(FrustratedChatDetector.isFrustrated("pareshan nahi hoon main"))
+        assertFalse(SulkyChatDetector.isSulky("naraz nahi hoon tumse"))
+    }
+
+    @Test
+    fun `every reaction kind has a label except none`() {
+        for (kind in ReactionKind.values()) {
+            if (kind == ReactionKind.NONE) {
+                assertTrue(reactionLabel(kind) == null)
+            } else {
+                assertTrue(reactionLabel(kind)!!.isNotBlank())
+            }
+        }
+    }
 }
