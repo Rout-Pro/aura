@@ -849,3 +849,227 @@ fun DrawScope.drawLoveFace(
         )
     }
 }
+
+/**
+ * Cool reaction (v27): an original deadpan close-up in the Orb —
+ * black hair, red eyes, big glasses sliding down her nose with a
+ * white shine sweeping one lens, chin resting near her fist, then
+ * half-closed eyes and a calm confident smile. Inspired by a
+ * reference the user shared; no copied artwork.
+ */
+fun DrawScope.drawCoolFace(
+    center: Offset,
+    radius: Float,
+    phase: Float,
+    reducedMotion: Boolean = false,
+) {
+    val p = if (reducedMotion) 1.2f else phase
+    // Cool slate ground.
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFF2A3248), Color(0xFF141A2A), Color(0xFF0B0F1C)),
+            center = Offset(center.x, center.y - radius * 0.3f),
+            radius = radius * 1.35f,
+        ),
+        radius = radius, center = center,
+    )
+    val faceR = radius * 0.72f
+    val faceC = Offset(center.x, center.y + radius * 0.08f)
+    val hair = Color(0xFF17141F)
+    val hairShade = Color(0xFF262033)
+    val skin = Color(0xFFFFE3D0)
+    val ink = Color(0xFF241A26)
+    val red = Color(0xFFE83A4D)
+    // Expression cycle: deadpan -> slight smile -> confident calm.
+    val cycle = sin(p * 0.45f)
+    val halfClosed = cycle > 0.25f
+    val smileAmt = ((cycle + 1f) / 2f).coerceIn(0f, 1f)
+    // Glasses slide down the nose, then get pushed back up.
+    val slide = (0.5f + 0.5f * sin(p * 0.9f)) * faceR * 0.16f
+    val tilt = sin(p * 0.6f) * 2.5f
+    withTransform({
+        rotate(tilt, faceC)
+    }) {
+        // Black hair mass.
+        drawOval(
+            color = hair,
+            topLeft = Offset(faceC.x - faceR * 1.20f, faceC.y - faceR * 1.26f),
+            size = Size(faceR * 2.40f, faceR * 2.80f),
+        )
+        drawOval(
+            color = hairShade,
+            topLeft = Offset(faceC.x - faceR * 1.20f, faceC.y + faceR * 0.60f),
+            size = Size(faceR * 2.40f, faceR * 0.95f),
+        )
+        // Face.
+        drawOval(
+            color = skin,
+            topLeft = Offset(faceC.x - faceR * 0.84f, faceC.y - faceR * 0.96f),
+            size = Size(faceR * 1.68f, faceR * 1.98f),
+        )
+        // Straight black fringe.
+        val fringe = Path().apply {
+            moveTo(faceC.x - faceR * 0.90f, faceC.y - faceR * 0.34f)
+            quadraticTo(
+                faceC.x - faceR * 0.88f, faceC.y - faceR * 1.20f,
+                faceC.x, faceC.y - faceR * 1.14f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.88f, faceC.y - faceR * 1.20f,
+                faceC.x + faceR * 0.90f, faceC.y - faceR * 0.34f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.45f, faceC.y - faceR * 0.58f,
+                faceC.x, faceC.y - faceR * 0.50f,
+            )
+            quadraticTo(
+                faceC.x - faceR * 0.45f, faceC.y - faceR * 0.58f,
+                faceC.x - faceR * 0.90f, faceC.y - faceR * 0.34f,
+            )
+            close()
+        }
+        drawPath(fringe, hair)
+        // Side locks.
+        for (side in listOf(-1f, 1f)) {
+            drawOval(
+                color = hair,
+                topLeft = Offset(
+                    faceC.x + side * faceR * 0.86f - faceR * 0.16f,
+                    faceC.y - faceR * 0.52f,
+                ),
+                size = Size(faceR * 0.32f, faceR * 1.50f),
+            )
+        }
+        drawBlush(faceC, faceR * 0.90f, strength = 0.45f)
+        // Red eyes, half-closed in the confident phase.
+        val eyeY = faceC.y - faceR * 0.02f
+        for (side in listOf(-1f, 1f)) {
+            val ex = faceC.x + side * faceR * 0.38f
+            val openAmt = if (halfClosed) 0.45f else 1f
+            drawOval(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFFF6B7A), red),
+                    startY = eyeY - faceR * 0.22f,
+                    endY = eyeY + faceR * 0.22f,
+                ),
+                topLeft = Offset(
+                    ex - faceR * 0.15f,
+                    eyeY - faceR * 0.22f * openAmt,
+                ),
+                size = Size(faceR * 0.30f, faceR * 0.44f * openAmt),
+            )
+            drawOval(
+                color = ink,
+                topLeft = Offset(
+                    ex - faceR * 0.06f,
+                    eyeY - faceR * 0.13f * openAmt,
+                ),
+                size = Size(faceR * 0.12f, faceR * 0.26f * openAmt),
+            )
+            drawCircle(
+                Color.White.copy(alpha = 0.9f), faceR * 0.04f,
+                Offset(ex - faceR * 0.04f, eyeY - faceR * 0.09f),
+            )
+            // Cool flat brow.
+            drawLine(
+                ink,
+                Offset(ex - faceR * 0.20f, eyeY - faceR * 0.34f),
+                Offset(ex + faceR * 0.20f, eyeY - faceR * 0.30f),
+                strokeWidth = faceR * 0.045f, cap = StrokeCap.Round,
+            )
+        }
+        // Big glasses sliding down the nose.
+        val glassY = eyeY + slide
+        val lensW = faceR * 0.62f
+        val lensH = faceR * 0.52f
+        for (side in listOf(-1f, 1f)) {
+            val lx = faceC.x + side * faceR * 0.40f
+            // Temple arm to the ear.
+            drawLine(
+                ink,
+                Offset(lx + side * lensW / 2f, glassY - lensH * 0.28f),
+                Offset(faceC.x + side * faceR * 0.92f, glassY - lensH * 0.42f),
+                strokeWidth = faceR * 0.05f, cap = StrokeCap.Round,
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.10f),
+                topLeft = Offset(lx - lensW / 2f, glassY - lensH / 2f),
+                size = Size(lensW, lensH),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                    faceR * 0.14f, faceR * 0.14f,
+                ),
+            )
+            drawRoundRect(
+                color = ink,
+                topLeft = Offset(lx - lensW / 2f, glassY - lensH / 2f),
+                size = Size(lensW, lensH),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                    faceR * 0.14f, faceR * 0.14f,
+                ),
+                style = Stroke(width = faceR * 0.055f),
+            )
+        }
+        // Bridge.
+        drawLine(
+            ink,
+            Offset(faceC.x - faceR * 0.10f, glassY - lensH * 0.30f),
+            Offset(faceC.x + faceR * 0.10f, glassY - lensH * 0.30f),
+            strokeWidth = faceR * 0.05f, cap = StrokeCap.Round,
+        )
+        // White shine sweeping the right lens (viewer's right).
+        val shineX = faceC.x + faceR * 0.40f +
+            sin(p * 1.3f) * lensW * 0.22f
+        drawLine(
+            Color.White.copy(alpha = 0.85f),
+            Offset(shineX - lensW * 0.16f, glassY + lensH * 0.34f),
+            Offset(shineX + lensW * 0.10f, glassY - lensH * 0.36f),
+            strokeWidth = faceR * 0.07f, cap = StrokeCap.Round,
+        )
+        drawLine(
+            Color.White.copy(alpha = 0.45f),
+            Offset(shineX + lensW * 0.08f, glassY + lensH * 0.34f),
+            Offset(shineX + lensW * 0.28f, glassY - lensH * 0.30f),
+            strokeWidth = faceR * 0.035f, cap = StrokeCap.Round,
+        )
+        // Mouth: deadpan line easing into a slight confident smile.
+        val mouthC = Offset(faceC.x, faceC.y + faceR * 0.52f)
+        if (smileAmt < 0.35f) {
+            drawLine(
+                ink,
+                Offset(mouthC.x - faceR * 0.13f, mouthC.y),
+                Offset(mouthC.x + faceR * 0.13f, mouthC.y),
+                strokeWidth = faceR * 0.045f, cap = StrokeCap.Round,
+            )
+        } else {
+            drawArc(
+                color = ink,
+                startAngle = 25f, sweepAngle = 130f, useCenter = false,
+                topLeft = Offset(
+                    mouthC.x - faceR * 0.17f,
+                    mouthC.y - faceR * 0.17f * smileAmt,
+                ),
+                size = Size(faceR * 0.34f, faceR * 0.30f * smileAmt),
+                style = Stroke(width = faceR * 0.045f, cap = StrokeCap.Round),
+            )
+        }
+        // Fist under the chin / hand on cheek in the confident phase.
+        val fistC = if (halfClosed) {
+            Offset(faceC.x + faceR * 0.72f, faceC.y + faceR * 0.52f)
+        } else {
+            Offset(faceC.x + faceR * 0.30f, faceC.y + faceR * 0.96f)
+        }
+        drawCircle(skin, faceR * 0.24f, fistC)
+        for (i in -1..1) {
+            drawArc(
+                color = ink.copy(alpha = 0.35f),
+                startAngle = 200f, sweepAngle = 140f, useCenter = false,
+                topLeft = Offset(
+                    fistC.x + i * faceR * 0.13f - faceR * 0.07f,
+                    fistC.y - faceR * 0.16f,
+                ),
+                size = Size(faceR * 0.14f, faceR * 0.14f),
+                style = Stroke(width = faceR * 0.025f, cap = StrokeCap.Round),
+            )
+        }
+    }
+}
