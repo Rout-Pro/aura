@@ -63,18 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.Canvas
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -359,15 +347,13 @@ fun AuraAppShell(
         }
     }
     val onCapsuleBack: () -> Unit = remember(navController) { { navController.navigateUp() } }
-        val backdropLayer = rememberGraphicsLayer()
-        Column(
-            modifier = Modifier.fillMaxSize().drawWithContent {
-                // Record the screen once; the dock redraws this layer
-                // blurred inside its islands (real backdrop blur, v24).
-                backdropLayer.record { this@drawWithContent.drawContent() }
-                drawLayer(backdropLayer)
-            },
-        ) {
+        // v25: NO full-screen capture layer. v24 recorded the whole
+        // NavHost into a translucent GraphicsLayer for dock backdrop
+        // blur; that recreated the pre-v22 translucent-window ghosting
+        // (Settings text doubling/smearing while scrolling) and the
+        // blur geometry never actually drew. Content draws directly;
+        // the dock's frosted material carries the glass look.
+        Column(modifier = Modifier.fillMaxSize()) {
             if (state is GateState.UpdateAvailable && state.updateUrl.isNotBlank() && !updateDismissed) {
                 UpdateBanner(
                     updateUrl = state.updateUrl,
@@ -790,14 +776,12 @@ fun AuraAppShell(
         }
         }
     Box(modifier = Modifier.align(Alignment.BottomCenter)) {
-        CompositionLocalProvider(LocalBackdropLayer provides backdropLayer) {
         MonoBottomBar(
             currentRoute = currentRoute,
             scheme = scheme,
             onSelect = onSelectTab,
             onBack = onCapsuleBack,
         )
-        }
     }
     ShellEdgeLight()
     }
@@ -900,9 +884,6 @@ private fun titleFor(route: String?): String =
             ?.replaceFirstChar { it.uppercase() }
             .orEmpty()
 
-/** Content layer captured by the shell for the dock's backdrop blur. */
-private val LocalBackdropLayer = staticCompositionLocalOf<GraphicsLayer?> { null }
-
 /**
  * The dock — v23 "Ruby App Fixed Dock #06: Split Liquid Island
  * (Zero-Clip)", the user's exact design in native Compose:
@@ -966,41 +947,15 @@ private fun DockIsland(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val backdrop = LocalBackdropLayer.current
-    val blurLayer = rememberGraphicsLayer()
-    var islandPos by remember { mutableStateOf(Offset.Zero) }
     Surface(
         shape = CircleShape,
         color = Color.Transparent,
         shadowElevation = 18.dp,
         modifier = modifier
             .height(DockGeometry.Height)
-            .onGloballyPositioned { islandPos = it.positionInWindow() }
             .frostedGlass(CircleShape),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            // Real backdrop blur (v24): the shell's captured content
-            // layer, blurred and offset so the text behind the dock
-            // shows through fully blurred, like frosted glass. Only
-            // the island strip is drawn; below API 31 the frosted
-            // material alone carries the look.
-            if (backdrop != null &&
-                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize().clip(CircleShape)) {
-                    blurLayer.record {
-                        drawLayer(backdrop)
-                    }
-                    blurLayer.renderEffect =
-                        BlurEffect(28f, 28f, TileMode.Clamp)
-                    drawContext.canvas.save()
-                    drawContext.canvas.translate(-islandPos.x, -islandPos.y)
-                    drawLayer(blurLayer)
-                    drawContext.canvas.restore()
-                    // Calm tint over the blur so labels stay readable.
-                    drawRect(Color(0xFF0A0E1A).copy(alpha = 0.45f))
-                }
-            }
             Box(
                 modifier = Modifier.padding(DockGeometry.InnerPadding),
                 contentAlignment = Alignment.Center,
