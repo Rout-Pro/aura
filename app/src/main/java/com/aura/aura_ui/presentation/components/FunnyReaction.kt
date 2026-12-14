@@ -84,7 +84,7 @@ object FunnyReaction {
 }
 
 /** Which reaction the Orb is showing right now. */
-enum class ReactionKind { NONE, FUNNY, LOVE, COOL, SHOCK, ANGRY }
+enum class ReactionKind { NONE, FUNNY, LOVE, COOL, SHOCK, ANGRY, ROSE, SHY }
 
 /** Pure detector: is this message love/happy chat? */
 object LoveChatDetector {
@@ -139,6 +139,8 @@ object OrbReaction {
     fun triggerFromChat(text: String): ReactionKind {
         val kind = when {
             AngryChatDetector.isAngry(text) -> ReactionKind.ANGRY
+            RoseChatDetector.isRose(text) -> ReactionKind.ROSE
+            ShyChatDetector.isShy(text) -> ReactionKind.SHY
             LoveChatDetector.isLove(text) -> ReactionKind.LOVE
             FunnyChatDetector.isFunny(text) -> ReactionKind.FUNNY
             ShockChatDetector.isShock(text) -> ReactionKind.SHOCK
@@ -211,6 +213,44 @@ object AngryChatDetector {
         if (text.isBlank()) return false
         val lower = text.lowercase()
         return abusiveWords.any { word ->
+            Regex("""(?i)(^|[^a-z])${Regex.escape(word)}""").containsMatchIn(lower)
+        }
+    }
+}
+
+/** Pure detector: an explicit "I love you" — fires the rose chibi. */
+object RoseChatDetector {
+
+    private val rosePhrases = listOf(
+        "i love you", "love you", "main tumse pyaar", "tumse pyaar karta",
+        "tumse pyaar karti", "pyaar karta hoon", "pyaar karti hoon",
+        "मैं तुमसे प्यार", "तुमसे प्यार",
+    )
+
+    fun isRose(text: String): Boolean {
+        if (text.isBlank()) return false
+        val lower = text.lowercase()
+        return rosePhrases.any { it in lower }
+    }
+}
+
+/** Pure detector: compliments / shyness — fires the shy blush face. */
+object ShyChatDetector {
+
+    private val shyEmoji = listOf("🥺", "🙈", "☺️", "☺")
+
+    private val shyWords = listOf(
+        "sundar", "khoobsurat", "khubsurat", "tareef", "sharma",
+        "sharam", "blush", "bahut achhi", "bahut acchi", "kitni cute",
+        "so cute", "beautiful", "pretty", "gorgeous",
+        "सुंदर", "तारीफ", "शर्मा",
+    )
+
+    fun isShy(text: String): Boolean {
+        if (text.isBlank()) return false
+        if (shyEmoji.any { it in text }) return true
+        val lower = text.lowercase()
+        return shyWords.any { word ->
             Regex("""(?i)(^|[^a-z])${Regex.escape(word)}""").containsMatchIn(lower)
         }
     }
