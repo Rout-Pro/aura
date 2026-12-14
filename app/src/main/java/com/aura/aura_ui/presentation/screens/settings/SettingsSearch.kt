@@ -47,7 +47,7 @@ object SettingsSearchIndex {
         ),
         SettingsSearchEntry(
             "wallpaper", "Character & Live Wallpaper",
-            "Live character wallpaper, Orb theme, your own character photo",
+            "Live wallpaper styles, Orb theme, your own character photo",
             listOf("wallpaper", "live wallpaper", "character", "orb", "home screen",
                 "photo", "tasveer", "ladki", "maya", "background", "theme"),
             SettingsSearchTarget.CHARACTER_WALLPAPER,
