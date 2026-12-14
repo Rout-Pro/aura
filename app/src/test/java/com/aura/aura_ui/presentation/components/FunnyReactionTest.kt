@@ -38,6 +38,13 @@ class FunnyReactionTest {
     }
 
     @Test
+    fun `shock chat is shock`() {
+        assertTrue(ShockChatDetector.isShock("kya?! sach mein?! 😱"))
+        assertTrue(ShockChatDetector.isShock("main hairan ho gayi"))
+        assertFalse(ShockChatDetector.isShock("kal subah utha dena"))
+    }
+
+    @Test
     fun `normal chat is not funny`() {
         assertFalse(FunnyChatDetector.isFunny("kal subah 7 baje utha dena"))
         assertFalse(FunnyChatDetector.isFunny("YouTube open karo"))
