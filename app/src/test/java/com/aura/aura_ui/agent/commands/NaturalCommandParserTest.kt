@@ -406,4 +406,68 @@ class NaturalCommandParserTest {
             plan("tum screen kyun nahi dekh sakti"),
         )
     }
+
+    // ── v22 find-and-play ────────────────────────────────────────────────
+
+    @Test
+    fun `bare short video chalao is find-and-play not confusion`() {
+        // The exact user report: YouTube was open, then this. No app is
+        // named — the executor resolves context (foreground/YouTube).
+        assertEquals(
+            listOf(CommandStep.PlayInApp(null, "free fire short video", PlayKind.SHORT)),
+            plan("Ek Free Fire short video chalao"),
+        )
+        assertEquals(
+            listOf(CommandStep.PlayInApp(null, "free fire short", PlayKind.SHORT)),
+            plan("free fire short chalao"),
+        )
+    }
+
+    @Test
+    fun `app par cheez chalao dikhao generalizes`() {
+        assertEquals(
+            listOf(CommandStep.PlayInApp("youtube", "free fire short", PlayKind.SHORT)),
+            plan("YouTube par Free Fire short chalao"),
+        )
+        assertEquals(
+            listOf(CommandStep.PlayInApp("spotify", "lofi gaana", PlayKind.SONG)),
+            plan("Spotify par lofi gaana chalao"),
+        )
+        assertEquals(
+            listOf(CommandStep.PlayInApp("instagram", "dance reel", PlayKind.VIDEO)),
+            plan("Instagram par dance reel dikhao"),
+        )
+        assertEquals(
+            listOf(CommandStep.PlayInApp("youtube", "lofi music", PlayKind.SONG)),
+            plan("play lofi music on YouTube"),
+        )
+    }
+
+    @Test
+    fun `chalao without media noun still launches the app`() {
+        // "Free Fire chalao" = launch the game; "YouTube chalao" = open it.
+        assertEquals(listOf(CommandStep.OpenApp("free fire")), plan("Free Fire chalao"))
+        assertEquals(listOf(CommandStep.OpenApp("youtube")), plan("YouTube chalao"))
+        assertEquals(listOf(CommandStep.OpenApp("youtube")), plan("YouTube open karo"))
+    }
+
+    @Test
+    fun `play search query appends shorts only for shorts`() {
+        assertEquals("free fire shorts", playSearchQuery("free fire", PlayKind.SHORT))
+        assertEquals(
+            "free fire short video",
+            playSearchQuery("free fire short video", PlayKind.SHORT),
+        )
+        assertEquals("lofi gaana", playSearchQuery("lofi gaana", PlayKind.SONG))
+    }
+
+    @Test
+    fun `result scoring and chrome labels`() {
+        val words = listOf("free", "fire")
+        assertTrue(resultMatchScore("Free Fire MAX gameplay", words) > 0)
+        assertEquals(0, resultMatchScore("Cooking recipe", words))
+        assertTrue(isResultChromeLabel("Shorts"))
+        assertTrue(isResultChromeLabel("Search"))
+        assertTrue(!isResultChromeLabel("Free Fire short video"))
+    }
 }
