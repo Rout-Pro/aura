@@ -14,6 +14,7 @@ import android.speech.RecognizerIntent
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -516,32 +517,27 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         Box(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
-            CircleBtn(
-                if (showSearch) Icons.Outlined.Close else Icons.Outlined.Search,
-                "Search in chat",
+            Row(
                 modifier = Modifier.align(Alignment.CenterStart),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                showSearch = !showSearch
-                if (!showSearch) searchQuery = ""
+                CircleBtn(
+                    Icons.AutoMirrored.Outlined.ArrowBack, "Back to Home",
+                ) { onBack() }
+                CircleBtn(
+                    if (showSearch) Icons.Outlined.Close else Icons.Outlined.Search,
+                    "Search in chat",
+                ) {
+                    showSearch = !showSearch
+                    if (!showSearch) searchQuery = ""
+                }
             }
             Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(contentAlignment = Alignment.BottomEnd) {
-                    IrisOrbCharacter(
-                        state = when (hubState) {
-                            HubOrbState.LISTENING -> AuraOrbState.LISTENING
-                            HubOrbState.THINKING, HubOrbState.WORKING,
-                            HubOrbState.SEARCHING -> AuraOrbState.PROCESSING
-                            HubOrbState.SPEAKING -> AuraOrbState.SPEAKING
-                            HubOrbState.IDLE -> AuraOrbState.IDLE
-                        },
-                        level = voiceLevel,
-                        persona = style,
-                        onTap = { },
-                        size = 58.dp,
-                    )
+                    SoftBlobCharacter(state = hubState, size = 58.dp)
                     // Small state badge: mic / thinking / speaker /
                     // computer / search / wave — the real current state.
                     Box(
@@ -858,6 +854,141 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
 }
 
 @Composable
+
+/**
+ * Soft round cream companion for the Chat Hub header (v26) — Iris's own
+ * original blob character: squash-and-stretch bob, blinking eyes, blush,
+ * little arms. Animation follows the REAL hub state: idle waves gently,
+ * listening leans in with sound rings, thinking looks up with dots,
+ * searching scans side to side, working taps its arms, speaking opens
+ * its mouth in a happy rhythm. Drawn on Canvas; no copied mascot art.
+ */
+@Composable
+private fun SoftBlobCharacter(state: HubOrbState, size: androidx.compose.ui.unit.Dp) {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "blob")
+    val t by transition.animateFloat(
+        initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(
+                durationMillis = when (state) {
+                    HubOrbState.WORKING -> 700
+                    HubOrbState.SPEAKING -> 900
+                    HubOrbState.LISTENING -> 1400
+                    else -> 2200
+                },
+                easing = androidx.compose.animation.core.LinearEasing,
+            ),
+        ),
+        label = "blobPhase",
+    )
+    androidx.compose.foundation.Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w / 2f
+        val bob = kotlin.math.sin(t) * h * 0.035f
+        val squash = 1f + kotlin.math.sin(t) * 0.04f
+        val lean = when (state) {
+            HubOrbState.SEARCHING -> kotlin.math.sin(t * 0.5f) * w * 0.06f
+            HubOrbState.LISTENING -> w * 0.03f
+            else -> 0f
+        }
+        val bodyW = w * 0.72f * squash
+        val bodyH = h * 0.78f / squash
+        val top = h * 0.10f + bob
+        // listening rings
+        if (state == HubOrbState.LISTENING) {
+            for (i in 1..2) {
+                val r = w * (0.40f + i * 0.07f) + kotlin.math.sin(t + i) * 2f
+                drawCircle(
+                    color = Color(0xFF2EE66B).copy(alpha = 0.35f - i * 0.12f),
+                    radius = r, center = androidx.compose.ui.geometry.Offset(cx, h * 0.5f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5f),
+                )
+            }
+        }
+        // arms (working = tapping, idle = one wave)
+        val armSwing = when (state) {
+            HubOrbState.WORKING -> kotlin.math.sin(t * 2f) * h * 0.06f
+            HubOrbState.IDLE -> kotlin.math.sin(t) * h * 0.08f
+            else -> kotlin.math.sin(t) * h * 0.03f
+        }
+        val cream = Color(0xFFF6E7CE)
+        val creamDark = Color(0xFFE8D3AC)
+        drawCircle(creamDark, w * 0.11f,
+            androidx.compose.ui.geometry.Offset(cx - bodyW / 2f - w * 0.02f, top + bodyH * 0.62f - armSwing))
+        drawCircle(creamDark, w * 0.11f,
+            androidx.compose.ui.geometry.Offset(cx + bodyW / 2f + w * 0.02f, top + bodyH * 0.62f + armSwing))
+        // body: soft rounded blob
+        drawRoundRect(
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color(0xFFFFF6E3), cream, creamDark),
+            ),
+            topLeft = androidx.compose.ui.geometry.Offset(cx + lean - bodyW / 2f, top),
+            size = androidx.compose.ui.geometry.Size(bodyW, bodyH),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(bodyW * 0.48f, bodyH * 0.48f),
+        )
+        // blush
+        val blushAlpha = if (state == HubOrbState.SPEAKING) 0.75f else 0.5f
+        drawCircle(Color(0xFFFF9EBB).copy(alpha = blushAlpha), w * 0.075f,
+            androidx.compose.ui.geometry.Offset(cx + lean - bodyW * 0.30f, top + bodyH * 0.58f))
+        drawCircle(Color(0xFFFF9EBB).copy(alpha = blushAlpha), w * 0.075f,
+            androidx.compose.ui.geometry.Offset(cx + lean + bodyW * 0.30f, top + bodyH * 0.58f))
+        // eyes (blink on a slow cycle; thinking looks up; searching scans)
+        val blink = if ((t % (2 * Math.PI).toFloat()) > 5.9f) 0.15f else 1f
+        val eyeY = top + bodyH * (if (state == HubOrbState.THINKING) 0.38f else 0.44f)
+        val eyeDx = when (state) {
+            HubOrbState.SEARCHING -> kotlin.math.sin(t * 0.5f) * w * 0.035f
+            else -> 0f
+        }
+        for (side in listOf(-1f, 1f)) {
+            drawOval(
+                color = Color(0xFF2B2118),
+                topLeft = androidx.compose.ui.geometry.Offset(
+                    cx + lean + eyeDx + side * bodyW * 0.17f - w * 0.035f,
+                    eyeY - h * 0.05f * blink,
+                ),
+                size = androidx.compose.ui.geometry.Size(w * 0.07f, h * 0.10f * blink),
+            )
+        }
+        // mouth: speaking opens/closes, others a small smile
+        if (state == HubOrbState.SPEAKING) {
+            val open = 0.35f + 0.65f * kotlin.math.abs(kotlin.math.sin(t * 1.5f))
+            drawOval(
+                color = Color(0xFF8A4B3A),
+                topLeft = androidx.compose.ui.geometry.Offset(
+                    cx + lean - w * 0.055f, top + bodyH * 0.60f,
+                ),
+                size = androidx.compose.ui.geometry.Size(w * 0.11f, h * 0.11f * open),
+            )
+        } else {
+            drawArc(
+                color = Color(0xFF2B2118),
+                startAngle = 20f, sweepAngle = 140f, useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(
+                    cx + lean - w * 0.09f, top + bodyH * 0.52f,
+                ),
+                size = androidx.compose.ui.geometry.Size(w * 0.18f, h * 0.14f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = 3f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                ),
+            )
+        }
+        // thinking dots
+        if (state == HubOrbState.THINKING) {
+            for (i in 0..2) {
+                val lift = kotlin.math.max(0f, kotlin.math.sin(t + i * 1.1f)) * h * 0.05f
+                drawCircle(
+                    Color(0xFFB7A6FF), w * 0.035f,
+                    androidx.compose.ui.geometry.Offset(
+                        cx + (i - 1) * w * 0.13f, h * 0.06f - lift,
+                    ),
+                )
+            }
+        }
+    }
+}
+
 private enum class HubOrbState(val label: String) {
     IDLE("Wake up, Iris"),
     LISTENING("Listening…"),
