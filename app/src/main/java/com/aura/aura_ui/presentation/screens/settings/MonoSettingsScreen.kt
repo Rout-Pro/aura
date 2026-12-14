@@ -196,6 +196,12 @@ fun MonoSettingsScreen(
     // Settings tab only. Results open the real destination, or scroll
     // this list to the section and highlight it.
     var searchQuery by remember { mutableStateOf("") }
+    var recentSearchIds by remember {
+        mutableStateOf(
+            context.getSharedPreferences("settings_search", Context.MODE_PRIVATE)
+                .getString("recent_ids", "")!!.split(",").filter { it.isNotBlank() },
+        )
+    }
     var highlightTarget by remember { mutableStateOf<SettingsSearchTarget?>(null) }
     val settingsScroll = rememberScrollState()
     val sectionOffsets = remember { mutableMapOf<SettingsSearchTarget, Int>() }
@@ -205,7 +211,12 @@ fun MonoSettingsScreen(
         val offset = sectionOffsets[target] ?: return@LaunchedEffect
         settingsScroll.animateScrollTo((offset - with(density) { 72.dp.roundToPx() }).coerceAtLeast(0))
     }
-    fun openSearchTarget(target: SettingsSearchTarget) {
+    fun openSearchTarget(target: SettingsSearchTarget, entryId: String? = null) {
+        if (entryId != null) {
+            recentSearchIds = (listOf(entryId) + recentSearchIds).distinct().take(5)
+            context.getSharedPreferences("settings_search", Context.MODE_PRIVATE)
+                .edit().putString("recent_ids", recentSearchIds.joinToString(",")).apply()
+        }
         searchQuery = ""
         when (target) {
             SettingsSearchTarget.PERMISSIONS -> onOpenPermissions()
@@ -702,7 +713,7 @@ fun MonoSettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { openSearchTarget(entry.target) }
+                            .clickable { openSearchTarget(entry.target, entry.id) }
                             .padding(horizontal = 16.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -734,6 +745,34 @@ fun MonoSettingsScreen(
                             tint = scheme.textSecondary,
                             modifier = Modifier.size(18.dp),
                         )
+                    }
+                }
+            }
+        }
+        if (searchQuery.isEmpty()) {
+            val suggestionIds = (recentSearchIds +
+                listOf("voice", "wallpaper", "permissions", "backup"))
+                .distinct().take(4)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                suggestionIds.forEach { id ->
+                    val entry = SettingsSearchIndex.entries.firstOrNull { it.id == id }
+                    if (entry != null) {
+                        Box(
+                            modifier = Modifier
+                                .liquidGlass(RoundedCornerShape(999.dp), strong = true)
+                                .clickable { openSearchTarget(entry.target, entry.id) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                entry.title,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.textPrimary,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
