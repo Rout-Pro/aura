@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.runtime.rememberCoroutineScope
 import com.aura.aura_ui.agent.conversation.PersonaOwner
@@ -474,6 +475,24 @@ fun MonoSettingsScreen(
                             } else {
                                 WakeWordListeningService.stop(context)
                             }
+                        },
+                    )
+                },
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Favorite,
+                title = "Romantic Ni-Ni Sound",
+                subtitle = "A soft original \"ni ni~\" sound at the end of romantic reactions.",
+                trailing = {
+                    val niNiEnabled by com.aura.aura_ui.voice.RomanticNiNiSound.enabled
+                        .collectAsStateWithLifecycle()
+                    AuraSwitch(
+                        showStateLabel = true,
+                        checked = niNiEnabled,
+                        onCheckedChange = { enabled ->
+                            com.aura.aura_ui.voice.RomanticNiNiSound
+                                .setEnabled(context, enabled)
                         },
                     )
                 },
