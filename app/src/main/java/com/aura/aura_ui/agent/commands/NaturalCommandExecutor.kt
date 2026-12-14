@@ -160,12 +160,12 @@ object NaturalCommandExecutor {
         )
         if (activateWords.none { it in g }) return null
         val setup = com.aura.aura_ui.presence.wallpaper.WallpaperSetup
-        // Character words pick the live character; otherwise keep the
-        // user's saved style, defaulting to the live character.
+        // Character words pick the Orb character globe; otherwise keep
+        // the user's saved style (v27: full-length live character gone).
         if ("character" in g || "ladki" in g || "maya" in g) {
             setup.setStyle(
                 context,
-                com.aura.aura_ui.presence.wallpaper.WallpaperStyle.LIVE_CHARACTER,
+                com.aura.aura_ui.presence.wallpaper.WallpaperStyle.ORB_CHARACTER,
             )
         }
         val style = setup.style(context)
