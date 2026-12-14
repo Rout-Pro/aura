@@ -355,9 +355,12 @@ class IrisWallpaperService : WallpaperService() {
                 } else {
                     null
                 } ?: runCatching {
-                    BitmapFactory.decodeResource(
-                        resources, R.drawable.iris_live_character,
-                    )
+                    // Original-quality asset (v24): assets bypass the
+                    // resource compiler's image conversion, so the
+                    // character photo reaches the wallpaper untouched.
+                    assets.open("iris_live_character.jpg").use {
+                        BitmapFactory.decodeStream(it)
+                    }
                 }.getOrNull()
                 fullBitmapCustom = custom
             }
