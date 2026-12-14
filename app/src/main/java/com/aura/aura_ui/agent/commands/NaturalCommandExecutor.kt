@@ -124,6 +124,8 @@ object NaturalCommandExecutor {
         // first, and only then opens Android's picker (the one step
         // Android reserves for the user). No confirmation = no picker,
         // wallpaper untouched.
+        // Funny voice chat -> dancing chibi reaction in the Orb.
+        com.aura.aura_ui.presentation.components.FunnyReaction.triggerIfFunny(goal)
         liveWallpaperCommand(context.applicationContext, goal)?.let { return it }
         // Feature questions/commands first ("tumhare andar kya-kya hai",
         // "Edge Light kya hai", "use on kar do") — answered from the real
