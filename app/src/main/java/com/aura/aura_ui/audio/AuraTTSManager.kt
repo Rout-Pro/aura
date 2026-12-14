@@ -7,6 +7,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
 import com.aura.aura_ui.data.preferences.VoicePreferences
+import com.aura.aura_ui.services.VoiceStatusRegistry
 import com.aura.aura_ui.data.preferences.VoiceProfile
 import com.aura.aura_ui.voice.ElevenLabsSpeaker
 import com.aura.aura_ui.voice.PiperSpeaker
@@ -60,6 +61,9 @@ class AuraTTSManager(context: Context) {
     /** System-voice utterance waiting for the engine to bind (fresh manager, e.g. SAY). */
     @Volatile private var pendingSystem: (() -> Unit)? = null
     private val pendingCallbacks = ConcurrentHashMap<String, () -> Unit>()
+    /** Decays the system-TTS word-timing lip-sync level between words. */
+    private val levelDecayHandler =
+        android.os.Handler(android.os.Looper.getMainLooper())
     /** Streaming-reply sentence queue, when [speakStream] is in use. [stop] cancels it. */
     @Volatile private var activeStream: SentenceTtsPipeline? = null
     @Volatile private var audioSession: TtsAudioSession? = null
@@ -110,7 +114,37 @@ class AuraTTSManager(context: Context) {
         }
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String) {}
-            override fun onDone(utteranceId: String) = fireCallback(utteranceId)
+
+            /**
+             * Word timing from the system engine itself: each word
+             * range pulses the speaking level (longer word, wider
+             * mouth), then it decays — the character Orb's lip-sync
+             * follows the real utterance progress, not a free timer.
+             */
+            override fun onRangeStart(
+                utteranceId: String?,
+                start: Int,
+                end: Int,
+                frame: Int,
+            ) {
+                val wordLength = (end - start).coerceAtLeast(1)
+                val level = (0.45f + wordLength * 0.07f).coerceIn(0f, 0.95f)
+                VoiceStatusRegistry.setAudioLevel(level)
+                levelDecayHandler.removeCallbacksAndMessages(utteranceId)
+                levelDecayHandler.postDelayed(
+                    { VoiceStatusRegistry.setAudioLevel(level * 0.45f) },
+                    utteranceId, 170L,
+                )
+                levelDecayHandler.postDelayed(
+                    { VoiceStatusRegistry.setAudioLevel(0.08f) },
+                    utteranceId, 330L,
+                )
+            }
+
+            override fun onDone(utteranceId: String) {
+                VoiceStatusRegistry.setAudioLevel(0f)
+                fireCallback(utteranceId)
+            }
             @Deprecated("Deprecated in API level 21")
             override fun onError(utteranceId: String) = fireErrorCallback(utteranceId)
             override fun onError(utteranceId: String, errorCode: Int) =
