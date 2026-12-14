@@ -45,6 +45,13 @@ class FunnyReactionTest {
     }
 
     @Test
+    fun `abusive chat is angry`() {
+        assertTrue(AngryChatDetector.isAngry("bewakoof ho kya"))
+        assertTrue(AngryChatDetector.isAngry("shut up idiot"))
+        assertFalse(AngryChatDetector.isAngry("kal subah utha dena"))
+    }
+
+    @Test
     fun `normal chat is not funny`() {
         assertFalse(FunnyChatDetector.isFunny("kal subah 7 baje utha dena"))
         assertFalse(FunnyChatDetector.isFunny("YouTube open karo"))
