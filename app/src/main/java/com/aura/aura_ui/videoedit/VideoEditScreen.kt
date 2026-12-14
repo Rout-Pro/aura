@@ -52,11 +52,11 @@ import kotlinx.coroutines.withContext
 private enum class CaptionMode { AUTO, MANUAL, NONE }
 
 @Composable
-fun VideoEditScreen(onBack: () -> Unit) {
+fun VideoEditScreen(onBack: () -> Unit, initialUri: Uri? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var sourceUri by remember { mutableStateOf<Uri?>(null) }
+    var sourceUri by remember { mutableStateOf(initialUri) }
     var info by remember { mutableStateOf<VideoInfo?>(null) }
     var message by remember { mutableStateOf("") }
 
@@ -79,6 +79,16 @@ fun VideoEditScreen(onBack: () -> Unit) {
     var exportedUri by remember { mutableStateOf<Uri?>(null) }
     var exportSummary by remember { mutableStateOf("") }
     var shareTarget by remember { mutableStateOf<PostGate.Target?>(null) }
+
+    // v26 Chat Hub: a video handed over from chat is probed at once.
+    androidx.compose.runtime.LaunchedEffect(initialUri) {
+        val uri = initialUri ?: return@LaunchedEffect
+        message = "Video padh rahi hoon…"
+        when (val result = withContext(Dispatchers.IO) { VideoProbe.probe(context, uri) }) {
+            is VideoProbe.Result.Ok -> { info = result.info; message = "" }
+            is VideoProbe.Result.Failed -> message = result.reason
+        }
+    }
 
     val pickVideo = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
