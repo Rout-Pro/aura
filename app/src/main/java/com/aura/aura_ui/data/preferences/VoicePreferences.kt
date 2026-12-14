@@ -104,7 +104,7 @@ object VoicePreferences {
      * (Settings shows the saved copy), so without a version an upgraded character would never
      * reach existing installs until the user happened to move a slider.
      */
-    private const val PERSONA_PROMPT_VERSION = 5 // v18: Butler/Dark/Dost personas
+    private const val PERSONA_PROMPT_VERSION = 6 // v23: Ruby natural andaaz + R2 cue
     // Owned by VoiceSettingsScreen / CompanionConfig; written here only to keep engines in sync.
     private const val KEY_SELECTED_VOICE = "selected_voice_id"
     private const val KEY_GEMINI_VOICE = "gemini_live_voice"
