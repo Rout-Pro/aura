@@ -4,12 +4,33 @@
     <style name="Theme.Aura_ui" parent="android:Theme.Material.NoActionBar" />
 
     <!-- Splash: mono canvas field with the ink badge / white mark. Hands off to the
-         transparent theme so every post-splash window behavior stays as before. -->
+         OPAQUE main theme (v22 scroll-ghosting fix): the post-splash theme used
+         to be Theme.Aura_Transparent (windowIsTranslucent + transparent
+         background), so the main window composited with alpha over whatever
+         was behind it and vacated scroll regions kept stale pixels — text
+         doubled/ghosted and cards smeared over each other while scrolling
+         Agent/Settings. The app paints its own opaque canvas everywhere, so
+         the window is opaque now: correct dirty-region clearing, no
+         full-screen alpha compositing, smoother scroll. -->
     <style name="Theme.Aura.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">#000000</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
         <item name="windowSplashScreenAnimationDuration">400</item>
-        <item name="postSplashScreenTheme">@style/Theme.Aura_Transparent</item>
+        <item name="postSplashScreenTheme">@style/Theme.Aura.Main</item>
+    </style>
+
+    <!-- Opaque main-activity theme: window background matches the app canvas
+         (LiquidGlass.Bg #05070D) so the first frame and any uncovered pixel
+         are the canvas colour, never transparent. -->
+    <style name="Theme.Aura.Main" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">false</item>
+        <item name="android:windowBackground">#05070D</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
     
     <!-- Transparent theme for overlay-style activity -->
