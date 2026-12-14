@@ -247,6 +247,8 @@ fun IrisOrbCharacter(
     val coolReaction = reactionKind == ReactionKind.COOL
     val shockReaction = reactionKind == ReactionKind.SHOCK
     val angryReaction = reactionKind == ReactionKind.ANGRY
+    val roseReaction = reactionKind == ReactionKind.ROSE
+    val shyReaction = reactionKind == ReactionKind.SHY
 
     // Same quantized 24s clock as AuraOrb: ~20fps at rest, ~60fps active,
     // and no transition at all under reduced motion (still, fully lit).
@@ -483,7 +485,47 @@ fun IrisOrbCharacter(
 
         // ── Normal: approved character girl. Funny chat: the dancing
         // morphing chibi reaction takes her place for a few seconds. ──
-        if (angryReaction) {
+        if (roseReaction) {
+            Canvas(
+                modifier = Modifier
+                    .size(size)
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    },
+            ) {
+                val c = brushes.centre
+                val r = brushes.globeRadius
+                clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r)) }) {
+                    drawRoseChibi(
+                        center = c,
+                        radius = r,
+                        phase = clockState.value * 24f * 1.3f,
+                        reducedMotion = reducedMotion,
+                    )
+                }
+            }
+        } else if (shyReaction) {
+            Canvas(
+                modifier = Modifier
+                    .size(size)
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    },
+            ) {
+                val c = brushes.centre
+                val r = brushes.globeRadius
+                clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r)) }) {
+                    drawShyFace(
+                        center = c,
+                        radius = r,
+                        phase = clockState.value * 24f * 1.3f,
+                        reducedMotion = reducedMotion,
+                    )
+                }
+            }
+        } else if (angryReaction) {
             Canvas(
                 modifier = Modifier
                     .size(size)
@@ -681,7 +723,7 @@ fun IrisOrbCharacter(
             // Smoothed real level, advanced by the behind-globe canvas.
             val energy = smoothedLevel.value
 
-            if (!funnyReaction && !loveReaction && !coolReaction && !shockReaction && !angryReaction) {
+            if (!funnyReaction && !loveReaction && !coolReaction && !shockReaction && !angryReaction && !roseReaction && !shyReaction) {
                 // Blush deepens with emotion and pulses gently.
                 val blushPulse = if (reducedMotion) {
                     1f
