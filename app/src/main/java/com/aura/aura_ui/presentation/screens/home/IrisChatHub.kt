@@ -104,13 +104,6 @@ import com.aura.aura_ui.data.preferences.VoicePreferences
 import com.aura.aura_ui.presentation.components.AuraLogoAvatar
 import com.aura.aura_ui.presentation.components.AuraOrbState
 import com.aura.aura_ui.presentation.components.drawCatChibi
-import com.aura.aura_ui.presentation.components.drawCoolFace
-import com.aura.aura_ui.presentation.components.drawShockFace
-import com.aura.aura_ui.presentation.components.drawAngryFace
-import com.aura.aura_ui.presentation.components.drawRoseChibi
-import com.aura.aura_ui.presentation.components.drawShyFace
-import com.aura.aura_ui.presentation.components.drawCryFace
-import com.aura.aura_ui.presentation.components.drawLoveFace
 import com.aura.aura_ui.presentation.components.IrisOrbCharacter
 import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.services.VoiceStatusRegistry
@@ -525,22 +518,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         // listening / thinking / speaking / working / searching / idle.
         val reactionKind by com.aura.aura_ui.presentation.components
             .OrbReaction.kind.collectAsState()
-        val funnyReaction =
-            reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.FUNNY
-        val loveReaction =
-            reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.LOVE
-        val coolReaction =
-            reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.COOL
-        val shockReaction =
-            reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.SHOCK
-        val angryReaction =
-            reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.ANGRY
-        val roseReaction =
-            reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.ROSE
-        val shyReaction =
-            reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.SHY
-        val cryReaction =
-            reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.CRY
+
         val hubState = when {
             recording || voiceStatus == AuraStatus.Listening -> HubOrbState.LISTENING
             thinking || voiceStatus == AuraStatus.Thinking -> HubOrbState.THINKING
@@ -577,7 +555,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                     // inside the Orb, her upper half rising out of the
                     // frosted circle, as marked. State shows in the
                     // ring around her and the badge below.
-                    ChatCharacterOrb(state = hubState, funny = funnyReaction, love = loveReaction, cool = coolReaction, shock = shockReaction, angry = angryReaction, rose = roseReaction, shy = shyReaction, cry = cryReaction)
+                    ChatCharacterOrb(state = hubState, reactionKind = reactionKind)
                     // Small state badge: mic / thinking / speaker /
                     // computer / search / wave — the real current state.
                     Box(
@@ -602,18 +580,12 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                     }
                 }
                 Text(
-                    when {
-                        cryReaction -> "Mat ro na!"
-                        roseReaction -> "Love you too!"
-                        shyReaction -> "Sharma gayi!"
-                        angryReaction -> "Naraz hoon!"
-                        shockReaction -> "Shock reaction!"
-                        coolReaction -> "Cool reaction!"
-                        loveReaction -> "Love reaction!"
-                        funnyReaction -> "Funny reaction!"
-                        hubState == HubOrbState.IDLE -> "IRIS · ${modeLabel(style)}"
-                        else -> hubState.label
-                    },
+                    com.aura.aura_ui.presentation.components.reactionLabel(reactionKind)
+                        ?: if (hubState == HubOrbState.IDLE) {
+                            "IRIS · ${modeLabel(style)}"
+                        } else {
+                            hubState.label
+                        },
                     color = LiquidGlass.InkFaint, fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -916,7 +888,10 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
  * and label under the Orb.
  */
 @Composable
-private fun ChatCharacterOrb(state: HubOrbState, funny: Boolean, love: Boolean, cool: Boolean, shock: Boolean, angry: Boolean, rose: Boolean, shy: Boolean, cry: Boolean) {
+private fun ChatCharacterOrb(state: HubOrbState, reactionKind: com.aura.aura_ui.presentation.components.ReactionKind) {
+    val funny = reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.FUNNY
+    val cool = reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.COOL
+    val love = reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.LOVE
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "chatOrb")
     val t by transition.animateFloat(
         initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
@@ -1061,9 +1036,8 @@ private fun ChatCharacterOrb(state: HubOrbState, funny: Boolean, love: Boolean, 
                 }
             }
         }
-        if (cry) {
-            // Cry reaction (v27): bawling purple chibi, tear streams,
-            // drops flying, manga lines.
+        if (reactionKind != com.aura.aura_ui.presentation.components.ReactionKind.NONE && !funny) {
+            // v27 + v28 reaction faces — one dispatch, both Orbs.
             androidx.compose.foundation.Canvas(
                 modifier = Modifier.align(Alignment.TopCenter)
                     .size(62.dp)
@@ -1074,124 +1048,11 @@ private fun ChatCharacterOrb(state: HubOrbState, funny: Boolean, love: Boolean, 
                     .clip(CircleShape)
                     .border(1.dp, Color(0x47FFFFFF), CircleShape),
             ) {
-                drawCryFace(
+                com.aura.aura_ui.presentation.components.drawOrbReactionFace(
+                    kind = reactionKind,
                     center = center,
                     radius = size.minDimension * 0.50f,
-                    phase = t * 1.4f,
-                )
-            }
-        } else if (rose) {
-            // Rose reaction (v27): lavender cat-ear chibi holding a
-            // red rose out, deep blush, hearts floating.
-            androidx.compose.foundation.Canvas(
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .size(62.dp)
-                    .graphicsLayer {
-                        translationY = bobDp * density
-                        rotationZ = tiltDeg
-                    }
-                    .clip(CircleShape)
-                    .border(1.dp, Color(0x47FFFFFF), CircleShape),
-            ) {
-                drawRoseChibi(
-                    center = center,
-                    radius = size.minDimension * 0.50f,
-                    phase = t * 1.3f,
-                )
-            }
-        } else if (shy) {
-            // Shy reaction (v27): whole-face blush, hands on cheeks,
-            // wavy mouth, steam clouds.
-            androidx.compose.foundation.Canvas(
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .size(62.dp)
-                    .graphicsLayer {
-                        translationY = bobDp * density
-                        rotationZ = tiltDeg
-                    }
-                    .clip(CircleShape)
-                    .border(1.dp, Color(0x47FFFFFF), CircleShape),
-            ) {
-                drawShyFace(
-                    center = center,
-                    radius = size.minDimension * 0.50f,
-                    phase = t * 1.3f,
-                )
-            }
-        } else if (angry) {
-            // Angry reaction (v27): annoyed pink chibi, crossed arms,
-            // raised stop palm, anger vein — no obscene gesture.
-            androidx.compose.foundation.Canvas(
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .size(62.dp)
-                    .graphicsLayer {
-                        translationY = bobDp * density
-                        rotationZ = tiltDeg
-                    }
-                    .clip(CircleShape)
-                    .border(1.dp, Color(0x47FFFFFF), CircleShape),
-            ) {
-                drawAngryFace(
-                    center = center,
-                    radius = size.minDimension * 0.50f,
-                    phase = t * 1.3f,
-                )
-            }
-        } else if (shock) {
-            // Shock reaction (v27): blank white eyes, wavy panicked
-            // mouth, leaning back, arms spread — "eh?!".
-            androidx.compose.foundation.Canvas(
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .size(62.dp)
-                    .graphicsLayer {
-                        translationY = bobDp * density
-                        rotationZ = tiltDeg
-                    }
-                    .clip(CircleShape)
-                    .border(1.dp, Color(0x47FFFFFF), CircleShape),
-            ) {
-                drawShockFace(
-                    center = center,
-                    radius = size.minDimension * 0.50f,
-                    phase = t * 1.5f,
-                )
-            }
-        } else if (cool) {
-            // Cool reaction (v27): deadpan close-up, glasses sliding
-            // down with a shine, calm confident smile.
-            androidx.compose.foundation.Canvas(
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .size(62.dp)
-                    .graphicsLayer {
-                        translationY = bobDp * density
-                        rotationZ = tiltDeg
-                    }
-                    .clip(CircleShape)
-                    .border(1.dp, Color(0x47FFFFFF), CircleShape),
-            ) {
-                drawCoolFace(
-                    center = center,
-                    radius = size.minDimension * 0.50f,
-                    phase = t * 1.2f,
-                )
-            }
-        } else if (love) {
-            // Love reaction (v27): original close-up heart-eyes face,
-            // silver hair, blush, singing mouth, bobbing in/out.
-            androidx.compose.foundation.Canvas(
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .size(62.dp)
-                    .graphicsLayer {
-                        translationY = bobDp * density
-                        rotationZ = tiltDeg
-                    }
-                    .clip(CircleShape)
-                    .border(1.dp, Color(0x47FFFFFF), CircleShape),
-            ) {
-                drawLoveFace(
-                    center = center,
-                    radius = size.minDimension * 0.50f,
-                    phase = t * 1.4f,
+                    phase = t * 1.35f,
                 )
             }
         } else if (funny) {
