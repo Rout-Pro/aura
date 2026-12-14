@@ -283,6 +283,8 @@ fun R2CompanionScreen(onBack: () -> Unit) {
     }
 
     fun bigMute() {
+        com.aura.aura_ui.voice.RomanticNiNiSound.muted = true
+        com.aura.aura_ui.voice.RomanticNiNiSound.cancelPending()
         paused = true
         speaking = false
         listening = false
@@ -297,7 +299,7 @@ fun R2CompanionScreen(onBack: () -> Unit) {
         val text = typed.trim()
         if (text.isEmpty()) return
         typed = ""
-        if (paused) paused = false
+        if (paused) { paused = false; com.aura.aura_ui.voice.RomanticNiNiSound.muted = false }
         when {
             R2Core.isIdentityQuestion(text) -> speakLine(R2Core.identityAnswer(mood))
             else -> {
@@ -369,6 +371,7 @@ fun R2CompanionScreen(onBack: () -> Unit) {
                         modifier = Modifier.clip(LiquidGlass.ShapePill)
                             .clickable {
                                 paused = false
+                                com.aura.aura_ui.voice.RomanticNiNiSound.muted = false
                                 note = null
                                 scheduleRestart(200)
                             }
@@ -463,7 +466,7 @@ fun R2CompanionScreen(onBack: () -> Unit) {
                                     .background(Color.White.copy(alpha = 0.05f))
                                     .border(1.dp, LiquidGlass.Stroke, RoundedCornerShape(14.dp))
                                     .clickable {
-                                        if (paused) paused = false
+                                        if (paused) { paused = false; com.aura.aura_ui.voice.RomanticNiNiSound.muted = false }
                                         speakLine(R2Core.cueLine(cue, mood))
                                     }
                                     .padding(vertical = 12.dp),
