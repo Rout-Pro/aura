@@ -53,17 +53,17 @@ data class LiveScreenState(
     }
 
     companion object {
-        const val FRESH_SUMMARY_MAX_AGE_MS = 30_000L
+        const val FRESH_SUMMARY_MAX_AGE_MS = 15_000L
     }
 }
 
 object LiveScreenTracker {
 
     /** Content summaries refresh at most this often, however busy the screen is. */
-    const val MIN_SUMMARY_INTERVAL_MS = 2_000L
+    const val MIN_SUMMARY_INTERVAL_MS = 1_200L
 
     /** How long after the last structural event the service waits before summarising. */
-    const val SUMMARY_SETTLE_MS = 600L
+    const val SUMMARY_SETTLE_MS = 350L
 
     private val _state = MutableStateFlow(LiveScreenState())
     val state: StateFlow<LiveScreenState> = _state.asStateFlow()
