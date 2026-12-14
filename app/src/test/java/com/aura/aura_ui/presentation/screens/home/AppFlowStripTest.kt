@@ -68,4 +68,46 @@ class AppFlowStripTest {
         // No period / no speed: parked at zero.
         assertEquals(0f, flowAdvance(10f, 0.016f, 52f, 0f), 0.001f)
     }
+
+    @Test
+    fun `tiling makes one period at least as wide as the viewport`() {
+        // 18 apps at 68dp pitch on a 360dp strip: one pass already covers.
+        assertEquals(1, flowTileRepeats(18, 68f, 360f))
+        // 6 apps = 408dp period on a 720dp-wide (landscape) strip: tile twice.
+        assertEquals(2, flowTileRepeats(6, 68f, 720f))
+        // Degenerate inputs never tile.
+        assertEquals(1, flowTileRepeats(0, 68f, 360f))
+        assertEquals(1, flowTileRepeats(6, 68f, 0f))
+        // The tiled period really covers the viewport in every case.
+        for (count in 6..18) {
+            for (viewport in listOf(320f, 360f, 412f, 720f, 1080f)) {
+                val repeats = flowTileRepeats(count, 68f, viewport)
+                assertTrue(
+                    "period must cover viewport count=$count viewport=$viewport",
+                    flowPeriodPx(count * repeats, 68f) >= viewport,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `copies span viewport plus one period so the wrap has no gap`() {
+        // Period wider than viewport: two copies (the common case).
+        assertEquals(2, flowCopiesNeeded(1224f, 360f))
+        // Period exactly the viewport: still two.
+        assertEquals(2, flowCopiesNeeded(360f, 360f))
+        // Short period needs more copies to cover viewport + travel.
+        assertEquals(3, flowCopiesNeeded(300f, 360f))
+        assertEquals(1, flowCopiesNeeded(0f, 360f))
+        // Coverage invariant: copies * period >= viewport + period.
+        for (period in listOf(200f, 300f, 408f, 680f, 1224f)) {
+            for (viewport in listOf(320f, 360f, 720f)) {
+                val copies = flowCopiesNeeded(period, viewport)
+                assertTrue(
+                    "coverage period=$period viewport=$viewport copies=$copies",
+                    copies * period >= viewport + period - 0.001f,
+                )
+            }
+        }
+    }
 }
