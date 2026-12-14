@@ -171,11 +171,13 @@ class AuraTTSManager(context: Context) {
         pitchOverride: Float? = null,
         /** Previews and explicit test lines speak even when auto-speak is off. */
         bypassAutoSpeak: Boolean = false,
+        /** Per-utterance speaking style (R2 sweetness); null = saved style.
+         *  Before the callbacks so trailing-lambda callers keep binding
+         *  [onComplete]. */
+        styleOverride: com.aura.aura_ui.voice.neural.SpeakingStyle? = null,
         onStart: () -> Unit = {},
         onOutcome: ((spoken: Boolean, engine: String) -> Unit)? = null,
         onComplete: (() -> Unit)? = null,
-        /** Per-utterance speaking style (R2 sweetness); null = saved style. */
-        styleOverride: com.aura.aura_ui.voice.neural.SpeakingStyle? = null,
     ) {
         stop()
         speakInternal(
