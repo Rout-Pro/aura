@@ -1,0 +1,636 @@
+package com.aura.aura_ui.presentation.components
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sin
+
+// ============================================================================
+// CHIBI CHARACTERS (v27) — Iris's own original Canvas chibi girls,
+// inspired by reference dances the user shared (no copied artwork/video).
+//
+//  * drawDancingChibi — Home's main Orb: a tiny big-head chibi dancing
+//    and swaying inside the globe, closed-eye smile, deep blush, tongue
+//    peeking out, and her look morphing as she dances — hair colour,
+//    cat ears appearing, neon bow/clips cycling cyan → pink → yellow.
+//  * drawCatChibi — Chat Hub Orb: blonde chibi in a black cat hat (ears
+//    + tiny cat face), black dress with a red bow, cat tail, white
+//    socks and red shoes, doing a paw dance — bouncing side to side,
+//    paws up, fingers on cheeks, closed-eye smile.
+//
+// Both are pure vector drawing on the existing Orb clocks: no image
+// assets, no per-frame allocation beyond paths, smooth at the Orb's
+// quantized frame rate, still under reduced motion.
+// ============================================================================
+
+/** Mood shared by both chibis, mapped from each surface's real state. */
+enum class ChibiMood { DANCE, LISTENING, THINKING, SPEAKING, SEARCHING, WORKING }
+
+private data class DanceForm(
+    val hair: Color,
+    val bow: Color,
+    val dress: Color,
+    val ears: Boolean,
+)
+
+private val DANCE_FORMS = listOf(
+    DanceForm(Color(0xFF4A2C3A), Color(0xFF22D3EE), Color(0xFFFF7AC3), ears = false),
+    DanceForm(Color(0xFFFF8FC7), Color(0xFFFFE14D), Color(0xFF8B7CFF), ears = true),
+    DanceForm(Color(0xFF57C7E8), Color(0xFFFF5CA8), Color(0xFF2FD68F), ears = false),
+    DanceForm(Color(0xFFB79CFF), Color(0xFF2EE6C8), Color(0xFFFFB84D), ears = true),
+    DanceForm(Color(0xFFF2C14E), Color(0xFFFF6FA5), Color(0xFF38BDF8), ears = false),
+)
+
+/** Cross-faded dance form at [tSec]: a new look every ~3 seconds. */
+private fun danceFormAt(tSec: Float): DanceForm {
+    val cycle = 3f
+    val pos = (tSec / cycle) % DANCE_FORMS.size
+    val idx = floor(pos).toInt()
+    val frac = pos - idx
+    // Hold each form, morph in the last 25% of its slot.
+    val mix = ((frac - 0.75f) / 0.25f).coerceIn(0f, 1f)
+    val a = DANCE_FORMS[idx]
+    val b = DANCE_FORMS[(idx + 1) % DANCE_FORMS.size]
+    return DanceForm(
+        hair = lerp(a.hair, b.hair, mix),
+        bow = lerp(a.bow, b.bow, mix),
+        dress = lerp(a.dress, b.dress, mix),
+        ears = if (mix < 0.5f) a.ears else b.ears,
+    )
+}
+
+private fun DrawScope.drawBow(center: Offset, r: Float, color: Color, glow: Boolean) {
+    if (glow) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(color.copy(alpha = 0.55f), Color.Transparent),
+                center = center, radius = r * 2.6f,
+            ),
+            radius = r * 2.6f, center = center,
+        )
+    }
+    for (side in listOf(-1f, 1f)) {
+        drawOval(
+            color = color,
+            topLeft = Offset(
+                center.x + side * r * 0.95f - r * 0.85f,
+                center.y - r * 0.55f,
+            ),
+            size = Size(r * 1.7f, r * 1.1f),
+        )
+    }
+    drawCircle(color = Color.White.copy(alpha = 0.85f), radius = r * 0.42f, center = center)
+    drawCircle(color = color, radius = r * 0.30f, center = center)
+}
+
+private fun DrawScope.drawCatEars(
+    headCenter: Offset,
+    headR: Float,
+    outer: Color,
+    inner: Color,
+) {
+    for (side in listOf(-1f, 1f)) {
+        val baseX = headCenter.x + side * headR * 0.62f
+        val baseY = headCenter.y - headR * 0.72f
+        val ear = Path().apply {
+            moveTo(baseX - headR * 0.34f, baseY + headR * 0.18f)
+            lineTo(baseX + side * headR * 0.10f, baseY - headR * 0.62f)
+            lineTo(baseX + headR * 0.38f, baseY + headR * 0.10f)
+            close()
+        }
+        drawPath(ear, outer)
+        val innerEar = Path().apply {
+            moveTo(baseX - headR * 0.16f, baseY + headR * 0.08f)
+            lineTo(baseX + side * headR * 0.08f, baseY - headR * 0.34f)
+            lineTo(baseX + headR * 0.20f, baseY + headR * 0.02f)
+            close()
+        }
+        drawPath(innerEar, inner)
+    }
+}
+
+private fun DrawScope.drawBlush(headCenter: Offset, headR: Float, strength: Float) {
+    for (side in listOf(-1f, 1f)) {
+        val c = Offset(
+            headCenter.x + side * headR * 0.58f,
+            headCenter.y + headR * 0.34f,
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFFF6FA5).copy(alpha = 0.75f * strength),
+                    Color.Transparent,
+                ),
+                center = c, radius = headR * 0.30f,
+            ),
+            radius = headR * 0.30f, center = c,
+        )
+    }
+}
+
+/**
+ * The dancing, morphing chibi for Home's main Orb. [radius] is the
+ * globe radius; she fills most of it. [level] is the smoothed real
+ * voice level (mouth + bounce while speaking).
+ */
+fun DrawScope.drawDancingChibi(
+    center: Offset,
+    radius: Float,
+    tSec: Float,
+    mood: ChibiMood,
+    level: Float,
+    reducedMotion: Boolean,
+) {
+    val form = danceFormAt(if (reducedMotion) 0f else tSec)
+    val rate = when (mood) {
+        ChibiMood.SPEAKING -> 7.5f
+        ChibiMood.WORKING -> 6.5f
+        ChibiMood.LISTENING -> 3.2f
+        ChibiMood.THINKING -> 2.4f
+        ChibiMood.SEARCHING -> 4.5f
+        ChibiMood.DANCE -> 5.2f
+    }
+    val p = if (reducedMotion) 0.6f else tSec * rate
+    val bounce = abs(sin(p)) * radius * (0.05f + level * 0.05f)
+    val swayX = sin(p) * radius * 0.10f
+    val tilt = sin(p) * 7f + if (mood == ChibiMood.THINKING) sin(tSec * 1.4f) * 4f else 0f
+    val cx = center.x + swayX
+    val baseY = center.y + radius * 0.78f - bounce
+    val headR = radius * 0.40f
+    val headC = Offset(cx, baseY - radius * 1.06f)
+    val skin = Color(0xFFFFE3D0)
+    val ink = Color(0xFF33202B)
+
+    withTransform({
+        rotate(tilt, Offset(cx, baseY))
+    }) {
+        // Hair back mass flowing behind her, swinging against the sway.
+        val hairSwing = sin(p - 0.7f) * radius * 0.08f
+        drawOval(
+            color = form.hair,
+            topLeft = Offset(
+                headC.x - headR * 1.18f + hairSwing,
+                headC.y - headR * 1.05f,
+            ),
+            size = Size(headR * 2.36f, headR * 2.9f),
+        )
+        // Legs stepping alternately + shoes.
+        for (side in listOf(-1f, 1f)) {
+            val lift = maxOf(0f, sin(p + if (side < 0f) 0f else PI.toFloat())) *
+                radius * 0.09f
+            val hip = Offset(cx + side * radius * 0.13f, baseY - radius * 0.30f)
+            val foot = Offset(
+                cx + side * radius * 0.20f + sin(p) * radius * 0.04f,
+                baseY - lift,
+            )
+            drawLine(skin, hip, foot, strokeWidth = radius * 0.11f, cap = StrokeCap.Round)
+            drawOval(
+                color = form.bow,
+                topLeft = Offset(foot.x - radius * 0.10f, foot.y - radius * 0.045f),
+                size = Size(radius * 0.20f, radius * 0.09f),
+            )
+        }
+        // Dress: a twirling trapezoid, hem swinging with the dance.
+        val hemSwing = sin(p - 0.5f) * radius * 0.07f
+        val dress = Path().apply {
+            moveTo(cx - radius * 0.20f, headC.y + headR * 0.92f)
+            lineTo(cx + radius * 0.20f, headC.y + headR * 0.92f)
+            lineTo(cx + radius * 0.42f + hemSwing, baseY - radius * 0.24f)
+            quadraticTo(
+                cx + hemSwing, baseY - radius * 0.13f,
+                cx - radius * 0.42f + hemSwing, baseY - radius * 0.24f,
+            )
+            close()
+        }
+        drawPath(dress, form.dress)
+        drawPath(
+            dress,
+            Brush.verticalGradient(
+                colors = listOf(Color.White.copy(alpha = 0.35f), Color.Transparent),
+                startY = headC.y, endY = baseY,
+            ),
+        )
+        // Arms waving up/down in counter-rhythm (paw-like happy dance).
+        for (side in listOf(-1f, 1f)) {
+            val shoulder = Offset(
+                cx + side * radius * 0.19f, headC.y + headR * 1.02f,
+            )
+            val wave = sin(p + if (side < 0f) 0f else PI.toFloat())
+            val hand = Offset(
+                cx + side * radius * 0.52f,
+                shoulder.y - radius * (0.10f + 0.22f * (0.5f + 0.5f * wave)),
+            )
+            drawLine(skin, shoulder, hand, strokeWidth = radius * 0.10f, cap = StrokeCap.Round)
+            drawCircle(skin, radius * 0.075f, hand)
+        }
+        // Cat ears in morph forms that have them.
+        if (form.ears) {
+            drawCatEars(headC, headR, form.hair, Color(0xFFFFB3D9))
+        }
+        // Head.
+        drawCircle(skin, headR, headC)
+        // Fringe: scalloped bangs across the forehead.
+        val fringe = Path().apply {
+            moveTo(headC.x - headR, headC.y - headR * 0.15f)
+            quadraticTo(
+                headC.x - headR * 0.95f, headC.y - headR * 1.12f,
+                headC.x, headC.y - headR * 1.08f,
+            )
+            quadraticTo(
+                headC.x + headR * 0.95f, headC.y - headR * 1.12f,
+                headC.x + headR, headC.y - headR * 0.15f,
+            )
+            quadraticTo(
+                headC.x + headR * 0.55f, headC.y - headR * 0.52f,
+                headC.x + headR * 0.28f, headC.y - headR * 0.28f,
+            )
+            quadraticTo(
+                headC.x, headC.y - headR * 0.55f,
+                headC.x - headR * 0.28f, headC.y - headR * 0.28f,
+            )
+            quadraticTo(
+                headC.x - headR * 0.55f, headC.y - headR * 0.52f,
+                headC.x - headR, headC.y - headR * 0.15f,
+            )
+            close()
+        }
+        drawPath(fringe, form.hair)
+        // Side locks.
+        for (side in listOf(-1f, 1f)) {
+            drawOval(
+                color = form.hair,
+                topLeft = Offset(
+                    headC.x + side * headR * 0.92f - headR * 0.20f,
+                    headC.y - headR * 0.45f,
+                ),
+                size = Size(headR * 0.40f, headR * 1.25f),
+            )
+        }
+        // Neon bow + clip, glowing in the form's colour.
+        drawBow(
+            Offset(headC.x + headR * 0.62f, headC.y - headR * 0.92f),
+            headR * 0.30f, form.bow, glow = true,
+        )
+        drawCircle(
+            form.bow, headR * 0.09f,
+            Offset(headC.x - headR * 0.72f, headC.y - headR * 0.55f),
+        )
+        drawBlush(headC, headR, strength = 1f)
+        // Face: closed happy eyes while dancing; open while listening /
+        // searching; mouth opens with the real level while speaking,
+        // tongue peeks out on the happy beats.
+        val eyeY = headC.y + headR * 0.12f
+        val openEyes = mood == ChibiMood.LISTENING || mood == ChibiMood.SEARCHING
+        for (side in listOf(-1f, 1f)) {
+            val ex = headC.x + side * headR * 0.38f
+            if (openEyes) {
+                drawOval(
+                    ink,
+                    topLeft = Offset(ex - headR * 0.10f, eyeY - headR * 0.16f),
+                    size = Size(headR * 0.20f, headR * 0.32f),
+                )
+                drawCircle(
+                    Color.White, headR * 0.045f,
+                    Offset(ex - headR * 0.03f, eyeY - headR * 0.07f),
+                )
+            } else {
+                drawArc(
+                    color = ink,
+                    startAngle = 200f, sweepAngle = 140f, useCenter = false,
+                    topLeft = Offset(ex - headR * 0.17f, eyeY - headR * 0.14f),
+                    size = Size(headR * 0.34f, headR * 0.28f),
+                    style = Stroke(width = headR * 0.07f, cap = StrokeCap.Round),
+                )
+            }
+        }
+        val mouthC = Offset(headC.x, headC.y + headR * 0.48f)
+        if (mood == ChibiMood.SPEAKING) {
+            val open = 0.25f + 0.75f * level.coerceIn(0f, 1f)
+            drawOval(
+                Color(0xFF8A3B4D),
+                topLeft = Offset(
+                    mouthC.x - headR * 0.14f, mouthC.y - headR * 0.16f * open,
+                ),
+                size = Size(headR * 0.28f, headR * 0.32f * open),
+            )
+            drawOval(
+                Color(0xFFFF8FA8),
+                topLeft = Offset(
+                    mouthC.x - headR * 0.09f,
+                    mouthC.y + headR * 0.16f * open - headR * 0.10f,
+                ),
+                size = Size(headR * 0.18f, headR * 0.10f),
+            )
+        } else {
+            drawArc(
+                color = ink,
+                startAngle = 25f, sweepAngle = 130f, useCenter = false,
+                topLeft = Offset(mouthC.x - headR * 0.16f, mouthC.y - headR * 0.16f),
+                size = Size(headR * 0.32f, headR * 0.30f),
+                style = Stroke(width = headR * 0.06f, cap = StrokeCap.Round),
+            )
+            // Tongue peek on alternate beats of the dance.
+            if (sin(p * 0.5f) > 0.55f && mood == ChibiMood.DANCE) {
+                drawOval(
+                    Color(0xFFFF8FA8),
+                    topLeft = Offset(mouthC.x - headR * 0.08f, mouthC.y + headR * 0.10f),
+                    size = Size(headR * 0.16f, headR * 0.20f),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The cat-hat chibi for the Chat Hub Orb. [phase] is a dance phase in
+ * radians (the hub clock); [radius] is the orb radius she fills.
+ */
+fun DrawScope.drawCatChibi(
+    center: Offset,
+    radius: Float,
+    phase: Float,
+    mood: ChibiMood,
+    reducedMotion: Boolean = false,
+) {
+    val p = if (reducedMotion) 0.6f else phase
+    val bounce = abs(sin(p)) * radius * 0.07f
+    val swayX = sin(p) * radius * 0.09f
+    val tilt = sin(p) * 6f
+    val cx = center.x + swayX
+    val baseY = center.y + radius * 0.82f - bounce
+    val headR = radius * 0.42f
+    val headC = Offset(cx, baseY - radius * 1.08f)
+    val skin = Color(0xFFFFE3D0)
+    val blonde = Color(0xFFF6D47C)
+    val blondeDark = Color(0xFFE8B84B)
+    val black = Color(0xFF23202B)
+    val red = Color(0xFFE83A4D)
+    val ink = Color(0xFF33202B)
+    // Fingers-on-cheeks pose for a slice of each dance cycle.
+    val cheekPose = sin(p * 0.5f) > 0.45f && mood == ChibiMood.DANCE
+
+    withTransform({
+        rotate(tilt, Offset(cx, baseY))
+    }) {
+        // Cat tail curling out behind, swaying.
+        val tailSway = sin(p - 0.8f) * radius * 0.10f
+        val tail = Path().apply {
+            moveTo(cx + radius * 0.24f, baseY - radius * 0.34f)
+            quadraticTo(
+                cx + radius * 0.72f + tailSway, baseY - radius * 0.30f,
+                cx + radius * 0.66f + tailSway, baseY - radius * 0.78f,
+            )
+        }
+        drawPath(
+            tail, black,
+            style = Stroke(width = radius * 0.11f, cap = StrokeCap.Round),
+        )
+        drawCircle(black, radius * 0.075f,
+            Offset(cx + radius * 0.66f + tailSway, baseY - radius * 0.78f))
+        // Blonde hair mass behind her.
+        drawOval(
+            color = blonde,
+            topLeft = Offset(headC.x - headR * 1.16f, headC.y - headR * 1.02f),
+            size = Size(headR * 2.32f, headR * 2.75f),
+        )
+        // Legs: white socks, red shoes, alternating steps.
+        for (side in listOf(-1f, 1f)) {
+            val lift = maxOf(0f, sin(p + if (side < 0f) 0f else PI.toFloat())) *
+                radius * 0.09f
+            val hip = Offset(cx + side * radius * 0.13f, baseY - radius * 0.30f)
+            val foot = Offset(cx + side * radius * 0.20f, baseY - lift)
+            drawLine(skin, hip, foot, strokeWidth = radius * 0.11f, cap = StrokeCap.Round)
+            // Sock band.
+            drawLine(
+                Color.White,
+                Offset(foot.x, foot.y - radius * 0.16f),
+                Offset(foot.x, foot.y - radius * 0.03f),
+                strokeWidth = radius * 0.115f, cap = StrokeCap.Round,
+            )
+            drawOval(
+                color = red,
+                topLeft = Offset(foot.x - radius * 0.11f, foot.y - radius * 0.05f),
+                size = Size(radius * 0.22f, radius * 0.10f),
+            )
+        }
+        // Black dress with white hem trim.
+        val hemSwing = sin(p - 0.5f) * radius * 0.06f
+        val dress = Path().apply {
+            moveTo(cx - radius * 0.20f, headC.y + headR * 0.92f)
+            lineTo(cx + radius * 0.20f, headC.y + headR * 0.92f)
+            lineTo(cx + radius * 0.44f + hemSwing, baseY - radius * 0.24f)
+            quadraticTo(
+                cx + hemSwing, baseY - radius * 0.13f,
+                cx - radius * 0.44f + hemSwing, baseY - radius * 0.24f,
+            )
+            close()
+        }
+        drawPath(dress, black)
+        drawArc(
+            color = Color.White.copy(alpha = 0.9f),
+            startAngle = 15f, sweepAngle = 150f, useCenter = false,
+            topLeft = Offset(
+                cx - radius * 0.40f + hemSwing, baseY - radius * 0.42f,
+            ),
+            size = Size(radius * 0.80f, radius * 0.30f),
+            style = Stroke(width = radius * 0.035f, cap = StrokeCap.Round),
+        )
+        // Red bow at the chest.
+        drawBow(Offset(cx, headC.y + headR * 1.08f), radius * 0.11f, red, glow = false)
+        // Paw arms: raised paws bouncing, or fingers on cheeks.
+        for (side in listOf(-1f, 1f)) {
+            val shoulder = Offset(
+                cx + side * radius * 0.19f, headC.y + headR * 1.02f,
+            )
+            val hand = if (cheekPose) {
+                Offset(
+                    headC.x + side * headR * 0.78f,
+                    headC.y + headR * 0.42f,
+                )
+            } else {
+                val wave = sin(p + if (side < 0f) 0f else PI.toFloat())
+                Offset(
+                    cx + side * radius * 0.54f,
+                    shoulder.y - radius * (0.16f + 0.24f * (0.5f + 0.5f * wave)),
+                )
+            }
+            drawLine(black, shoulder, hand, strokeWidth = radius * 0.13f, cap = StrokeCap.Round)
+            // Paw: skin circle with toe beans.
+            drawCircle(skin, radius * 0.095f, hand)
+            drawCircle(
+                Color(0xFFFF9EBB), radius * 0.038f,
+                Offset(hand.x, hand.y + radius * 0.02f),
+            )
+            for (toe in -1..1) {
+                drawCircle(
+                    Color(0xFFFF9EBB), radius * 0.020f,
+                    Offset(
+                        hand.x + toe * radius * 0.05f,
+                        hand.y - radius * 0.055f,
+                    ),
+                )
+            }
+        }
+        // Head.
+        drawCircle(skin, headR, headC)
+        // Blonde fringe + side locks.
+        val fringe = Path().apply {
+            moveTo(headC.x - headR, headC.y - headR * 0.10f)
+            quadraticTo(
+                headC.x - headR * 0.95f, headC.y - headR * 1.10f,
+                headC.x, headC.y - headR * 1.06f,
+            )
+            quadraticTo(
+                headC.x + headR * 0.95f, headC.y - headR * 1.10f,
+                headC.x + headR, headC.y - headR * 0.10f,
+            )
+            quadraticTo(
+                headC.x + headR * 0.50f, headC.y - headR * 0.48f,
+                headC.x + headR * 0.22f, headC.y - headR * 0.24f,
+            )
+            quadraticTo(
+                headC.x, headC.y - headR * 0.52f,
+                headC.x - headR * 0.22f, headC.y - headR * 0.24f,
+            )
+            quadraticTo(
+                headC.x - headR * 0.50f, headC.y - headR * 0.48f,
+                headC.x - headR, headC.y - headR * 0.10f,
+            )
+            close()
+        }
+        drawPath(fringe, blonde)
+        for (side in listOf(-1f, 1f)) {
+            drawOval(
+                color = blondeDark,
+                topLeft = Offset(
+                    headC.x + side * headR * 0.94f - headR * 0.19f,
+                    headC.y - headR * 0.40f,
+                ),
+                size = Size(headR * 0.38f, headR * 1.20f),
+            )
+        }
+        // Black cat hat: cap band, ears, tiny cat face on the front.
+        drawCatEars(headC, headR * 1.02f, black, Color(0xFFFF9EBB))
+        drawArc(
+            color = black,
+            startAngle = 180f, sweepAngle = 180f, useCenter = true,
+            topLeft = Offset(headC.x - headR * 0.98f, headC.y - headR * 1.28f),
+            size = Size(headR * 1.96f, headR * 1.30f),
+        )
+        // Tiny cat face on the hat.
+        val catC = Offset(headC.x, headC.y - headR * 0.86f)
+        drawCircle(Color(0xFFFFE3D0), headR * 0.20f, catC)
+        for (side in listOf(-1f, 1f)) {
+            val ear = Path().apply {
+                moveTo(catC.x + side * headR * 0.16f - headR * 0.07f, catC.y - headR * 0.12f)
+                lineTo(catC.x + side * headR * 0.16f, catC.y - headR * 0.30f)
+                lineTo(catC.x + side * headR * 0.16f + headR * 0.07f, catC.y - headR * 0.12f)
+                close()
+            }
+            drawPath(ear, Color(0xFFFFE3D0))
+            drawCircle(
+                ink, headR * 0.028f,
+                Offset(catC.x + side * headR * 0.08f, catC.y - headR * 0.02f),
+            )
+        }
+        drawArc(
+            color = ink,
+            startAngle = 30f, sweepAngle = 120f, useCenter = false,
+            topLeft = Offset(catC.x - headR * 0.07f, catC.y),
+            size = Size(headR * 0.14f, headR * 0.12f),
+            style = Stroke(width = headR * 0.025f, cap = StrokeCap.Round),
+        )
+        drawBlush(headC, headR, strength = 0.9f)
+        // Face: big green eyes, closed happy smile on the cheek pose
+        // and while dancing in slices; thinking looks up.
+        val eyeY = headC.y + headR * 0.14f
+        val closed = cheekPose || (mood == ChibiMood.DANCE && sin(p * 0.5f) < -0.35f)
+        for (side in listOf(-1f, 1f)) {
+            val ex = headC.x + side * headR * 0.38f
+            if (closed) {
+                drawArc(
+                    color = ink,
+                    startAngle = 200f, sweepAngle = 140f, useCenter = false,
+                    topLeft = Offset(ex - headR * 0.17f, eyeY - headR * 0.14f),
+                    size = Size(headR * 0.34f, headR * 0.28f),
+                    style = Stroke(width = headR * 0.07f, cap = StrokeCap.Round),
+                )
+            } else {
+                val lookUp = if (mood == ChibiMood.THINKING) -headR * 0.05f else 0f
+                val lookSide = if (mood == ChibiMood.SEARCHING) {
+                    sin(p * 0.5f) * headR * 0.05f
+                } else {
+                    0f
+                }
+                drawOval(
+                    Color(0xFF2E9E5B),
+                    topLeft = Offset(
+                        ex - headR * 0.13f + lookSide,
+                        eyeY - headR * 0.20f + lookUp,
+                    ),
+                    size = Size(headR * 0.26f, headR * 0.40f),
+                )
+                drawOval(
+                    ink,
+                    topLeft = Offset(
+                        ex - headR * 0.055f + lookSide,
+                        eyeY - headR * 0.13f + lookUp,
+                    ),
+                    size = Size(headR * 0.11f, headR * 0.26f),
+                )
+                drawCircle(
+                    Color.White, headR * 0.05f,
+                    Offset(ex - headR * 0.04f + lookSide, eyeY - headR * 0.10f + lookUp),
+                )
+            }
+        }
+        val mouthC = Offset(headC.x, headC.y + headR * 0.50f)
+        if (mood == ChibiMood.SPEAKING) {
+            val open = 0.4f + 0.6f * abs(sin(p * 1.5f))
+            drawOval(
+                Color(0xFF8A3B4D),
+                topLeft = Offset(
+                    mouthC.x - headR * 0.12f, mouthC.y - headR * 0.14f * open,
+                ),
+                size = Size(headR * 0.24f, headR * 0.28f * open),
+            )
+        } else {
+            // Small cat-like ω mouth.
+            for (side in listOf(-1f, 1f)) {
+                drawArc(
+                    color = ink,
+                    startAngle = 20f, sweepAngle = 140f, useCenter = false,
+                    topLeft = Offset(
+                        mouthC.x + side * headR * 0.09f - headR * 0.09f,
+                        mouthC.y - headR * 0.10f,
+                    ),
+                    size = Size(headR * 0.18f, headR * 0.16f),
+                    style = Stroke(width = headR * 0.05f, cap = StrokeCap.Round),
+                )
+            }
+        }
+        // Whisker dots.
+        for (side in listOf(-1f, 1f)) {
+            for (i in 0..1) {
+                drawCircle(
+                    ink.copy(alpha = 0.35f), headR * 0.018f,
+                    Offset(
+                        headC.x + side * headR * (0.62f + i * 0.10f),
+                        headC.y + headR * (0.42f + i * 0.06f),
+                    ),
+                )
+            }
+        }
+    }
+}
