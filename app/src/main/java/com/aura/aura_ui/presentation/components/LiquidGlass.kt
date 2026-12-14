@@ -177,22 +177,25 @@ fun Modifier.frostedGlass(shape: Shape = LiquidGlass.ShapePill): Modifier = this
     .border(1.dp, Color(0x2BFFFFFF), shape)
 
 /**
- * Floating dock geometry — one place only. v22 shrank it at the user's
- * request ("dock aur chhota karo, iOS jaisa"): a compact floating pill,
- * 54dp tall with wider side insets so it reads as a small capsule
- * hovering over the content, never an oversized bar. Frosted liquid
- * glass stays. AuraAppShell lays the dock out with these;
+ * Floating dock geometry — one place only. v22 shrank it to 54dp; v23
+ * (approved preview) shrinks it again to a slim 46dp iOS-like floating
+ * pill with wider side insets, hovering over the content, never an
+ * oversized bar. The material stays the honest frosted glass above
+ * (near-opaque deep-navy base + sheen + hairline): true backdrop blur
+ * would re-rasterise scrolling content every frame and bring back the
+ * scroll lag/ghosting v22 fixed, so content behind reads only as a
+ * faint colour hint. AuraAppShell lays the dock out with these;
  * AuraScreenScaffold derives scroll clearance from them, so the two
- * can never drift apart.
+ * can never drift apart and the last card never hides behind the dock.
  */
 object DockGeometry {
     /** Gap from each screen edge — the dock never spans full width. */
-    val SideMargin: Dp = 22.dp
+    val SideMargin: Dp = 34.dp
     /** Gap above the system navigation-bar inset. */
     val BottomMargin: Dp = 10.dp
-    val Height: Dp = 54.dp
+    val Height: Dp = 46.dp
     /** Inner padding around the tab row / selected pill. */
-    val InnerPadding: Dp = 4.dp
+    val InnerPadding: Dp = 3.dp
     /** Selected pill height: capsule minus inner padding top+bottom. */
     val PillHeight: Dp = Height - InnerPadding * 2
     /**
