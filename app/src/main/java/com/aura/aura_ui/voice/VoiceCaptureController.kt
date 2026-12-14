@@ -108,7 +108,13 @@ class VoiceCaptureController(
     // VAD state
     private val vadDetector = SimpleVAD()
     private var silenceFrameCount = 0
-    private val silenceThreshold = 20 // ~2 seconds at 100ms chunks (20 * 100ms = 2000ms)
+
+    // v23 listening range: farther range waits longer through pauses
+    // (100ms chunks; Near 20 = 2.0s, Room 26, Across-the-room 34) so a
+    // soft far voice is not cut off between words. Read per capture so a
+    // Settings change applies to the next listen, no restart.
+    private val silenceThreshold: Int
+        get() = ListeningRangePrefs.range(context).silenceFrames
 
     companion object {
         private const val TAG = "VoiceCaptureController"
@@ -303,6 +309,9 @@ class VoiceCaptureController(
             record.startRecording()
             isRecording.set(true)
             silenceFrameCount = 0
+            // v23 listening range + mic sensitivity scale the VAD energy
+            // threshold (lower = a softer/farther voice still counts).
+            vadDetector.thresholdScale = ListeningRangePrefs.vadScale(context)
             vadDetector.reset()
 
             Log.i(
@@ -520,6 +529,22 @@ class VoiceCaptureController(
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, tag)
                 }
+                // v23 listening range: ask the recognizer to wait longer
+                // through pauses at farther ranges. Some recognizers honour
+                // these extras, others ignore them — Settings says so.
+                val silenceMs = ListeningRangePrefs.range(context).recognizerSilenceMs
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    silenceMs,
+                )
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    silenceMs,
+                )
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+                    silenceMs / 2,
+                )
             }
             runCatching { recognizer.startListening(intent) }
                 .onFailure { t ->
@@ -2002,6 +2027,14 @@ class VoiceCaptureController(
  * Uses energy-based detection with improved noise adaptation and dynamic thresholding
  */
 class SimpleVAD {
+    /**
+     * v23 listening-range scale on the energy threshold (1.0 = Near).
+     * Across-the-room + full sensitivity reaches ~0.24, so a far, soft
+     * voice still registers; the adaptive noise floor below still raises
+     * the bar in a loud room.
+     */
+    @Volatile var thresholdScale: Float = 1.0f
+
     private val baseEnergyThreshold = 300.0
     private var smoothedEnergy = 0.0
     private val smoothingFactor = 0.6 // Higher smoothing to reduce noise spikes
@@ -2048,15 +2081,22 @@ class SimpleVAD {
         // Adaptive noise floor with faster initial calibration
         val adaptRate = if (frameCount < 30) noiseAdaptRateFast else noiseAdaptRateSlow
 
-        // Update noise floor when energy is consistently low (likely background noise)
-        if (smoothedEnergy < baseEnergyThreshold * 1.5) {
+        // Update noise floor when energy is consistently low (likely background noise).
+        // Scaled by the listening range so a soft far voice does not train
+        // itself into the noise floor and vanish.
+        if (smoothedEnergy < baseEnergyThreshold * 1.5 * thresholdScale) {
             noiseFloor = adaptRate * smoothedEnergy + (1 - adaptRate) * noiseFloor
             noiseFloorMax = Math.max(noiseFloorMax, noiseFloor)
         }
 
         // Dynamic threshold based on noise floor with higher margin for noisy environments
-        // Use 3.5x multiplier instead of 2.5x to avoid false positives in noise
-        val dynamicThreshold = Math.max(baseEnergyThreshold, noiseFloor * 3.5)
+        // Use 3.5x multiplier instead of 2.5x to avoid false positives in noise.
+        // v23 listening range scales the WHOLE threshold (Near = 1.0 is
+        // byte-for-byte the old behaviour): scaling only the base would do
+        // almost nothing, because the noise-floor term dominates it.
+        val dynamicThreshold =
+            Math.max(baseEnergyThreshold, noiseFloor * 3.5) *
+                thresholdScale.coerceIn(0.15f, 2.0f)
 
         // Combine energy and zero-crossing rate for robust detection
         // Speech typically has higher energy AND higher zero-crossing rate than noise
