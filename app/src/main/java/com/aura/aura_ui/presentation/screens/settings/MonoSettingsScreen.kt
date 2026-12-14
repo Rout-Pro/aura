@@ -13,7 +13,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -128,6 +142,8 @@ fun MonoSettingsScreen(
     onOpenAssistantName: () -> Unit = {},
     onOpenRoutinesTools: () -> Unit = {},
     onOpenGuidedSetup: () -> Unit = {},
+    onOpenVoice: () -> Unit = {},
+    onOpenCharacter: () -> Unit = {},
     /**
      * Debug builds only. Null in release, which is what keeps the eval cockpit out of a shipped
      * app: the row cannot render if the callback does not exist, so there is no way to reach the
@@ -176,7 +192,62 @@ fun MonoSettingsScreen(
         onlyIds = remember { PermissionRegistry.tier1.map { it.id }.toSet() },
     )
 
-    AuraScreenScaffold(title = "Settings", subtitle = "How the app behaves.", modifier = modifier) {
+    // v24 Settings search: floating One UI-style bar above the dock,
+    // Settings tab only. Results open the real destination, or scroll
+    // this list to the section and highlight it.
+    var searchQuery by remember { mutableStateOf("") }
+    var highlightTarget by remember { mutableStateOf<SettingsSearchTarget?>(null) }
+    val settingsScroll = rememberScrollState()
+    val sectionOffsets = remember { mutableMapOf<SettingsSearchTarget, Int>() }
+    val density = LocalDensity.current
+    LaunchedEffect(highlightTarget) {
+        val target = highlightTarget ?: return@LaunchedEffect
+        val offset = sectionOffsets[target] ?: return@LaunchedEffect
+        settingsScroll.animateScrollTo((offset - with(density) { 72.dp.roundToPx() }).coerceAtLeast(0))
+    }
+    fun openSearchTarget(target: SettingsSearchTarget) {
+        searchQuery = ""
+        when (target) {
+            SettingsSearchTarget.PERMISSIONS -> onOpenPermissions()
+            SettingsSearchTarget.VOICE -> onOpenVoice()
+            SettingsSearchTarget.CHARACTER_WALLPAPER -> onOpenCharacter()
+            SettingsSearchTarget.EDGE_LIGHT -> onOpenEdgeLight()
+            SettingsSearchTarget.VOICE_GUARDIAN -> onOpenVoiceGuardian()
+            SettingsSearchTarget.CALL_CONTROL -> onOpenCallControl()
+            SettingsSearchTarget.REMOTE_SMS -> onOpenRemoteSms()
+            SettingsSearchTarget.WEB_SEARCH -> onOpenTavilyKey()
+            SettingsSearchTarget.NOTES -> onOpenNotes()
+            SettingsSearchTarget.INTELLIGENCE -> onOpenIntelligence()
+            SettingsSearchTarget.ASSISTANT_NAME -> onOpenAssistantName()
+            SettingsSearchTarget.ROUTINES -> onOpenRoutinesTools()
+            SettingsSearchTarget.GUIDED_SETUP -> onOpenGuidedSetup()
+            SettingsSearchTarget.RESTRICTED_APPS -> onOpenRestrictedApps()
+            SettingsSearchTarget.PRIVACY -> onOpenPrivacy()
+            else -> highlightTarget = target
+        }
+    }
+    fun sectionModifier(target: SettingsSearchTarget): Modifier =
+        Modifier.onGloballyPositioned { coords ->
+            sectionOffsets[target] =
+                coords.positionInWindow().y.toInt() + settingsScroll.value
+        }.then(
+            if (highlightTarget == target) {
+                Modifier.border(1.5.dp, androidx.compose.ui.graphics.Color(0xFF2FD68F), Mono.ShapeCard)
+            } else {
+                Modifier
+            },
+        )
+
+    Box(modifier = modifier.fillMaxSize()) {
+    AuraScreenScaffold(
+        title = "Settings",
+        subtitle = "How the app behaves.",
+        // Search bar floats above the dock; reserve its height too so
+        // the last card (Check Permissions in the user's screenshot)
+        // scrolls fully clear of dock + search bar, never clipped.
+        extraBottomClearance = 76.dp,
+        externalScrollState = settingsScroll,
+    ) {
         // ── Profile — the real account, not a placeholder ────────────────────
         // `refresh` is already bumped on every ON_RESUME by the lifecycle observer above, so
         // returning from the account picker re-reads Firebase Auth without extra plumbing.
@@ -223,6 +294,7 @@ fun MonoSettingsScreen(
         MonoSectionLabel(
             "Access — $accessReady/${PermissionRegistry.tier1.size} Ready",
             scheme,
+            modifier = sectionModifier(SettingsSearchTarget.IN_PAGE_ACCESS),
         )
         MonoCardGroup(scheme) {
             PermissionRegistry.tier1.forEachIndexed { index, permission ->
@@ -331,7 +403,7 @@ fun MonoSettingsScreen(
         }
 
         // ── Preferences ──────────────────────────────────────────────────────
-        MonoSectionLabel("Preferences", scheme)
+        MonoSectionLabel("Preferences", scheme, modifier = sectionModifier(SettingsSearchTarget.IN_PAGE_PREFERENCES))
         MonoCardGroup(scheme) {
             MonoRow(
                 icon = Icons.Outlined.EditNote,
@@ -464,7 +536,7 @@ fun MonoSettingsScreen(
         }
 
         // ── Privacy & Data ───────────────────────────────────────────────────
-        MonoSectionLabel("Privacy & Data", scheme)
+        MonoSectionLabel("Privacy & Data", scheme, modifier = sectionModifier(SettingsSearchTarget.IN_PAGE_PRIVACY))
         MonoCardGroup(scheme) {
             // Placed first in this group, above the policy links: a control the
             // user can act on outranks documents they can only read.
@@ -507,7 +579,9 @@ fun MonoSettingsScreen(
         // ── Backup & Restore — encrypted keys/settings export-import ────────
         // Survives uninstall/reinstall: export once, import once on the new
         // install, and no API key ever has to be typed again.
-        SettingsBackupSection(scheme)
+        Box(modifier = sectionModifier(SettingsSearchTarget.IN_PAGE_BACKUP)) {
+            SettingsBackupSection(scheme)
+        }
 
         // ── Developer (debug builds only) ────────────────────────────────────
         // The eval cockpit drives the agent through the whole task suite and spends real provider
@@ -547,7 +621,7 @@ fun MonoSettingsScreen(
         }
 
         // ── About ────────────────────────────────────────────────────────────
-        MonoSectionLabel("About", scheme)
+        MonoSectionLabel("About", scheme, modifier = sectionModifier(SettingsSearchTarget.IN_PAGE_ABOUT))
         MonoCardGroup(scheme) {
             val (versionName, versionCode) = remember { appVersion(context) }
             Row(
@@ -593,6 +667,123 @@ fun MonoSettingsScreen(
         }
 
         Spacer(modifier = Modifier.height(28.dp))
+    }
+
+    // Floating search bar + results, above the dock (marked area in the
+    // user's screenshot). Only this screen composes it, so it never
+    // appears on Home/Agent/MCP.
+    Column(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 82.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val results = remember(searchQuery) { SettingsSearchIndex.search(searchQuery) }
+        if (searchQuery.isNotBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlass(RoundedCornerShape(20.dp), strong = true)
+                    .padding(vertical = 6.dp),
+            ) {
+                if (results.isEmpty()) {
+                    Text(
+                        "No setting found for \"$searchQuery\" — try \"voice\", \"wallpaper\" or \"permission\".",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.textSecondary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
+                results.forEach { entry ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { openSearchTarget(entry.target) }
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Search,
+                            contentDescription = null,
+                            tint = scheme.textSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                entry.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.textPrimary,
+                                maxLines = 1,
+                            )
+                            Text(
+                                entry.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.textSecondary,
+                                maxLines = 1,
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = scheme.textSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .liquidGlass(RoundedCornerShape(999.dp), strong = true)
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                Icons.Outlined.Search,
+                contentDescription = null,
+                tint = scheme.textSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                if (searchQuery.isEmpty()) {
+                    Text(
+                        "Search settings",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.textSecondary,
+                    )
+                }
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = scheme.textPrimary,
+                    ),
+                    cursorBrush = SolidColor(androidx.compose.ui.graphics.Color(0xFF2FD68F)),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (searchQuery.isNotEmpty()) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "Clear search",
+                    tint = scheme.textSecondary,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clickable { searchQuery = "" },
+                )
+            }
+        }
+    }
     }
 }
 
