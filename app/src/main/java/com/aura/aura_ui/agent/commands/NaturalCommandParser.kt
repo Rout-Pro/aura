@@ -73,6 +73,20 @@ sealed interface CommandStep {
      */
     data class SearchInApp(val appQuery: String?, val query: String) : CommandStep
 
+    /**
+     * Find-and-play inside an app (v22): "<app> par <cheez> chalao",
+     * "ek Free Fire short chalao", "play lofi on Spotify". The executor
+     * opens the app (or uses the foreground one / YouTube for media),
+     * searches [query] inside it, taps the first matching result and
+     * verifies something is actually playing — or says honestly why not.
+     * [appQuery] null = no app named; context decides.
+     */
+    data class PlayInApp(
+        val appQuery: String?,
+        val query: String,
+        val kind: PlayKind,
+    ) : CommandStep
+
     /** Open a user-dictated website (bare domain) in the browser, https only. */
     data class OpenWebsite(val domain: String) : CommandStep
 
@@ -213,6 +227,9 @@ enum class InternalScreen(val displayName: String) {
     BACKGROUND_JOBS("Background Jobs"),
 }
 
+/** What kind of media a [CommandStep.PlayInApp] is after. */
+enum class PlayKind { SHORT, VIDEO, SONG, GENERIC }
+
 /** Direction for volume/brightness commands. */
 enum class LevelMode { UP, DOWN, MUTE, MAX, MIN }
 
@@ -322,7 +339,7 @@ object NaturalCommandParser {
             wholeWords.removeAt(0)
         }
         val whole = wholeWords.joinToString(" ")
-        val payload = whatsAppMessageFor(whole) ?: askAiFor(whole) ?: searchFor(whole)
+        val payload = whatsAppMessageFor(whole) ?: askAiFor(whole) ?: playFor(whole) ?: searchFor(whole)
         if (payload != null) return CommandParse.Plan(listOf(payload))
 
         val segments = cleaned.split(SEPARATORS).map { it.trim() }.filter { it.isNotEmpty() }
@@ -567,9 +584,11 @@ object NaturalCommandParser {
         val rawPayload = rawPayloadWords.joinToString(" ")
         whatsAppMessageFor(rawPayload)?.let { return SegmentResult.Step(it) }
         askAiFor(rawPayload)?.let { return SegmentResult.Step(it) }
+        playFor(rawPayload)?.let { return SegmentResult.Step(it) }
         searchFor(rawPayload)?.let { return SegmentResult.Step(it) }
         whatsAppMessageFor(segment)?.let { return SegmentResult.Step(it) }
         askAiFor(segment)?.let { return SegmentResult.Step(it) }
+        playFor(segment)?.let { return SegmentResult.Step(it) }
         searchFor(segment)?.let { return SegmentResult.Step(it) }
 
         // --- call a contact (dialer pre-fill; user presses call) ---
@@ -1263,6 +1282,102 @@ object NaturalCommandParser {
         }
         return null
     }
+
+    /**
+     * Find-and-play (v22, user report: "ek Free Fire short video chalao"
+     * got a confused reply instead of YouTube search + play):
+     *  - "<app> par/mein <query> chalao/dikhao" — app named, any query.
+     *  - "play <query> on <app>" — English form.
+     *  - bare "(ek) <query> chalao" — only when the query carries a media
+     *    noun (short/video/gaana/…), so "Free Fire chalao" still launches
+     *    the game and "YouTube chalao" still just opens YouTube.
+     * The executor resolves the app from context when none is named.
+     */
+    private fun playFor(segment: String): CommandStep.PlayInApp? {
+        PLAY_IN_APP_REGEX.matchEntire(segment)?.let { m ->
+            val app = cleanAppQuery(m.groupValues[1].trim())
+            val query = cleanPlayQuery(m.groupValues[2])
+            if (app !in PLAY_NON_APP && isPlausibleAppQuery(app) &&
+                query.isNotBlank()
+            ) {
+                return CommandStep.PlayInApp(app, query, playKindOf(query))
+            }
+            return null
+        }
+        PLAY_ENGLISH_REGEX.matchEntire(segment)?.let { m ->
+            val query = cleanPlayQuery(m.groupValues[1])
+            val app = cleanAppQuery(m.groupValues[2].trim())
+            if (app !in PLAY_NON_APP && isPlausibleAppQuery(app) &&
+                query.isNotBlank()
+            ) {
+                return CommandStep.PlayInApp(app, query, playKindOf(query))
+            }
+            return null
+        }
+        PLAY_BARE_REGEX.matchEntire(segment)?.let { m ->
+            val query = cleanPlayQuery(m.groupValues[1])
+            if (query.isNotBlank() && hasMediaNoun(query)) {
+                return CommandStep.PlayInApp(null, query, playKindOf(query))
+            }
+        }
+        return null
+    }
+
+    /** "ek/koi/a" lead-ins and trailing filler out of a play query. */
+    private fun cleanPlayQuery(raw: String): String {
+        var q = raw.trim()
+        for (head in listOf("ek ", "koi ", "a ", "an ", "the ")) {
+            if (q.startsWith(head)) {
+                q = q.removePrefix(head).trim()
+                break
+            }
+        }
+        // Command verbs inside the query mean a multi-step utterance the
+        // fast path must not swallow.
+        if (q.split(' ').any { it in PLAY_QUERY_GUARD_WORDS }) return ""
+        if (q.split(' ').size > 8) return ""
+        return q
+    }
+
+    private fun hasMediaNoun(query: String): Boolean =
+        query.split(' ').any { it in MEDIA_NOUNS }
+
+    private fun playKindOf(query: String): PlayKind {
+        val words = query.split(' ').toSet()
+        return when {
+            "short" in words || "shorts" in words -> PlayKind.SHORT
+            words.any { it in SONG_NOUNS } -> PlayKind.SONG
+            words.any { it in VIDEO_NOUNS } -> PlayKind.VIDEO
+            else -> PlayKind.GENERIC
+        }
+    }
+
+    private val PLAY_VERBS =
+        "(?:chalao|chala do|chalaado|play karo|play kar do|dikhao|dikha do|lagao|lagaa do)"
+    private val PLAY_IN_APP_REGEX = Regex(
+        """^(.+?) (?:par|mein|pe) (.+?) $PLAY_VERBS$""",
+    )
+    private val PLAY_ENGLISH_REGEX = Regex(
+        """^play (.+?) on (.+)$""",
+    )
+    private val PLAY_BARE_REGEX = Regex(
+        """^(?:ek |koi |a |an )?(.+?) $PLAY_VERBS$""",
+    )
+    private val PLAY_NON_APP = setOf(
+        "screen", "phone", "mobile", "device", "web", "internet",
+    )
+    private val PLAY_QUERY_GUARD_WORDS = setOf(
+        "kholo", "khol", "open", "band", "bhejo", "search", "chalao",
+    )
+    private val SONG_NOUNS = setOf(
+        "gaana", "gana", "song", "music", "bhajan", "qawwali", "ghazal",
+        "track", "album",
+    )
+    private val VIDEO_NOUNS = setOf(
+        "video", "movie", "film", "reel", "reels", "cartoon", "episode",
+        "trailer", "clip",
+    )
+    private val MEDIA_NOUNS = SONG_NOUNS + VIDEO_NOUNS + setOf("short", "shorts")
 
     private val BARE_SEARCH_GUARD_WORDS = setOf(
         "kholo", "khol", "open", "band", "chalao", "search", "bhejo",
