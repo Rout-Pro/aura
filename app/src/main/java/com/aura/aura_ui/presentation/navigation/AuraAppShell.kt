@@ -168,6 +168,7 @@ import com.aura.aura_ui.videoedit.VideoEditActivity
 
 object AuraRoutes {
     const val HOME = "home"
+    const val CHAT_HUB = "chat_hub"
     const val AGENT = "agent"
     const val ACTIVITY = "activity"
     const val SETTINGS = "settings"
@@ -392,6 +393,12 @@ fun AuraAppShell(
                     onFixHealth = { navController.navigate(AuraRoutes.SETTINGS_PERMISSIONS) },
                     onOpenNotes = { navController.navigate(AuraRoutes.NOTES) },
                     onOpenSettings = { onSelectTab(AuraRoutes.SETTINGS) },
+                    onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
+                )
+            }
+            composable(AuraRoutes.CHAT_HUB) {
+                com.aura.aura_ui.presentation.screens.home.IrisChatHubScreen(
+                    onBack = { navController.navigateUp() },
                 )
             }
             composable(AuraRoutes.AGENT) {
@@ -776,6 +783,9 @@ fun AuraAppShell(
             }
         }
         }
+    // Chat Hub is a full page with its own message bar — the dock would
+    // sit on top of it, so it stays hidden there.
+    if (currentRoute != AuraRoutes.CHAT_HUB) {
     Box(modifier = Modifier.align(Alignment.BottomCenter)) {
         MonoBottomBar(
             currentRoute = currentRoute,
@@ -783,6 +793,7 @@ fun AuraAppShell(
             onSelect = onSelectTab,
             onBack = onCapsuleBack,
         )
+    }
     }
     ShellEdgeLight()
     }
@@ -857,6 +868,7 @@ private val routeTitles = mapOf(
     AuraRoutes.AGENT_STUDIO_SIMULATION to "Simulation Studio",
     AuraRoutes.AGENT_STUDIO_CREATION to "Creation Studio",
     AuraRoutes.AGENT_IDENTITY to "Personal AI Identity",
+    AuraRoutes.CHAT_HUB to "Chat",
     AuraRoutes.ACTIVITY to "Activity",
     AuraRoutes.ACTIVITY_SESSION to "Session",
     AuraRoutes.ACTIVITY_RETENTION to "Retention",
