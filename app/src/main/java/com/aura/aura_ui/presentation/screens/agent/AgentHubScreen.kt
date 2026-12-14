@@ -246,6 +246,7 @@ fun AgentHubScreen(
     onOpenMemory: () -> Unit,
     onOpenMemoryGraph: () -> Unit = {},
     onOpenCharacter: () -> Unit = {},
+    onOpenR2: () -> Unit = {},
     onOpenIntelligence: () -> Unit,
     onOpenCommandCenter: () -> Unit,
     onOpenMcpServers: () -> Unit,
@@ -568,6 +569,13 @@ fun AgentHubScreen(
                 title = "Character & Wallpaper",
                 subtitle = "Companion sprite, personas, live wallpaper",
                 onClick = onOpenCharacter,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.RecordVoiceOver,
+                title = "R2 Companion",
+                subtitle = "Gaming companion — R2 trigger, Lovely Sweet voice, cue pads",
+                onClick = onOpenR2,
             )
             MonoDivider()
             MonoRow(
