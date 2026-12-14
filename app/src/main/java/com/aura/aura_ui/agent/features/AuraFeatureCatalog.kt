@@ -565,6 +565,16 @@ object AuraFeatureCatalog {
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
+            "in_app_play", "App Ke Andar Chalana",
+            listOf(
+                "video chalao", "short chalao", "gaana chalao",
+                "youtube par chalao", "app ke andar search",
+            ),
+            "Bolo \"ek Free Fire short chalao\" ya \"YouTube par lofi chalao\" — main app kholkar uske andar search karti hoon, pehle sahi result par tap karti hoon aur check karke batati hoon ki wo asal mein chal raha hai. Na ho paye to wajah saaf bolti hoon, uljha jawab nahi deti.",
+            "Bas bolo kya chalana hai aur kis app par — app na bolo to jo app saamne khula hai wahi, warna YouTube.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
             "orb_character", "Orb Character",
             listOf(
                 "orb character", "character orb", "orb ke andar ladki",
@@ -635,7 +645,9 @@ object AuraFeatureCatalog {
                 append(notConfigured.joinToString(", ") { it.name })
                 append(". ")
             }
-            append("Kisi ek ke baare mein poochho — \"Edge Light kya hai\" — ya bolo \"use on kar do\".")
+            append("Kisi ek ka naam lekar bolo — jaise \"Edge Light on kar do\" — main use ")
+            append("khud apne andar se on kar dungi. Phone ki Settings tabhi kholungi jab ")
+            append("feature ko asal mein Android permission chahiye ho, aur pehle bata kar.")
         }
     }
 
@@ -671,6 +683,10 @@ object AuraFeatureCatalog {
         append("whether it is already configured is a live check — never claim either way from this list, ")
         append("route the user's exact words through ask_aura for a checked answer. ")
         append("To switch a feature on, route through ask_aura with the user's exact words. ")
+        append("This includes pronoun follow-ups like 'wo active karo' or 'use on kar do' ")
+        append("right after a feature was discussed. NEVER open the phone's Settings app ")
+        append("for one of your own features — ask_aura switches it on inside you, and only ")
+        append("a real Android permission ever opens a system page, with the reason said first. ")
         // The guard: setup labels describe ONLY those features. Unqualified, they primed the
         // model to treat "setup" as a general reason to refuse phone tasks.
         append("Those setup labels apply only to the marked features themselves — they are ")
@@ -727,8 +743,9 @@ object FeatureQueryParser {
 
     private val ENABLE_WORDS = listOf(
         "on kar", "on kardo", "on karo", "enable", "chalu kar", "chaalu kar",
-        "start kar", "activate", "laga do", "lagaado", "turn on", "switch on",
-        "ऑन कर", "चालू कर",
+        "start kar", "activate", "active kar", "active karo", "active kardo",
+        "laga do", "lagaado", "turn on", "switch on",
+        "ऑन कर", "चालू कर", "एक्टिव कर",
     )
 
     private val EXPLAIN_WORDS = listOf(
@@ -736,7 +753,10 @@ object FeatureQueryParser {
         "batao", "samjhao", "explain", "kis kaam", "kyun hai", "क्या है", "कैसे",
     )
 
-    private val PRONOUNS = listOf("use", "ise", "isko", "usko", "ye wala", "ye wali", "wo wala", "it")
+    private val PRONOUNS = listOf(
+        "use", "ise", "isko", "usko", "usey", "isey", "wo", "woh", "ye", "yah",
+        "ye wala", "ye wali", "wo wala", "wo wali", "it",
+    )
 
     /** Negation around an enable word means do NOT enable, however it is phrased. */
     private val NEGATIONS = listOf(
