@@ -84,7 +84,77 @@ object FunnyReaction {
 }
 
 /** Which reaction the Orb is showing right now. */
-enum class ReactionKind { NONE, FUNNY, LOVE, COOL, SHOCK, ANGRY, ROSE, SHY, CRY }
+enum class ReactionKind {
+    NONE, FUNNY, LOVE, COOL, SHOCK, ANGRY, ROSE, SHY, CRY,
+    // v28 additions.
+    FRUSTRATED, SLEEPY, MAD, STUDY, SAD_CALM, ROMANTIC_TEASE, SULKY,
+    MORNING, PLAYFUL, SLEEPY_SHY, ALOOF, SHY_SELFIE, CAT_PAW, STARTLED,
+    SHY_SIDE, COY, BOUNCE, DANCE, DEMON, ROMANTIC, RAINY,
+}
+
+/** Short header label for a reaction, or null for the normal state. */
+fun reactionLabel(kind: ReactionKind): String? = when (kind) {
+    ReactionKind.NONE -> null
+    ReactionKind.FUNNY -> "Funny reaction!"
+    ReactionKind.LOVE -> "Love reaction!"
+    ReactionKind.COOL -> "Cool reaction!"
+    ReactionKind.SHOCK -> "Shock reaction!"
+    ReactionKind.ANGRY -> "Naraz hoon!"
+    ReactionKind.ROSE -> "Love you too!"
+    ReactionKind.SHY -> "Sharma gayi!"
+    ReactionKind.CRY -> "Mat ro na!"
+    ReactionKind.FRUSTRATED -> "Pareshan ho gayi!"
+    ReactionKind.SLEEPY -> "Good night!"
+    ReactionKind.MAD -> "Gussa aa raha hai!"
+    ReactionKind.STUDY -> "Padhai ka stress!"
+    ReactionKind.SAD_CALM -> "Thak gayi hoon…"
+    ReactionKind.ROMANTIC_TEASE -> "Chhed rahe ho?"
+    ReactionKind.SULKY -> "Manaao mujhe!"
+    ReactionKind.MORNING -> "Good morning!"
+    ReactionKind.PLAYFUL -> "Masti mode!"
+    ReactionKind.SLEEPY_SHY -> "Neend bhi, sharam bhi…"
+    ReactionKind.ALOOF -> "Hmm, theek hai."
+    ReactionKind.SHY_SELFIE -> "Photo mein sharma gayi!"
+    ReactionKind.CAT_PAW -> "Nyaa~"
+    ReactionKind.STARTLED -> "Chaunk gayi!"
+    ReactionKind.SHY_SIDE -> "Nazar chura rahi hoon…"
+    ReactionKind.COY -> "Naram muskurahat…"
+    ReactionKind.BOUNCE -> "Aa gayi main!"
+    ReactionKind.DANCE -> "Dance time!"
+    ReactionKind.DEMON -> "Shararti mode!"
+    ReactionKind.ROMANTIC -> "Romantic mood…"
+    ReactionKind.RAINY -> "Baarish aur mood off…"
+}
+
+/**
+ * Shared matcher for the v28 detectors: emoji or word-boundary-ish
+ * phrase match, with a negation guard — "gussa nahi hai" or
+ * "not angry" must not fire the reaction.
+ */
+internal object ReactionMatch {
+    fun matches(text: String, words: List<String>, emoji: List<String> = emptyList()): Boolean {
+        if (text.isBlank()) return false
+        if (emoji.any { it in text }) return true
+        val lower = text.lowercase()
+        return words.any { word ->
+            val regex = Regex("(?i)(^|[^a-z])" + Regex.escape(word))
+            regex.findAll(lower).any { match ->
+                val after = lower.substring(
+                    match.range.last + 1,
+                    minOf(lower.length, match.range.last + 16),
+                )
+                val before = lower.substring(
+                    maxOf(0, match.range.first - 10), match.range.first,
+                )
+                val negatedAfter = listOf(" nahi", " nahin", " na hai", " mat")
+                    .any { it in after }
+                val negatedBefore = listOf("not ", "no ", "nahi ", "kabhi nahi ")
+                    .any { before.endsWith(it) }
+                !negatedAfter && !negatedBefore
+            }
+        }
+    }
+}
 
 /** Pure detector: is this message love/happy chat? */
 object LoveChatDetector {
@@ -136,11 +206,38 @@ object OrbReaction {
      * Read a chat message and fire the matching reaction: explicit
      * love wins over funny when both appear. Returns what fired.
      */
+    /**
+     * Priority (v28): abuse-annoyed always wins, then specific
+     * combinations (rainy+sad, sleepy+shy, selfie), then the strong
+     * v27 feelings (cry, rose), then the specific v28 moods, then
+     * the general v27 ones (shy, love, funny, shock, cool).
+     */
     fun triggerFromChat(text: String): ReactionKind {
         val kind = when {
             AngryChatDetector.isAngry(text) -> ReactionKind.ANGRY
+            RainyChatDetector.isRainy(text) -> ReactionKind.RAINY
+            SleepyShyChatDetector.isSleepyShy(text) -> ReactionKind.SLEEPY_SHY
+            ShySelfieChatDetector.isShySelfie(text) -> ReactionKind.SHY_SELFIE
             CryChatDetector.isCry(text) -> ReactionKind.CRY
             RoseChatDetector.isRose(text) -> ReactionKind.ROSE
+            StudyChatDetector.isStudy(text) -> ReactionKind.STUDY
+            FrustratedChatDetector.isFrustrated(text) -> ReactionKind.FRUSTRATED
+            MadChatDetector.isMad(text) -> ReactionKind.MAD
+            StartledChatDetector.isStartled(text) -> ReactionKind.STARTLED
+            DanceChatDetector.isDance(text) -> ReactionKind.DANCE
+            MorningChatDetector.isMorning(text) -> ReactionKind.MORNING
+            SleepyChatDetector.isSleepy(text) -> ReactionKind.SLEEPY
+            CatPawChatDetector.isCatPaw(text) -> ReactionKind.CAT_PAW
+            PlayfulChatDetector.isPlayful(text) -> ReactionKind.PLAYFUL
+            RomanticTeaseChatDetector.isRomanticTease(text) -> ReactionKind.ROMANTIC_TEASE
+            DemonChatDetector.isDemon(text) -> ReactionKind.DEMON
+            RomanticChatDetector.isRomantic(text) -> ReactionKind.ROMANTIC
+            CoyChatDetector.isCoy(text) -> ReactionKind.COY
+            ShySideChatDetector.isShySide(text) -> ReactionKind.SHY_SIDE
+            SulkyChatDetector.isSulky(text) -> ReactionKind.SULKY
+            AloofChatDetector.isAloof(text) -> ReactionKind.ALOOF
+            SadCalmChatDetector.isSadCalm(text) -> ReactionKind.SAD_CALM
+            BounceChatDetector.isBounce(text) -> ReactionKind.BOUNCE
             ShyChatDetector.isShy(text) -> ReactionKind.SHY
             LoveChatDetector.isLove(text) -> ReactionKind.LOVE
             FunnyChatDetector.isFunny(text) -> ReactionKind.FUNNY
@@ -275,5 +372,278 @@ object CryChatDetector {
         return cryWords.any { word ->
             Regex("""(?i)(^|[^a-z])${Regex.escape(word)}""").containsMatchIn(lower)
         }
+    }
+}
+
+// ============================================================================
+// v28 detectors — one per new reaction, Hindi/Hinglish/English,
+// both directions (the user's message or Iris's own reply).
+// ============================================================================
+
+/** Frustration: pareshan, tang aa gaya, dimag kharab. */
+object FrustratedChatDetector {
+    fun isFrustrated(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "pareshan", "pareshaan", "tang aa", "tang aagaya", "tang aa gaya",
+            "frustrated", "frustration", "irritated", "irritation",
+            "dimag kharab", "dimaag kharab", "sar kharab", "uff ho",
+            "परेशान",
+        ),
+        listOf("😖", "😣"),
+    )
+}
+
+/** Sleepy / good-night. */
+object SleepyChatDetector {
+    fun isSleepy(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "good night", "gud night", "sone ja", "so raha", "so rahi",
+            "neend aa", "neend aarahi", "neend aa rahi", "sleepy",
+            "sona hai", "so jao", "so jaao", "शुभ रात्रि",
+        ),
+        listOf("😴", "🥱"),
+    )
+}
+
+/** Plain anger (gussa) — distinct from annoyed-on-abuse. */
+object MadChatDetector {
+    fun isMad(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "gussa", "gusse", "angry", "gussa aa", "bahut gussa",
+            "गुस्सा",
+        ),
+        listOf("😡"),
+    )
+}
+
+/** Study / exam stress. */
+object StudyChatDetector {
+    fun isStudy(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "padhai", "padhna", "exam", "homework", "maths", "math ka",
+            "pariksha", "syllabus", "study stress", "padhai ka stress",
+            "पढ़ाई", "परीक्षा",
+        ),
+        listOf("📚"),
+    )
+}
+
+/** Sad/calm tiredness — softer than crying. */
+object SadCalmChatDetector {
+    fun isSadCalm(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "thak gaya", "thak gayi", "bahut thaka", "bahut thaki",
+            "mann bhaari", "dil bhaari", "mann nahi lag", "tired hoon",
+            "exhausted", "sukoon chahiye", "thaka hua", "thaki hui",
+        ),
+        listOf("🫠"),
+    )
+}
+
+/** Romantic teasing / flirting (Ruby mode flavour). */
+object RomanticTeaseChatDetector {
+    fun isRomanticTease(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "flirt", "tease karo", "chhedo na", "shararat karo",
+            "romantic tease", "chhed rahe", "chhed rahi",
+        ),
+        listOf("😏"),
+    )
+}
+
+/** Sulky pout: naraz, ruthna, manaao. */
+object SulkyChatDetector {
+    fun isSulky(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "naraz", "naraaz", "rutha", "ruth gayi", "ruth gaya",
+            "manaao", "manao mujhe", "sulky", "pout", "रूठ", "नाराज़",
+        ),
+        listOf("😤"),
+    )
+}
+
+/** Good-morning / just woke up. */
+object MorningChatDetector {
+    fun isMorning(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "good morning", "gud morning", "uth gaya", "uth gayi",
+            "subah ho gayi", "jaag gaya", "jaag gayi", "सुप्रभात",
+        ),
+        listOf("🌅"),
+    )
+}
+
+/** Playful teasing / masti. */
+object PlayfulChatDetector {
+    fun isPlayful(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "jeebh", "tongue out", "masti karo", "masti mode",
+            "playful", "chhed rahi hoon", "shararat",
+        ),
+        listOf("😛"),
+    )
+}
+
+/** Sleepy + shy late-night soft talk (combination or phrases). */
+object SleepyShyChatDetector {
+    fun isSleepyShy(text: String): Boolean {
+        if (ReactionMatch.matches(
+                text,
+                listOf(
+                    "late night baat", "raat bhar baat", "sone se pehle baat",
+                    "aadhi raat", "midnight talk", "neend bhi aa rahi aur sharam",
+                ),
+            )
+        ) return true
+        val sleepy = SleepyChatDetector.isSleepy(text)
+        val shy = ShyChatDetector.isShy(text)
+        return sleepy && shy
+    }
+}
+
+/** Aloof / serious / unimpressed. */
+object AloofChatDetector {
+    fun isAloof(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "whatever", "ignore karo", "serious ho jao", "serious mood",
+            "unimpressed", "mood nahi hai baat", "aloof", "hmm theek hai",
+        ),
+        listOf("🙄", "😒"),
+    )
+}
+
+/** Shy selfie: photo/camera talk. */
+object ShySelfieChatDetector {
+    fun isShySelfie(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "selfie", "photo bhej", "meri photo", "camera mein dekho",
+            "photo mein", "tasveer bhej",
+        ),
+        listOf("📸", "🤳"),
+    )
+}
+
+/** Cat-paw playful: nya, meow, panja. */
+object CatPawChatDetector {
+    fun isCatPaw(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "nya", "nyan", "meow", "billi jaise", "cat paw", "panja",
+            "बिल्ली",
+        ),
+        listOf("🐱", "🐾"),
+    )
+}
+
+/** Startled/gasp: chaunk gaya, dar gaya — distinct from blank-eyes shock. */
+object StartledChatDetector {
+    fun isStartled(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "chaunk gaya", "chaunk gayi", "dar gaya", "dar gayi",
+            "darr lag", "ghabra", "startled", "scared", "डर गया", "घबरा",
+        ),
+        listOf("😨", "😰"),
+    )
+}
+
+/** Shy sideways: nazar churana, awkward. */
+object ShySideChatDetector {
+    fun isShySide(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "nazar chura", "awkward", "side mein dekh", "dekh nahi pa rahi",
+            "dekh nahi pa raha", "sharmili",
+        ),
+    )
+}
+
+/** Coy soft compliments. */
+object CoyChatDetector {
+    fun isCoy(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "coy", "naram muskurahat", "soft si muskurahat",
+            "sharmili muskurahat", "kitni pyaari lag rahi",
+            "kitni pyari lag rahi",
+        ),
+    )
+}
+
+/** Happy approach: paas aana, aa gayi, excited greeting. */
+object BounceChatDetector {
+    fun isBounce(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "paas aa jao", "idhar aao", "aa gayi main", "aa gaya main",
+            "khushi se aa", "milne aa", "excited hoon milne",
+        ),
+        listOf("🤗"),
+    )
+}
+
+/** Dance / party mood. */
+object DanceChatDetector {
+    fun isDance(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "dance", "nacho", "nachna", "naach", "gaana bajao",
+            "party mood", "नाच",
+        ),
+        listOf("💃", "🕺"),
+    )
+}
+
+/** Demon confident teasing: shaitan, shararti. */
+object DemonChatDetector {
+    fun isDemon(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "shaitan", "shaitaan", "devil", "demon", "shararti",
+            "शैतान",
+        ),
+        listOf("😈"),
+    )
+}
+
+/** Romantic calm talk (the one the user labelled "Romantic"). */
+object RomanticChatDetector {
+    fun isRomantic(text: String): Boolean = ReactionMatch.matches(
+        text,
+        listOf(
+            "romantic", "romance", "pyaar bhari baatein", "romantic baat",
+            "dil ki baat", "romantic mood",
+        ),
+        listOf("💞"),
+    )
+}
+
+/** Rainy sad: rain + sad combination, or mood off. */
+object RainyChatDetector {
+    fun isRainy(text: String): Boolean {
+        if (ReactionMatch.matches(
+                text,
+                listOf(
+                    "baarish mein udaas", "rainy mood", "mood off",
+                    "baarish aur mood", "baarish mein mann",
+                ),
+            )
+        ) return true
+        val rain = ReactionMatch.matches(
+            text, listOf("baarish", "barish", "rain"), listOf("🌧️", "🌧"),
+        )
+        val sad = CryChatDetector.isCry(text) || SadCalmChatDetector.isSadCalm(text)
+        return rain && sad
     }
 }
