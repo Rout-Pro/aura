@@ -112,8 +112,10 @@ import java.util.Calendar
 // HOME — Capsule design (2026-07-10), liquid-glass revision. Deep navy-black
 // canvas; glass Iris pill + Browser pill + activity button in the frosted
 // header; ONE glass hero card carrying the greeting and display headline;
-// the Siri Orb as the only voice control; three compact Try Saying app
-// buttons; the flowing strip of the user's own apps (AppFlowStrip, back
+// the character Orb as the only voice control with one quiet rotating
+// command suggestion under it (the three big Try Saying cards were
+// removed in v22 at the user's request — they read oversized); the
+// flowing strip of the user's own apps (AppFlowStrip, back
 // at the user's request, built draw-phase-only so it cannot lag); health
 // banner in
 // a red tint when a core permission is broken. The frosted dock
@@ -167,7 +169,7 @@ internal fun orbHintText(sessionActive: Boolean): String =
     if (sessionActive) {
         "Tap the Orb to end the session"
     } else {
-        "Say a command, or tap a suggestion below"
+        "Say a command, or tap the suggestion below"
     }
 
 /** Re-checks the core permissions every time the screen resumes. */
@@ -334,7 +336,14 @@ fun AuraHomeScreen(
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val fit = homeScale(bodyHeightDp = maxHeight.value, widthDp = maxWidth.value)
-                val viewport = (maxHeight - 84.dp).coerceAtLeast(0.dp)
+                // v22: the inner column's minimum height is the FULL
+                // viewport. It used to be maxHeight - 84dp, which parked
+                // the disclaimer + dock-clearance spacer 84dp short of
+                // the screen bottom — the disclaimer sat half behind the
+                // floating dock and could not scroll clear of it. With
+                // the full height, SpaceBetween puts the disclaimer
+                // exactly one dock-clearance above the bottom edge.
+                val viewport = maxHeight
                 val homeScroll = rememberScrollState()
                 Column(modifier = Modifier.fillMaxSize().verticalScroll(homeScroll)) {
                     Column(
@@ -513,6 +522,13 @@ fun AuraHomeScreen(
                                     color = LiquidGlass.InkFaint,
                                     textAlign = TextAlign.Center,
                                 )
+                                // One quiet rotating example command —
+                                // the whole Try Saying job in a single
+                                // line (v22: the three big cards are
+                                // gone). Tap runs the example.
+                                if (!sessionActive) {
+                                    TrySayingLine(onPromptTap = onStartChat)
+                                }
                             }
                             // Real history beats example prompts: once the
                             // user has said anything, their last commands sit
@@ -528,34 +544,12 @@ fun AuraHomeScreen(
                             }
                         }
 
-                        // ── Try Saying: three fixed app buttons. A tap
-                        // selects the app, shows its example, and runs it.
-                        Column(
-                            // Tighter once real history is on screen, so the
-                            // talk pill stays in reach without scrolling.
-                            modifier = Modifier.fillMaxWidth().auraHomeEnter(3)
-                                .padding(vertical = if (recentCommands.isEmpty()) 12.dp else 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                "TRY SAYING",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 3.4.sp,
-                                ),
-                                color = LiquidGlass.InkFaint,
-                            )
-                            Spacer(Modifier.height(10.dp * fit))
-                            TrySayingApps(cs = cs, scale = fit, onPromptTap = onStartChat)
-                        }
-
                         // ── App flow: the user's own apps drifting past,
                         // tap to open; edge fades melt icons into the
                         // canvas at both ends of the strip.
                         Column(
-                            modifier = Modifier.fillMaxWidth().auraHomeEnter(4)
-                                .padding(top = 6.dp),
+                            modifier = Modifier.fillMaxWidth().auraHomeEnter(3)
+                                .padding(top = 14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
@@ -574,7 +568,7 @@ fun AuraHomeScreen(
                             )
                         }
 
-                        Column(modifier = Modifier.auraHomeEnter(5)) {
+                        Column(modifier = Modifier.auraHomeEnter(4)) {
                             // No quick chips, no Talk button (preview v2):
                             // the Orb is the only voice control on Home.
                             Spacer(Modifier.height(14.dp))
@@ -936,19 +930,19 @@ private fun HealthBanner(cs: CapsuleScheme, issue: String, onFix: () -> Unit) {
  * How much to grow or shrink the home body so it fills [bodyHeightDp] instead of leaving a gap
  * below the disclaimer on tall phones.
  * - Contract: 1.0 at the [HOME_DESIGN_HEIGHT_DP] the layout was drawn for; clamped to 0.8..1.3.
- * - Why the width cap: the Try Saying buttons share the row width, so a large scale on a narrow
- *   phone would crowd their icons and labels into each other.
+ * - Why the width cap: a large scale on a narrow phone would crowd the
+ *   Orb and app-flow tiles into the screen edges.
  */
 internal fun homeScale(bodyHeightDp: Float, widthDp: Float): Float =
     minOf(bodyHeightDp / HOME_DESIGN_HEIGHT_DP, widthDp / HOME_MIN_WIDTH_PER_SCALE_DP).coerceIn(0.8f, 1.3f)
 
 /**
- * Natural height of the home body (hero, Orb, Try Saying, app flow,
- * disclaimer) at scale 1. Raised from 600 when the app flow strip
- * returned (v18) so tall phones distribute space instead of inflating
- * the Orb and buttons past their preview sizes.
+ * Natural height of the home body (hero, Orb, app flow, disclaimer)
+ * at scale 1. Lowered from 690 in v22 when the three Try Saying cards
+ * (~110dp) were removed, so tall phones distribute the freed space
+ * instead of inflating the Orb past its preview size.
  */
-private const val HOME_DESIGN_HEIGHT_DP = 690f
+private const val HOME_DESIGN_HEIGHT_DP = 580f
 private const val HOME_MIN_WIDTH_PER_SCALE_DP = 250f
 
 /**
