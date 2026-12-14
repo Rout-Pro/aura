@@ -491,7 +491,7 @@ fun IrisOrbCharacter(
             ) {
                 val c = brushes.centre
                 val r = brushes.globeRadius
-                clipPath(Path().apply { addCircle(c, r, Path.Direction.CW) }) {
+                clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r)) }) {
                     drawLoveFace(
                         center = c,
                         radius = r,
@@ -529,7 +529,7 @@ fun IrisOrbCharacter(
                     AuraOrbState.SPEAKING -> ChibiMood.SPEAKING
                     AuraOrbState.IDLE, AuraOrbState.ERROR -> ChibiMood.DANCE
                 }
-                clipPath(Path().apply { addCircle(c, r, Path.Direction.CW) }) {
+                clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r)) }) {
                     drawDancingChibi(
                         center = c,
                         radius = r,
