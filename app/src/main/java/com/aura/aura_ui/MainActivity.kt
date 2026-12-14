@@ -610,6 +610,7 @@ class MainActivity : FragmentActivity() {
      * The single-activity app shell (Home · Agent · Activity · Settings) that replaced
      * both the auto-overlay entry and the old hand-rolled settings state machine.
      */
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     private fun showAppShell(
         startDestination: String = AuraRoutes.HOME,
         deepRoute: String? = null,
