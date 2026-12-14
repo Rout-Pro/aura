@@ -198,6 +198,9 @@ object OrbReaction {
     fun trigger(kind: ReactionKind, durationMs: Long = FunnyReaction.DURATION_MS) {
         _kind.value = kind
         if (kind == ReactionKind.FUNNY) FunnyReaction.markActive()
+        // Romantic reactions end with the soft original "ni ni~"
+        // sound (toggleable in Settings, respects BIG MUTE).
+        com.aura.aura_ui.voice.RomanticNiNiSound.onReaction(kind, durationMs)
         handler.removeCallbacks(turnOff)
         handler.postDelayed(turnOff, durationMs)
     }
