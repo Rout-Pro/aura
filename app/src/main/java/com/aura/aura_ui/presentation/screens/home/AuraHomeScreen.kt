@@ -38,6 +38,17 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -216,6 +227,7 @@ fun AuraHomeScreen(
     onOpenBrowser: () -> Unit,
     onFixHealth: () -> Unit,
     onOpenNotes: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
     runActive: Boolean = false,
 ) {
@@ -297,6 +309,10 @@ fun AuraHomeScreen(
     remember(context) { BrowserQuickLaunchStore.hydrate(context) }
     val browserQuickLaunch by BrowserQuickLaunchStore.enabled.collectAsStateWithLifecycle()
     var showBrowserSheet by rememberSaveable { mutableStateOf(false) } // rotation keeps the sheet
+    // v25 (user video): tapping the IRIS brand pill opens her profile
+    // panel; the + button opens in-app chat (type a message to Iris).
+    var showProfileSheet by rememberSaveable { mutableStateOf(false) }
+    var showChatSheet by rememberSaveable { mutableStateOf(false) }
     val onBrowserPillTap = {
         when (browserLaunchAction(browserQuickLaunch)) {
             BrowserLaunchAction.OPEN_DIRECTLY -> onOpenBrowser()
@@ -617,7 +633,7 @@ fun AuraHomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                HomeBrandPill(cs = cs, activeRun = runActive)
+                HomeBrandPill(cs = cs, activeRun = runActive, onClick = { showProfileSheet = true })
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -628,13 +644,56 @@ fun AuraHomeScreen(
                         onLongClick = { showBrowserSheet = true },
                     )
                     CircleIconButton(
-                        icon = Icons.Outlined.ShowChart,
-                        contentDescription = "Activity logs and traces",
+                        icon = Icons.Outlined.Add,
+                        contentDescription = "Chat with Iris",
                         cs = cs,
-                        onClick = onOpenActivity,
+                        onClick = { showChatSheet = true },
                     )
+                    // Dynamic status icon (v25): the header icon changes
+                    // with what Iris is doing — mic while listening,
+                    // search while thinking, computer while acting,
+                    // speaker while speaking, chart when idle.
+                    AnimatedContent(
+                        targetState = voiceStatus,
+                        label = "irisStatusIcon",
+                    ) { status ->
+                        CircleIconButton(
+                            icon = when (status) {
+                                AuraStatus.Listening -> Icons.Outlined.Mic
+                                AuraStatus.Thinking -> Icons.Outlined.Search
+                                AuraStatus.Acting, AuraStatus.Verifying ->
+                                    Icons.Outlined.Computer
+                                AuraStatus.Speaking -> Icons.Outlined.VolumeUp
+                                AuraStatus.Idle -> Icons.Outlined.ShowChart
+                            },
+                            contentDescription = "Activity logs and traces",
+                            cs = cs,
+                            onClick = onOpenActivity,
+                        )
+                    }
                 }
             }
+        }
+        if (showProfileSheet) {
+            IrisProfileSheet(
+                cs = cs,
+                ownerName = name,
+                statusText = orbStatusText,
+                onChat = { showProfileSheet = false; showChatSheet = true },
+                onSettings = { showProfileSheet = false; onOpenSettings() },
+                onActivity = { showProfileSheet = false; onOpenActivity() },
+                onDismiss = { showProfileSheet = false },
+            )
+        }
+        if (showChatSheet) {
+            IrisChatSheet(
+                cs = cs,
+                onSend = { text ->
+                    showChatSheet = false
+                    onStartChat(text)
+                },
+                onDismiss = { showChatSheet = false },
+            )
         }
         if (showBrowserSheet) {
             IrisBrowserSheet(
@@ -1064,9 +1123,11 @@ private fun greetingForHour(): String =
  * Browser pill and Activity button beside it.
  */
 @Composable
-private fun HomeBrandPill(cs: CapsuleScheme, activeRun: Boolean) {
+private fun HomeBrandPill(cs: CapsuleScheme, activeRun: Boolean, onClick: () -> Unit = {}) {
     Box(
-        modifier = Modifier.height(43.dp).liquidGlass(Capsule.ShapePill, strong = true),
+        modifier = Modifier.height(43.dp)
+            .liquidGlass(Capsule.ShapePill, strong = true)
+            .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -1152,6 +1213,112 @@ private fun TodayAtGlanceCard() {
                 style = MaterialTheme.typography.bodySmall,
                 color = LiquidGlass.InkFaint,
             )
+        }
+    }
+}
+
+/** v25: IRIS brand-pill tap — her profile panel (Orb, owner, shortcuts). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun IrisProfileSheet(
+    cs: CapsuleScheme,
+    ownerName: String?,
+    statusText: String,
+    onChat: () -> Unit,
+    onSettings: () -> Unit,
+    onActivity: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = LiquidGlass.Sheet,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 22.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AuraLogoAvatar(size = 64.dp)
+            AuraWordmark(color = cs.ink, fontSize = 26.sp)
+            Text(
+                text = ownerName?.let { "Your assistant, $it" } ?: "Your phone, hands-free.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.ink.copy(alpha = 0.7f),
+            )
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.ink.copy(alpha = 0.55f),
+            )
+            Button(onClick = onChat, modifier = Modifier.fillMaxWidth()) {
+                Text("Chat with Iris")
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(onClick = onSettings, modifier = Modifier.weight(1f)) {
+                    Text("Settings")
+                }
+                TextButton(onClick = onActivity, modifier = Modifier.weight(1f)) {
+                    Text("Activity")
+                }
+            }
+        }
+    }
+}
+
+/** v25: + button — type a message to Iris inside the app. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun IrisChatSheet(
+    cs: CapsuleScheme,
+    onSend: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var text by rememberSaveable { mutableStateOf("") }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = LiquidGlass.Sheet,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 22.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Chat with Iris",
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 21.sp,
+                ),
+                color = cs.ink,
+            )
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Type a message for Iris…") },
+                minLines = 2,
+            )
+            Button(
+                onClick = { if (text.isNotBlank()) onSend(text.trim()) },
+                enabled = text.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text("Send to Iris")
+            }
         }
     }
 }
