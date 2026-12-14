@@ -21,6 +21,9 @@ import java.util.concurrent.TimeUnit
 /** The user's configured agent brain: which endpoint, which key, which model. */
 data class Brain(val endpoint: LlmEndpoint, val apiKey: String, val modelId: String)
 
+/** One turn of a multi-turn chat (Chat Hub, v26). Role is "user" or "assistant". */
+data class BrainChatTurn(val role: String, val text: String)
+
 /**
  * Resolves and calls the AGENT'S OWN brain over plain OpenAI-compatible `/chat/completions` —
  * no Koog, no MCP, no tools, no ledger, no wake-lock.
@@ -65,10 +68,60 @@ object BrainChat {
             !com.aura.aura_ui.agent.llm.LocalAddressValidator.isLocalHost(parsed.host)
     }
 
+    /**
+     * Multi-turn chat for the Chat Hub (v26): system persona + history +
+     * the new user turn, optionally with one photo as a data URL
+     * (OpenAI-compatible image_url part — vision models read it, text-only
+     * models reject it and the caller says so honestly).
+     */
+    suspend fun completeConversation(
+        brain: Brain,
+        systemPrompt: String,
+        history: List<BrainChatTurn>,
+        userText: String,
+        imageDataUrl: String? = null,
+        temperature: Double = 0.7,
+        httpClient: OkHttpClient = defaultClient(60),
+    ): String? {
+        val messages = JSONArray()
+        if (systemPrompt.isNotBlank()) {
+            messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
+        }
+        history.takeLast(24).forEach { turn ->
+            if (turn.text.isNotBlank()) {
+                messages.put(JSONObject().put("role", turn.role).put("content", turn.text))
+            }
+        }
+        val userContent: Any = if (imageDataUrl != null) {
+            JSONArray()
+                .put(JSONObject().put("type", "text").put("text", userText))
+                .put(
+                    JSONObject().put("type", "image_url")
+                        .put("image_url", JSONObject().put("url", imageDataUrl)),
+                )
+        } else {
+            userText
+        }
+        messages.put(JSONObject().put("role", "user").put("content", userContent))
+        return execute(brain, messages, temperature, httpClient)
+    }
+
     /** One chat/completions turn. Returns the assistant text, or null on any failure. */
     suspend fun complete(
         brain: Brain,
         prompt: String,
+        temperature: Double,
+        httpClient: OkHttpClient,
+    ): String? = execute(
+        brain,
+        JSONArray().put(JSONObject().apply { put("role", "user"); put("content", prompt) }),
+        temperature,
+        httpClient,
+    )
+
+    private suspend fun execute(
+        brain: Brain,
+        messages: JSONArray,
         temperature: Double,
         httpClient: OkHttpClient,
     ): String? = withContext(Dispatchers.IO) {
@@ -84,10 +137,7 @@ object BrainChat {
         }
         val body = JSONObject().apply {
             put("model", brain.modelId)
-            put(
-                "messages",
-                JSONArray().put(JSONObject().apply { put("role", "user"); put("content", prompt) }),
-            )
+            put("messages", messages)
             put("temperature", temperature)
             // Gemini thinks at its model default when no level is sent, which on 3.x can outlast
             // the lane's 15 s timeout. The agent lane already pins "low" (GeminiThinkingConfig).
@@ -101,7 +151,7 @@ object BrainChat {
             }
         }.toString()
         val startedAt = System.currentTimeMillis()
-        Log.i(TAG, "brain call → ${brain.endpoint.id}/${brain.modelId}, prompt ${prompt.length} chars")
+        Log.i(TAG, "brain call → ${brain.endpoint.id}/${brain.modelId}, ${messages.length()} messages")
         try {
             val builder = Request.Builder()
                 .url(url)
