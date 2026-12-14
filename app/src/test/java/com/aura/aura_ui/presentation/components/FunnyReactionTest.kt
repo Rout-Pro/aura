@@ -142,4 +142,36 @@ class FunnyReactionTest {
             }
         }
     }
+
+    @Test
+    fun `ni-ni sound only for romantic reactions when enabled and unmuted`() {
+        val romantic = listOf(
+            ReactionKind.LOVE, ReactionKind.ROSE,
+            ReactionKind.ROMANTIC, ReactionKind.ROMANTIC_TEASE,
+        )
+        for (kind in romantic) {
+            assertTrue(
+                com.aura.aura_ui.voice.RomanticNiNiSound
+                    .shouldPlay(kind, enabled = true, muted = false),
+            )
+            // Toggle off = silent.
+            assertFalse(
+                com.aura.aura_ui.voice.RomanticNiNiSound
+                    .shouldPlay(kind, enabled = false, muted = false),
+            )
+            // BIG MUTE = silent.
+            assertFalse(
+                com.aura.aura_ui.voice.RomanticNiNiSound
+                    .shouldPlay(kind, enabled = true, muted = true),
+            )
+        }
+        for (kind in ReactionKind.values()) {
+            if (kind !in romantic) {
+                assertFalse(
+                    com.aura.aura_ui.voice.RomanticNiNiSound
+                        .shouldPlay(kind, enabled = true, muted = false),
+                )
+            }
+        }
+    }
 }
