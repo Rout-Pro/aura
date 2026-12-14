@@ -52,7 +52,13 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.WavingHand
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -62,6 +68,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,6 +98,10 @@ import com.aura.aura_ui.agent.conversation.PersonaOwner
 import com.aura.aura_ui.agent.conversation.PersonaStyle
 import com.aura.aura_ui.data.preferences.VoicePreferences
 import com.aura.aura_ui.presentation.components.AuraLogoAvatar
+import com.aura.aura_ui.presentation.components.AuraOrbState
+import com.aura.aura_ui.presentation.components.IrisOrbCharacter
+import com.aura.aura_ui.services.AuraStatus
+import com.aura.aura_ui.services.VoiceStatusRegistry
 import com.aura.aura_ui.presentation.components.LiquidGlass
 import com.aura.aura_ui.presentation.components.frostedGlass
 import com.aura.aura_ui.presentation.components.liquidGlass
@@ -231,6 +242,11 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
     var thinking by remember { mutableStateOf(false) }
     var showAttach by remember { mutableStateOf(false) }
     var showClear by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var showProfile by remember { mutableStateOf(false) }
+    val voiceStatus by VoiceStatusRegistry.status.collectAsState()
+    val voiceLevel = VoiceStatusRegistry.audioLevel.collectAsState()
     var recording by remember { mutableStateOf(false) }
     var recordSeconds by remember { mutableIntStateOf(0) }
     var playingId by remember { mutableStateOf<Long?>(null) }
@@ -483,24 +499,129 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         modifier = Modifier.fillMaxSize().background(LiquidGlass.Bg)
             .statusBarsPadding().imePadding(),
     ) {
-        // ── Header ───────────────────────────────────────────────────────
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // ── Header (marked layout): round search button left, the
+        // living character Orb centre, round profile button right —
+        // black minimal frosted liquid glass, Iris's own design.
+        // The Orb's animation follows what Iris is really doing:
+        // listening / thinking / speaking / working / searching / idle.
+        val hubState = when {
+            recording || voiceStatus == AuraStatus.Listening -> HubOrbState.LISTENING
+            thinking || voiceStatus == AuraStatus.Thinking -> HubOrbState.THINKING
+            playingId != null || voiceStatus == AuraStatus.Speaking -> HubOrbState.SPEAKING
+            voiceStatus == AuraStatus.Acting || voiceStatus == AuraStatus.Verifying ->
+                HubOrbState.WORKING
+            showSearch && searchQuery.isNotBlank() -> HubOrbState.SEARCHING
+            else -> HubOrbState.IDLE
+        }
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
-            CircleBtn(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
-            Spacer(Modifier.width(10.dp))
-            AuraLogoAvatar(size = 38.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("IRIS", color = LiquidGlass.Ink, fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            CircleBtn(
+                if (showSearch) Icons.Outlined.Close else Icons.Outlined.Search,
+                "Search in chat",
+                modifier = Modifier.align(Alignment.CenterStart),
+            ) {
+                showSearch = !showSearch
+                if (!showSearch) searchQuery = ""
+            }
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(contentAlignment = Alignment.BottomEnd) {
+                    IrisOrbCharacter(
+                        state = when (hubState) {
+                            HubOrbState.LISTENING -> AuraOrbState.LISTENING
+                            HubOrbState.THINKING, HubOrbState.WORKING,
+                            HubOrbState.SEARCHING -> AuraOrbState.PROCESSING
+                            HubOrbState.SPEAKING -> AuraOrbState.SPEAKING
+                            HubOrbState.IDLE -> AuraOrbState.IDLE
+                        },
+                        level = voiceLevel,
+                        persona = style,
+                        onTap = { },
+                        size = 58.dp,
+                    )
+                    // Small state badge: mic / thinking / speaker /
+                    // computer / search / wave — the real current state.
+                    Box(
+                        Modifier.size(22.dp).clip(CircleShape)
+                            .background(Color(0xFF141A2A))
+                            .border(1.dp, Color(0x47FFFFFF), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            when (hubState) {
+                                HubOrbState.LISTENING -> Icons.Outlined.Mic
+                                HubOrbState.THINKING -> Icons.Outlined.Psychology
+                                HubOrbState.SPEAKING -> Icons.Outlined.VolumeUp
+                                HubOrbState.WORKING -> Icons.Outlined.Computer
+                                HubOrbState.SEARCHING -> Icons.Outlined.Search
+                                HubOrbState.IDLE -> Icons.Outlined.WavingHand
+                            },
+                            contentDescription = hubState.label,
+                            tint = LiquidGlass.Ink,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
                 Text(
-                    if (thinking) "Typing…" else modeLabel(style),
-                    color = LiquidGlass.InkFaint, fontSize = 12.sp,
+                    if (hubState == HubOrbState.IDLE) "IRIS · ${modeLabel(style)}"
+                    else hubState.label,
+                    color = LiquidGlass.InkFaint, fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
                 )
             }
-            CircleBtn(Icons.Outlined.DeleteOutline, "Clear chat") { showClear = true }
+            CircleBtn(
+                Icons.Outlined.Groups, "Profile",
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) { showProfile = true }
+        }
+
+        // ── In-chat search ───────────────────────────────────────────────
+        if (showSearch) {
+            val matches = if (searchQuery.isBlank()) 0 else messages.count {
+                it.text.contains(searchQuery, ignoreCase = true) ||
+                    (it.name?.contains(searchQuery, ignoreCase = true) == true)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .frostedGlass(RoundedCornerShape(28.dp))
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.Search, contentDescription = null,
+                    tint = LiquidGlass.InkFaint, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(10.dp))
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = { q ->
+                        searchQuery = q
+                        val idx = messages.indexOfFirst {
+                            q.isNotBlank() && (it.text.contains(q, ignoreCase = true) ||
+                                it.name?.contains(q, ignoreCase = true) == true)
+                        }
+                        if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
+                    },
+                    modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                    textStyle = TextStyle(color = LiquidGlass.Ink, fontSize = 15.sp),
+                    cursorBrush = SolidColor(LiquidGlass.AccentGreen),
+                    singleLine = true,
+                    decorationBox = { inner ->
+                        if (searchQuery.isEmpty()) {
+                            Text("Search in chat", color = LiquidGlass.InkFaint, fontSize = 15.sp)
+                        }
+                        inner()
+                    },
+                )
+                if (searchQuery.isNotBlank()) {
+                    Text(
+                        if (matches == 0) "No matches" else "$matches found",
+                        color = LiquidGlass.InkFaint, fontSize = 12.sp,
+                    )
+                }
+            }
         }
 
         // ── Messages ─────────────────────────────────────────────────────
@@ -534,6 +655,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                 ChatBubble(
                     msg = msg,
                     playing = playingId == msg.id,
+                    highlight = if (showSearch) searchQuery else "",
                     onPlayVoice = {
                         if (playingId == msg.id) {
                             runCatching { playerRef[0]?.stop() }
@@ -686,6 +808,36 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         }
     }
 
+    if (showProfile) {
+        AlertDialog(
+            onDismissRequest = { showProfile = false },
+            title = { Text("Iris") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(modeLabel(style), fontWeight = FontWeight.SemiBold)
+                    Text(
+                        PersonaOwner.get(context)?.let { "Your assistant, $it." }
+                            ?: "Your phone, hands-free.",
+                    )
+                    Text(
+                        "Chat, photos, files, voice notes and video edit — all here. " +
+                            "Replies use your own API key from Agent → Brain.",
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showProfile = false; onBack() }) {
+                    Text("Back to Home")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProfile = false; showClear = true }) {
+                    Text("Clear chat")
+                }
+            },
+        )
+    }
+
     if (showClear) {
         AlertDialog(
             onDismissRequest = { showClear = false },
@@ -706,14 +858,25 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
 }
 
 @Composable
+private enum class HubOrbState(val label: String) {
+    IDLE("Wake up, Iris"),
+    LISTENING("Listening…"),
+    THINKING("Thinking…"),
+    SPEAKING("Speaking…"),
+    WORKING("Working…"),
+    SEARCHING("Searching…"),
+}
+
+@Composable
 private fun CircleBtn(
     icon: ImageVector,
     description: String,
     filled: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Box(
-        modifier = Modifier.size(42.dp).clip(CircleShape)
+        modifier = modifier.size(42.dp).clip(CircleShape)
             .then(
                 if (filled) Modifier.background(LiquidGlass.AccentGreen)
                 else Modifier.liquidGlass(CircleShape, strong = true),
@@ -747,6 +910,7 @@ private fun AttachRow(icon: ImageVector, label: String, onClick: () -> Unit) {
 private fun ChatBubble(
     msg: ChatMsg,
     playing: Boolean,
+    highlight: String = "",
     onPlayVoice: () -> Unit,
     onOpenVideo: () -> Unit,
 ) {
@@ -857,8 +1021,13 @@ private fun ChatBubble(
                     }
                 }
                 ChatKind.TEXT -> {
-                    Text(msg.text, color = LiquidGlass.Ink, fontSize = 14.5.sp,
-                        lineHeight = 20.sp)
+                    val matched = highlight.isNotBlank() &&
+                        msg.text.contains(highlight, ignoreCase = true)
+                    Text(
+                        msg.text,
+                        color = if (matched) Color(0xFFFFD166) else LiquidGlass.Ink,
+                        fontSize = 14.5.sp, lineHeight = 20.sp,
+                    )
                 }
             }
             Spacer(Modifier.height(4.dp))
