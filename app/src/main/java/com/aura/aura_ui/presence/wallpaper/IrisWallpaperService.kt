@@ -94,6 +94,7 @@ class IrisWallpaperService : WallpaperService() {
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
+            setTouchEventsEnabled(true)
             runCatching {
                 registerReceiver(
                     screenReceiver,
@@ -109,6 +110,16 @@ class IrisWallpaperService : WallpaperService() {
             stopLoop()
             runCatching { unregisterReceiver(screenReceiver) }
             super.onDestroy()
+        }
+
+        override fun onTouchEvent(event: android.view.MotionEvent) {
+            if (event.action == android.view.MotionEvent.ACTION_DOWN &&
+                WallpaperSetup.tapReaction(applicationContext)
+            ) {
+                tapAtMs = System.currentTimeMillis()
+                if (visible && screenOn) drawFrame()
+            }
+            super.onTouchEvent(event)
         }
 
         override fun onVisibilityChanged(visible: Boolean) {
@@ -317,6 +328,7 @@ class IrisWallpaperService : WallpaperService() {
             )
         }
 
+        private var tapAtMs = 0L
         private var fullBitmap: Bitmap? = null
         private var fullBitmapCustom: Boolean? = null
 
@@ -380,14 +392,57 @@ class IrisWallpaperService : WallpaperService() {
             val scale = (h.toFloat() / bmp.height) * breathe
             val dw = bmp.width * scale
             val dh = bmp.height * scale
+            val dest = RectF(
+                cx - dw / 2f, bob + (h - dh) / 2f,
+                cx + dw / 2f, bob + (h + dh) / 2f,
+            )
+            val part = WallpaperSetup.wigglePart(applicationContext)
+            val intensity = WallpaperSetup.wiggleIntensity(applicationContext)
+            val speed = WallpaperSetup.wiggleSpeed(applicationContext)
+            val tapAge = (System.currentTimeMillis() - tapAtMs) / 1000f
+            val tapBoost = if (tapAge in 0f..1.6f) (1.6f - tapAge) / 1.6f else 0f
+            val wiggle = sin(t * 3.2f * speed) * intensity * (1f + tapBoost * 1.6f)
             canvas.save()
             canvas.rotate(sin(t * 0.9f) * 0.6f, cx, h * 0.5f)
-            canvas.drawBitmap(
-                bmp, null,
-                RectF(cx - dw / 2f, bob + (h - dh) / 2f, cx + dw / 2f, bob + (h + dh) / 2f),
-                paint,
-            )
+            if (part == WigglePart.WHOLE) {
+                canvas.rotate(wiggle * 2.4f, cx, h * 0.72f)
+                canvas.drawBitmap(bmp, null, dest, paint)
+            } else {
+                canvas.drawBitmap(bmp, null, dest, paint)
+                // Region wiggle: redraw the chosen band offset by the
+                // wiggle. Hair = top band, Face = upper-middle, Hand =
+                // side band. Approximate regions, said honestly in UI.
+                val (topFrac, bottomFrac, leftFrac, rightFrac) = when (part) {
+                    WigglePart.HAIR -> floatArrayOf(0f, 0.34f, 0.08f, 0.92f)
+                    WigglePart.FACE -> floatArrayOf(0.10f, 0.34f, 0.30f, 0.70f)
+                    WigglePart.HAND -> floatArrayOf(0.38f, 0.72f, 0.58f, 1f)
+                    WigglePart.WHOLE -> floatArrayOf(0f, 1f, 0f, 1f)
+                }
+                val region = RectF(
+                    dest.left + dw * leftFrac, dest.top + dh * topFrac,
+                    dest.left + dw * rightFrac, dest.top + dh * bottomFrac,
+                )
+                canvas.save()
+                canvas.clipRect(region)
+                canvas.translate(wiggle * w * 0.012f, 0f)
+                canvas.drawBitmap(bmp, null, dest, paint)
+                canvas.restore()
+            }
             canvas.restore()
+            if (tapBoost > 0f) {
+                // Tap reaction: heart burst + blush glow.
+                for (i in 0 until 10) {
+                    val a = i * (2f * Math.PI.toFloat() / 10f)
+                    val dist = (1f - tapBoost) * w * 0.34f + w * 0.06f
+                    drawHeart(
+                        canvas,
+                        cx + cos(a) * dist,
+                        h * 0.42f + sin(a) * dist * 0.7f - tapBoost * h * 0.05f,
+                        w * 0.02f,
+                        Color.argb((tapBoost * 230).toInt(), 255, 111, 174),
+                    )
+                }
+            }
             // Floating hearts.
             for (i in 0 until 9) {
                 val phase = i * 1.13f
