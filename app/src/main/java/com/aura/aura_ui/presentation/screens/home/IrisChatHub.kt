@@ -264,6 +264,10 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
     fun persist(next: List<ChatMsg>) {
         messages = next
         ChatHubStore.save(context, next)
+        // Funny chat -> dancing chibi reaction in the Orb (v27).
+        next.lastOrNull()?.text?.let {
+            com.aura.aura_ui.presentation.components.FunnyReaction.triggerIfFunny(it)
+        }
     }
 
     fun append(msg: ChatMsg): List<ChatMsg> {
@@ -508,6 +512,8 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         // black minimal frosted liquid glass, Iris's own design.
         // The Orb's animation follows what Iris is really doing:
         // listening / thinking / speaking / working / searching / idle.
+        val funnyReaction by com.aura.aura_ui.presentation.components
+            .FunnyReaction.active.collectAsState()
         val hubState = when {
             recording || voiceStatus == AuraStatus.Listening -> HubOrbState.LISTENING
             thinking || voiceStatus == AuraStatus.Thinking -> HubOrbState.THINKING
@@ -544,7 +550,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                     // inside the Orb, her upper half rising out of the
                     // frosted circle, as marked. State shows in the
                     // ring around her and the badge below.
-                    ChatCharacterOrb(state = hubState)
+                    ChatCharacterOrb(state = hubState, funny = funnyReaction)
                     // Small state badge: mic / thinking / speaker /
                     // computer / search / wave — the real current state.
                     Box(
@@ -569,8 +575,11 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                     }
                 }
                 Text(
-                    if (hubState == HubOrbState.IDLE) "IRIS · ${modeLabel(style)}"
-                    else hubState.label,
+                    when {
+                        funnyReaction -> "Funny reaction!"
+                        hubState == HubOrbState.IDLE -> "IRIS · ${modeLabel(style)}"
+                        else -> hubState.label
+                    },
                     color = LiquidGlass.InkFaint, fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -861,17 +870,19 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
 }
 
 /**
- * Chat Hub character (v27) — Iris's own original cat-hat chibi
- * (blonde hair, green eyes, black cat hat, red bow, tail, paw dance;
- * inspired by a reference the user shared, no copied artwork)
- * half-peeking out of a frosted circle in the header. She bobs and
- * tilts gently; the REAL hub state shows
+ * Chat Hub character (v27) — normally the user's character girl
+ * photo half-peeking out of a frosted circle in the header; when the
+ * chat turns funny, Iris's own original cat-hat chibi (blonde hair,
+ * green eyes, black cat hat, red bow, tail, paw dance, morphing neon
+ * colours; inspired by a reference the user shared, no copied
+ * artwork) dances inside the Orb as a reaction for a few seconds.
+ * She bobs and tilts gently; the REAL hub state shows
  * around her — green listening rings, thinking dots, a rotating search
  * arc, a working pulse ring, speaking waveform bars — plus the badge
  * and label under the Orb.
  */
 @Composable
-private fun ChatCharacterOrb(state: HubOrbState) {
+private fun ChatCharacterOrb(state: HubOrbState, funny: Boolean) {
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "chatOrb")
     val t by transition.animateFloat(
         initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
@@ -894,7 +905,7 @@ private fun ChatCharacterOrb(state: HubOrbState) {
         HubOrbState.LISTENING -> 1.5f
         else -> kotlin.math.sin(t * 0.7f) * 1.2f
     }
-    val ringColor = when (state) {
+    val ringColor = if (funny) Color(0xFFFF5CA8) else when (state) {
         HubOrbState.LISTENING -> Color(0xFF2EE66B)
         HubOrbState.THINKING -> Color(0xFFB7A6FF)
         HubOrbState.SPEAKING -> Color(0xFFFF6FAE)
@@ -903,7 +914,7 @@ private fun ChatCharacterOrb(state: HubOrbState) {
         HubOrbState.IDLE -> Color(0x66FFFFFF)
     }
     Box(
-        Modifier.size(width = 72.dp, height = 62.dp),
+        Modifier.size(width = 76.dp, height = 66.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
         // Frosted circle she peeks out of.
@@ -915,7 +926,7 @@ private fun ChatCharacterOrb(state: HubOrbState) {
         // the photo, so nothing ever draws over her face).
         androidx.compose.foundation.Canvas(
             modifier = Modifier.align(Alignment.TopCenter)
-                .size(width = 72.dp, height = 62.dp),
+                .size(width = 76.dp, height = 66.dp),
         ) {
             val cx = size.width / 2f
             val cy = size.height * 0.47f
@@ -1016,45 +1027,50 @@ private fun ChatCharacterOrb(state: HubOrbState) {
                 }
             }
         }
-        // The cat-hat chibi herself (v27): original Canvas character
-        // doing her paw dance inside the circle; state ring/badge
-        // around her as before. No photo, nothing over her face.
-        androidx.compose.foundation.Canvas(
-            modifier = Modifier.align(Alignment.TopCenter)
-                .size(58.dp)
-                .graphicsLayer {
-                    translationY = bobDp * density
-                    rotationZ = tiltDeg
-                }
-                .clip(CircleShape)
-                .border(1.dp, Color(0x47FFFFFF), CircleShape),
-        ) {
-            drawRect(
-                brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                    colors = listOf(Color(0xFFFFF4FA), Color(0xFFE8F7E9)),
+        if (funny) {
+            // Funny reaction (v27): the cat-hat chibi dances inside
+            // the Orb — paw dance, morphing neon colours, high
+            // quality vector lines, smooth on the hub clock.
+            androidx.compose.foundation.Canvas(
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .size(62.dp)
+                    .graphicsLayer {
+                        translationY = bobDp * density
+                        rotationZ = tiltDeg
+                    }
+                    .clip(CircleShape)
+                    .border(1.dp, Color(0x47FFFFFF), CircleShape),
+            ) {
+                drawRect(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        colors = listOf(Color(0xFFFFF4FA), Color(0xFFE8F7E9)),
+                        center = center,
+                        radius = size.minDimension * 0.72f,
+                    ),
+                    size = size,
+                )
+                com.aura.aura_ui.presentation.components.drawCatChibi(
                     center = center,
-                    radius = size.minDimension * 0.72f,
-                ),
-                size = size,
-            )
-            com.aura.aura_ui.presentation.components.drawCatChibi(
-                center = center,
-                radius = size.minDimension * 0.48f,
-                phase = t,
-                mood = when (state) {
-                    HubOrbState.LISTENING ->
-                        com.aura.aura_ui.presentation.components.ChibiMood.LISTENING
-                    HubOrbState.THINKING ->
-                        com.aura.aura_ui.presentation.components.ChibiMood.THINKING
-                    HubOrbState.SPEAKING ->
-                        com.aura.aura_ui.presentation.components.ChibiMood.SPEAKING
-                    HubOrbState.SEARCHING ->
-                        com.aura.aura_ui.presentation.components.ChibiMood.SEARCHING
-                    HubOrbState.WORKING ->
-                        com.aura.aura_ui.presentation.components.ChibiMood.WORKING
-                    HubOrbState.IDLE ->
-                        com.aura.aura_ui.presentation.components.ChibiMood.DANCE
-                },
+                    radius = size.minDimension * 0.48f,
+                    phase = t * 1.6f,
+                    mood = com.aura.aura_ui.presentation.components.ChibiMood.DANCE,
+                )
+            }
+        } else {
+            // Normal state: the user's character girl photo inside
+            // the Orb, clean face crop, lossless, one circular clip.
+            Image(
+                painter = painterResource(R.drawable.iris_chat_character),
+                contentDescription = "Iris character",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .size(62.dp)
+                    .graphicsLayer {
+                        translationY = bobDp * density
+                        rotationZ = tiltDeg
+                    }
+                    .clip(CircleShape)
+                    .border(1.dp, Color(0x47FFFFFF), CircleShape),
             )
         }
     }
