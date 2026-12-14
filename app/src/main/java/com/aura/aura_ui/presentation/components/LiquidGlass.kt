@@ -160,44 +160,69 @@ fun Modifier.frostedGlass(shape: Shape = LiquidGlass.ShapePill): Modifier = this
     // 17% hairline is enough for the glass to read.
     .drawWithCache {
         val sheenBrush = Brush.verticalGradient(
-            colors = listOf(Color(0x1AFFFFFF), Color.Transparent),
+            colors = listOf(Color(0x2EFFFFFF), Color.Transparent),
             startY = 0f,
             endY = size.height * 0.42f,
         )
         onDrawBehind {
             drawRect(brush = sheenBrush)
             drawLine(
-                color = Color(0x40FFFFFF),
+                color = Color(0x66FFFFFF),
                 start = Offset(0f, 0.5f),
                 end = Offset(size.width, 0.5f),
                 strokeWidth = 1f,
             )
         }
     }
-    .border(1.dp, Color(0x2BFFFFFF), shape)
+    .border(1.dp, Color(0x47FFFFFF), shape)
 
 /**
- * Floating dock geometry — one place only. v22 shrank it to 54dp; v23
- * (approved preview) shrinks it again to a slim 46dp iOS-like floating
- * pill with wider side insets, hovering over the content, never an
- * oversized bar. The material stays the honest frosted glass above
- * (near-opaque deep-navy base + sheen + hairline): true backdrop blur
- * would re-rasterise scrolling content every frame and bring back the
- * scroll lag/ghosting v22 fixed, so content behind reads only as a
- * faint colour hint. AuraAppShell lays the dock out with these;
- * AuraScreenScaffold derives scroll clearance from them, so the two
- * can never drift apart and the last card never hides behind the dock.
+ * Floating dock geometry — one place only. v23 final design (user's
+ * "Ruby App Fixed Dock #06: Split Liquid Island (Zero-Clip)"): two
+ * frosted liquid-glass islands — a wide left pill (Home/Agent/MCP) and
+ * a separate round right pill (Settings alone) — 10dp apart, 60dp
+ * tall, 48dp tabs inside, fully round (999 radius). The selected tab
+ * expands to flex [SelectedFlex] and shows its label beside the icon;
+ * the rest are icon-only. Settings selected expands the right island
+ * the same way while the left pill shrinks.
+ *
+ * Material honesty: the design asks for backdrop blur 28 + saturation.
+ * Compose has no backdrop blur; a capture-and-blur backdrop would
+ * re-rasterise scrolling content every frame and bring back the scroll
+ * lag/ghosting fixed in v22. So the islands use the frosted material
+ * above (near-opaque base + sheen/inset highlight + hairline border +
+ * drop shadow) tuned to read as the same glass, static drawing only.
+ * AuraAppShell lays the dock out with these; AuraScreenScaffold derives
+ * scroll clearance from them, so the last card never hides behind it.
  */
 object DockGeometry {
-    /** Gap from each screen edge — the dock never spans full width. */
-    val SideMargin: Dp = 34.dp
+    /** Gap from each screen edge. */
+    val SideMargin: Dp = 16.dp
     /** Gap above the system navigation-bar inset. */
     val BottomMargin: Dp = 10.dp
-    val Height: Dp = 46.dp
-    /** Inner padding around the tab row / selected pill. */
-    val InnerPadding: Dp = 3.dp
-    /** Selected pill height: capsule minus inner padding top+bottom. */
+    val Height: Dp = 60.dp
+    /** Inner padding around the tab row inside each island. */
+    val InnerPadding: Dp = 6.dp
+    /** Tab height inside an island: 60 - 6 - 6 = 48dp. */
     val PillHeight: Dp = Height - InnerPadding * 2
+    /** Gap between the left island and the Settings island. */
+    val IslandGap: Dp = 10.dp
+    /** Selected tab flex; unselected tabs are flex 1. */
+    const val SelectedFlex: Float = 2.35f
+    const val UnselectedFlex: Float = 1f
+    /** Unselected tab width; the selected tab is this × [SelectedFlex]. */
+    val TabUnit: Dp = 48.dp
+
+    /**
+     * Design dock width (dp): both islands' padding + gap + all four
+     * tab flexes at [TabUnit] = 24 + 10 + 5.35×48 = 290.8dp. At this
+     * width the unselected Settings island is exactly 60×60 round.
+     * Narrower screens scale the unit down (see islandWidths), wider
+     * screens centre the dock at design width instead of stretching.
+     */
+    val DesignWidth: Float =
+        InnerPadding.value * 4 + IslandGap.value +
+            TabUnit.value * (SelectedFlex + UnselectedFlex * 3)
     /**
      * Breathing room between the dock's top edge and scrolled content.
      * 24dp since v22: at 18 the Home disclaimer still read as tucked
@@ -208,6 +233,37 @@ object DockGeometry {
     /** Total bottom space screens reserve: inset + margin + dock + gap. */
     fun clearanceFor(navBarBottom: Dp): Dp =
         navBarBottom + BottomMargin + Height + ClearanceGap
+
+    fun flexFor(selected: Boolean): Float =
+        if (selected) SelectedFlex else UnselectedFlex
+
+    /**
+     * Zero-clip island widths for a dock of [totalWidth] (dp values as
+     * floats): the two islands plus [IslandGap] always sum exactly to
+     * [totalWidth], whatever the animated flexes are mid-spring, because
+     * the tab unit is normalised by the flex sum. [flexes] are the four
+     * tab flexes in order Home, Agent, MCP, Settings.
+     *
+     * @return left island width to right island width, in dp.
+     */
+    fun islandWidths(totalWidth: Float, flexes: List<Float>): Pair<Float, Float> {
+        val gap = IslandGap.value
+        val padding = InnerPadding.value * 2
+        val sum = flexes.sum().coerceAtLeast(0.01f)
+        val unit = (totalWidth - gap - padding * 2).coerceAtLeast(0f) / sum
+        val left = padding + unit * flexes.take(3).sum()
+        val right = padding + unit * (flexes.getOrNull(3) ?: UnselectedFlex)
+        return left to right
+    }
+
+    /** One tab's width (dp) inside its island for the given flexes. */
+    fun tabWidth(totalWidth: Float, flexes: List<Float>, index: Int): Float {
+        val gap = IslandGap.value
+        val padding = InnerPadding.value * 2
+        val sum = flexes.sum().coerceAtLeast(0.01f)
+        val unit = (totalWidth - gap - padding * 2).coerceAtLeast(0f) / sum
+        return unit * (flexes.getOrNull(index) ?: UnselectedFlex)
+    }
 }
 
 /**
