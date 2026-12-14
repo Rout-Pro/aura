@@ -4,6 +4,10 @@ import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import java.io.File
 
 /**
  * Iris v18 — live wallpaper setup helpers. Android only lets the user pick
@@ -14,14 +18,25 @@ import android.content.Intent
  */
 /** Wallpaper look chosen in Character & Wallpaper (v23). */
 enum class WallpaperStyle(val label: String, val blurb: String) {
+    LIVE_CHARACTER(
+        "Live Character",
+        "Tumhari bheji hui character poori lambai mein home screen par " +
+            "jeevant — naram bob, chamak, dil udte hue; sunte/bolte waqt " +
+            "react karti hai. Apni photo se badal bhi sakte ho.",
+    ),
+    ORB_CHARACTER(
+        "Orb Character",
+        "Orb wali ladki sheeshe ke gole mein — haath hilati, gehra blush, " +
+            "dil udte hue.",
+    ),
     SIRI_ORB(
         "Siri Orb",
         "Bada rang-biranga behta Orb — cyan, baingani, gulabi; sunte/bolte " +
             "waqt asal voice state par pulse karta hai.",
     ),
     CHARACTER(
-        "Character",
-        "Persona ke rang wala companion chehra, pehle jaisa.",
+        "Companion Face",
+        "Persona ke rang wala chhota companion chehra.",
     ),
 }
 
@@ -37,7 +52,7 @@ object WallpaperSetup {
                     .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .getString(KEY_STYLE, null) ?: "",
             )
-        }.getOrDefault(WallpaperStyle.SIRI_ORB)
+        }.getOrDefault(WallpaperStyle.LIVE_CHARACTER)
 
     fun setStyle(context: Context, style: WallpaperStyle) {
         context.applicationContext
@@ -73,4 +88,46 @@ object WallpaperSetup {
         }
         return runCatching { app.startActivity(general); true }.getOrDefault(false)
     }
+
+    // ── Custom character photo (v24) ────────────────────────────────────
+    // The user can give his own live-character photo; it is copied into
+    // app-private storage (never uploaded) and the wallpaper draws it
+    // inside the glass globe instead of the bundled character. Removing
+    // it falls back to the approved Orb girl.
+
+    private fun customPhotoFile(context: Context): File =
+        File(context.applicationContext.filesDir, "wallpaper_character_photo")
+
+    fun hasCustomPhoto(context: Context): Boolean =
+        runCatching { customPhotoFile(context).length() > 0 }.getOrDefault(false)
+
+    /** Copy [uri] into private storage. True only when bytes landed. */
+    fun saveCustomPhoto(context: Context, uri: Uri): Boolean = runCatching {
+        val app = context.applicationContext
+        val input = app.contentResolver.openInputStream(uri) ?: return false
+        input.use { stream ->
+            customPhotoFile(app).outputStream().use { out -> stream.copyTo(out) }
+        }
+        hasCustomPhoto(app) && loadCustomPhoto(app) != null
+    }.getOrDefault(false)
+
+    fun clearCustomPhoto(context: Context) {
+        runCatching { customPhotoFile(context).delete() }
+    }
+
+    /** Downsampled decode (max ~900px) so the wallpaper stays light. */
+    fun loadCustomPhoto(context: Context): Bitmap? = runCatching {
+        val file = customPhotoFile(context)
+        if (!file.exists() || file.length() == 0L) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sample = 1
+        while (bounds.outWidth / sample > 900 || bounds.outHeight / sample > 900) {
+            sample *= 2
+        }
+        BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample },
+        )
+    }.getOrNull()
 }
