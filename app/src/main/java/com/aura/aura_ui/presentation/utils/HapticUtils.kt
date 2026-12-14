@@ -96,7 +96,7 @@ object HapticUtils {
             HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
         )
     }
-    
+
     /**
      * Perform medium haptic feedback for button presses
      */
@@ -107,7 +107,7 @@ object HapticUtils {
             HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
         )
     }
-    
+
     /**
      * Perform heavy haptic feedback for important actions
      */
@@ -118,14 +118,14 @@ object HapticUtils {
             HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
         )
     }
-    
+
     /**
      * Perform success haptic pattern
      */
     fun performSuccessHaptic(context: Context) {
         if (!enabled()) return
         val vibrator = getVibrator(context) ?: return
-        
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             vibrator.vibrate(
                 VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
@@ -135,14 +135,14 @@ object HapticUtils {
             vibrator.vibrate(50)
         }
     }
-    
+
     /**
      * Perform error haptic pattern (double vibration)
      */
     fun performErrorHaptic(context: Context) {
         if (!enabled()) return
         val vibrator = getVibrator(context) ?: return
-        
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val pattern = longArrayOf(0, 100, 100, 100)
             vibrator.vibrate(
@@ -153,14 +153,14 @@ object HapticUtils {
             vibrator.vibrate(longArrayOf(0, 100, 100, 100), -1)
         }
     }
-    
+
     /**
      * Perform notification haptic
      */
     fun performNotificationHaptic(context: Context) {
         if (!enabled()) return
         val vibrator = getVibrator(context) ?: return
-        
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             vibrator.vibrate(
                 VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
@@ -174,7 +174,7 @@ object HapticUtils {
             vibrator.vibrate(100)
         }
     }
-    
+
     /**
      * Perform the overlay-open haptic — a crisp double-attack then a
      * decaying tail. Uses the sharp
@@ -216,7 +216,7 @@ object HapticUtils {
     fun performRecordingStartHaptic(context: Context) {
         if (!enabled()) return
         val vibrator = getVibrator(context) ?: return
-        
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             vibrator.vibrate(
                 VibrationEffect.createOneShot(75, VibrationEffect.DEFAULT_AMPLITUDE)
@@ -226,14 +226,14 @@ object HapticUtils {
             vibrator.vibrate(75)
         }
     }
-    
+
     /**
      * Perform recording stop haptic (double tap pattern)
      */
     fun performRecordingStopHaptic(context: Context) {
         if (!enabled()) return
         val vibrator = getVibrator(context) ?: return
-        
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val pattern = longArrayOf(0, 50, 50, 50)
             vibrator.vibrate(
@@ -244,7 +244,7 @@ object HapticUtils {
             vibrator.vibrate(longArrayOf(0, 50, 50, 50), -1)
         }
     }
-    
+
     private fun getVibrator(context: Context): Vibrator? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -278,7 +278,7 @@ enum class AuraHapticType {
 fun rememberHapticFeedback(): (AuraHapticType) -> Unit {
     val view = LocalView.current
     val hapticFeedback = LocalHapticFeedback.current
-    
+
     return { type ->
         if (ThemeManager.enableHapticFeedback.value) when (type) {
             AuraHapticType.LIGHT -> hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
