@@ -87,8 +87,22 @@ object AuraFeatureCatalog {
         AuraFeature(
             "live_wallpaper", "Live Wallpaper",
             listOf("live wallpaper", "wallpaper", "home screen companion"),
-            "Home screen par jeevant Orb companion — persona ke rang mein, listening/speaking par animation badalta hai, screen band hote hi ruk jata hai taaki battery bache.",
-            "Agent tab → Character & Wallpaper → Set Iris live wallpaper; Android ke picker mein Set wallpaper dabana padta hai, Iris khud set nahi kar sakti.",
+            "Home screen par bada rang-biranga behta Siri-jaisa Orb (cyan/baingani/gulabi) — shaant haalat mein naram behta hai, sunte/bolte waqt asal voice state par pulse karta hai, screen band hote hi ruk jata hai. Character wallpaper wala purana andaaz bhi chun sakte ho.",
+            "Agent tab → Character & Wallpaper → wallpaper style chuno (Siri Orb ya Character) → Set Iris live wallpaper; Android ke picker mein Set wallpaper dabana padta hai, Iris khud set nahi kar sakti.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "r2_companion", "R2 Companion (Gaming)",
+            listOf("r2 companion", "r2 command", "gaming companion", "r2 mode", "game companion"),
+            "Game ke dauraan squad voice chat ke liye companion mode: tum \"R2, usko bol medkit de\" bolo ya text bar mein likho, Iris apne sweet Hinglish andaaz mein squad ko bolti hai — R2 shabd aur ok/theek hai kabhi nahi bolti. Mood (Sweet/Nakhre/Shy/Teasing), Lovely Sweet voice (Sexy Style option), sweetness/speed slider, ek-tap cue pads aur Big Mute. Bolte waqt mic band rehta hai (echo lock) taaki apni awaaz khud na sune. Koi poochhe tu AI hai to sach batati hai, asli ladki hone ka jhooth kabhi nahi.",
+            "Agent tab → R2 Companion. Screen khuli rakho, phir \"R2\" bolkar ishara do, ya neeche text bar mein likhkar Send dabao.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "listening_range", "Listening Range",
+            listOf("listening range", "door se sunna", "mic sensitivity", "across the room", "sunne ki range"),
+            "Iris kitni door se sune: Near (~1m), Room (~3m) ya Across the room (~6m), mic sensitivity slider ke saath. Asal asar: door wale mode mein awaaz pehchanne ki seema neeche hoti hai, pause par zyada der rukti hai aur wake word aasaani se jagta hai. Android mic ka gain badhane nahi deta, isliye shor bhare kamre mein paas aana hamesha behtar rahega — ye seema imaandaari se likhi hai.",
+            "Settings → Voice → Listening range. Choice save rehti hai.",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
