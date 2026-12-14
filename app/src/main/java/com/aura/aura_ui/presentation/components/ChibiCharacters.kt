@@ -1276,3 +1276,200 @@ fun DrawScope.drawShockFace(
         }
     }
 }
+
+/**
+ * Angry reaction (v27): an original annoyed chibi in the Orb — pink
+ * hair, half-closed angry eyes under slanted brows, puffed pout,
+ * arms crossed with one palm raised in a firm "stop", anger vein
+ * pulsing on her head and little steam puffs. No obscene gesture,
+ * ever. Inspired by a reference the user shared; no copied artwork.
+ */
+fun DrawScope.drawAngryFace(
+    center: Offset,
+    radius: Float,
+    phase: Float,
+    reducedMotion: Boolean = false,
+) {
+    val p = if (reducedMotion) 1.0f else phase
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFFFE8EC), Color(0xFFFFC9D4), Color(0xFFF0A8BC)),
+            center = Offset(center.x, center.y - radius * 0.3f),
+            radius = radius * 1.3f,
+        ),
+        radius = radius, center = center,
+    )
+    val faceR = radius * 0.64f
+    val faceC = Offset(
+        center.x + sin(p * 6f) * radius * 0.008f,
+        center.y - radius * 0.10f,
+    )
+    val hair = Color(0xFFFF8FC7)
+    val hairShade = Color(0xFFF06BA8)
+    val skin = Color(0xFFFFE3D0)
+    val ink = Color(0xFF33202B)
+    val red = Color(0xFFE83A4D)
+    withTransform({
+        rotate(sin(p * 3f) * 2f, faceC)
+    }) {
+        // Pink hair mass + twin puffs.
+        drawOval(
+            color = hair,
+            topLeft = Offset(faceC.x - faceR * 1.18f, faceC.y - faceR * 1.24f),
+            size = Size(faceR * 2.36f, faceR * 2.65f),
+        )
+        for (side in listOf(-1f, 1f)) {
+            drawCircle(
+                hairShade, faceR * 0.34f,
+                Offset(faceC.x + side * faceR * 0.92f, faceC.y - faceR * 0.92f),
+            )
+        }
+        // Face.
+        drawOval(
+            color = skin,
+            topLeft = Offset(faceC.x - faceR * 0.84f, faceC.y - faceR * 0.94f),
+            size = Size(faceR * 1.68f, faceR * 1.94f),
+        )
+        // Fringe.
+        val fringe = Path().apply {
+            moveTo(faceC.x - faceR * 0.90f, faceC.y - faceR * 0.36f)
+            quadraticTo(
+                faceC.x - faceR * 0.88f, faceC.y - faceR * 1.18f,
+                faceC.x, faceC.y - faceR * 1.12f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.88f, faceC.y - faceR * 1.18f,
+                faceC.x + faceR * 0.90f, faceC.y - faceR * 0.36f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.45f, faceC.y - faceR * 0.64f,
+                faceC.x, faceC.y - faceR * 0.54f,
+            )
+            quadraticTo(
+                faceC.x - faceR * 0.45f, faceC.y - faceR * 0.64f,
+                faceC.x - faceR * 0.90f, faceC.y - faceR * 0.36f,
+            )
+            close()
+        }
+        drawPath(fringe, hair)
+        for (side in listOf(-1f, 1f)) {
+            drawOval(
+                color = hair,
+                topLeft = Offset(
+                    faceC.x + side * faceR * 0.88f - faceR * 0.16f,
+                    faceC.y - faceR * 0.52f,
+                ),
+                size = Size(faceR * 0.32f, faceR * 1.40f),
+            )
+        }
+        drawBlush(faceC, faceR * 0.90f, strength = 0.7f)
+        // Slanted angry brows + half-closed eyes looking sideways.
+        val eyeY = faceC.y - faceR * 0.02f
+        for (side in listOf(-1f, 1f)) {
+            val ex = faceC.x + side * faceR * 0.38f
+            drawLine(
+                ink,
+                Offset(ex - side * faceR * 0.24f, eyeY - faceR * 0.42f),
+                Offset(ex + side * faceR * 0.22f, eyeY - faceR * 0.26f),
+                strokeWidth = faceR * 0.07f, cap = StrokeCap.Round,
+            )
+            // Half-closed eye: flat lid over a sliver of iris.
+            drawOval(
+                color = Color(0xFF7A3B5C),
+                topLeft = Offset(ex - faceR * 0.16f, eyeY - faceR * 0.10f),
+                size = Size(faceR * 0.32f, faceR * 0.20f),
+            )
+            drawLine(
+                ink,
+                Offset(ex - faceR * 0.20f, eyeY - faceR * 0.10f),
+                Offset(ex + faceR * 0.20f, eyeY - faceR * 0.10f),
+                strokeWidth = faceR * 0.06f, cap = StrokeCap.Round,
+            )
+            drawCircle(
+                ink, faceR * 0.055f,
+                Offset(ex + faceR * 0.08f, eyeY + faceR * 0.01f),
+            )
+        }
+        // Puffed angry pout, cheeks blown.
+        for (side in listOf(-1f, 1f)) {
+            drawCircle(
+                skin, faceR * 0.30f,
+                Offset(faceC.x + side * faceR * 0.52f, faceC.y + faceR * 0.46f),
+            )
+        }
+        val mouthC = Offset(faceC.x, faceC.y + faceR * 0.50f)
+        drawArc(
+            color = ink,
+            startAngle = 205f, sweepAngle = 130f, useCenter = false,
+            topLeft = Offset(mouthC.x - faceR * 0.16f, mouthC.y - faceR * 0.05f),
+            size = Size(faceR * 0.32f, faceR * 0.26f),
+            style = Stroke(width = faceR * 0.055f, cap = StrokeCap.Round),
+        )
+        // Anger vein pulsing on her forehead side.
+        val veinC = Offset(faceC.x + faceR * 0.66f, faceC.y - faceR * 0.78f)
+        val veinR = faceR * (0.16f + 0.03f * sin(p * 7f))
+        for (i in 0 until 4) {
+            val a = i * (PI.toFloat() / 2f) + 0.4f
+            drawArc(
+                color = red,
+                startAngle = (a * 57.3f), sweepAngle = 110f, useCenter = false,
+                topLeft = Offset(
+                    veinC.x + cos(a) * veinR * 0.55f - veinR * 0.45f,
+                    veinC.y + sin(a) * veinR * 0.55f - veinR * 0.45f,
+                ),
+                size = Size(veinR * 0.9f, veinR * 0.9f),
+                style = Stroke(width = faceR * 0.05f, cap = StrokeCap.Round),
+            )
+        }
+        // Steam puffs from her head.
+        for (i in 0 until 3) {
+            val side = if (i % 2 == 0) -1f else 1f
+            val rise = ((p * 0.55f) + i * 0.33f) % 1f
+            val sx = faceC.x + side * faceR * (0.75f + rise * 0.25f)
+            val sy = faceC.y - faceR * (1.05f + rise * 0.45f)
+            drawCircle(
+                Color.White.copy(alpha = 0.75f * (1f - rise)),
+                faceR * (0.10f + rise * 0.10f),
+                Offset(sx, sy),
+            )
+        }
+        // Crossed arms below the chin + one palm raised: "ruko".
+        val armY = faceC.y + faceR * 1.18f
+        drawLine(
+            skin,
+            Offset(faceC.x - faceR * 0.72f, armY - faceR * 0.18f),
+            Offset(faceC.x + faceR * 0.55f, armY + faceR * 0.22f),
+            strokeWidth = faceR * 0.24f, cap = StrokeCap.Round,
+        )
+        drawLine(
+            skin,
+            Offset(faceC.x + faceR * 0.72f, armY - faceR * 0.18f),
+            Offset(faceC.x - faceR * 0.55f, armY + faceR * 0.22f),
+            strokeWidth = faceR * 0.24f, cap = StrokeCap.Round,
+        )
+        // Raised stop palm at her side.
+        val palmC = Offset(
+            faceC.x - faceR * 1.08f,
+            faceC.y + faceR * 0.55f + sin(p * 4f) * faceR * 0.03f,
+        )
+        drawLine(
+            skin,
+            Offset(faceC.x - faceR * 0.62f, armY - faceR * 0.10f),
+            palmC,
+            strokeWidth = faceR * 0.20f, cap = StrokeCap.Round,
+        )
+        drawCircle(skin, faceR * 0.26f, palmC)
+        for (f in -1..1) {
+            drawLine(
+                skin,
+                Offset(palmC.x + f * faceR * 0.13f, palmC.y - faceR * 0.18f),
+                Offset(palmC.x + f * faceR * 0.15f, palmC.y - faceR * 0.42f),
+                strokeWidth = faceR * 0.09f, cap = StrokeCap.Round,
+            )
+        }
+        drawCircle(
+            red.copy(alpha = 0.85f), faceR * 0.07f,
+            Offset(palmC.x, palmC.y + faceR * 0.02f),
+        )
+    }
+}
