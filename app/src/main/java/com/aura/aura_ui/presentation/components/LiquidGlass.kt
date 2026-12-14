@@ -177,26 +177,30 @@ fun Modifier.frostedGlass(shape: Shape = LiquidGlass.ShapePill): Modifier = this
     .border(1.dp, Color(0x2BFFFFFF), shape)
 
 /**
- * Floating dock geometry — the Gemini preview's numbers, one place only
- * (preview `.dock`: left/right 16, height 68, padding 6; `.dock-pill`
- * top/bottom 6). Height is 64 here, a touch more compact than the
- * preview's 68 so nothing reads oversized on the phone (v17 verdict),
- * with the same 6dp inner padding so the selected pill keeps its inset.
- * AuraAppShell lays the dock out with these; AuraScreenScaffold derives
- * scroll clearance from them, so the two can never drift apart.
+ * Floating dock geometry — one place only. v22 shrank it at the user's
+ * request ("dock aur chhota karo, iOS jaisa"): a compact floating pill,
+ * 54dp tall with wider side insets so it reads as a small capsule
+ * hovering over the content, never an oversized bar. Frosted liquid
+ * glass stays. AuraAppShell lays the dock out with these;
+ * AuraScreenScaffold derives scroll clearance from them, so the two
+ * can never drift apart.
  */
 object DockGeometry {
     /** Gap from each screen edge — the dock never spans full width. */
-    val SideMargin: Dp = 16.dp
+    val SideMargin: Dp = 22.dp
     /** Gap above the system navigation-bar inset. */
-    val BottomMargin: Dp = 14.dp
-    val Height: Dp = 64.dp
+    val BottomMargin: Dp = 10.dp
+    val Height: Dp = 54.dp
     /** Inner padding around the tab row / selected pill. */
-    val InnerPadding: Dp = 6.dp
+    val InnerPadding: Dp = 4.dp
     /** Selected pill height: capsule minus inner padding top+bottom. */
     val PillHeight: Dp = Height - InnerPadding * 2
-    /** Breathing room between the dock's top edge and scrolled content. */
-    val ClearanceGap: Dp = 18.dp
+    /**
+     * Breathing room between the dock's top edge and scrolled content.
+     * 24dp since v22: at 18 the Home disclaimer still read as tucked
+     * behind the dock on tall-nav phones.
+     */
+    val ClearanceGap: Dp = 24.dp
 
     /** Total bottom space screens reserve: inset + margin + dock + gap. */
     fun clearanceFor(navBarBottom: Dp): Dp =
