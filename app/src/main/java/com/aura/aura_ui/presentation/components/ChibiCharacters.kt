@@ -1839,3 +1839,193 @@ fun DrawScope.drawShyFace(
         }
     }
 }
+
+/**
+ * Cry reaction (v27): an original purple-haired chibi bawling in the
+ * Orb — eyes squeezed shut, mouth wide open, twin tear streams down
+ * her cheeks, tear drops flying, manga speed lines behind her.
+ * Fires on sad/crying chat. Inspired by a reference the user
+ * shared; no copied artwork.
+ */
+fun DrawScope.drawCryFace(
+    center: Offset,
+    radius: Float,
+    phase: Float,
+    reducedMotion: Boolean = false,
+) {
+    val p = if (reducedMotion) 0.9f else phase
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFF3EFFF), Color(0xFFDCD2FF), Color(0xFFB9C8F5)),
+            center = Offset(center.x, center.y - radius * 0.3f),
+            radius = radius * 1.3f,
+        ),
+        radius = radius, center = center,
+    )
+    // Manga speed lines radiating behind her.
+    for (i in 0 until 16) {
+        val a = i * (2f * PI.toFloat() / 16f)
+        val r1 = radius * 0.78f
+        val r2 = radius * (0.92f + 0.05f * sin(p * 5f + i * 1.3f))
+        drawLine(
+            Color(0xFF8FA8E8).copy(alpha = 0.65f),
+            Offset(center.x + cos(a) * r1, center.y + sin(a) * r1),
+            Offset(center.x + cos(a) * r2, center.y + sin(a) * r2),
+            strokeWidth = radius * 0.022f, cap = StrokeCap.Round,
+        )
+    }
+    val shake = sin(p * 10f) * radius * 0.012f
+    val faceR = radius * 0.64f
+    val faceC = Offset(
+        center.x + shake,
+        center.y + radius * 0.08f + sin(p * 6f) * radius * 0.015f,
+    )
+    val hair = Color(0xFF9A6BFF)
+    val hairShade = Color(0xFF7C4DE0)
+    val skin = Color(0xFFFFE3D0)
+    val ink = Color(0xFF33202B)
+    val tear = Color(0xFF57C7E8)
+    withTransform({
+        rotate(sin(p * 4f) * 3f, faceC)
+    }) {
+        // Purple hair mass + puffs.
+        drawOval(
+            color = hair,
+            topLeft = Offset(faceC.x - faceR * 1.20f, faceC.y - faceR * 1.24f),
+            size = Size(faceR * 2.40f, faceR * 2.75f),
+        )
+        for (side in listOf(-1f, 1f)) {
+            drawCircle(
+                hairShade, faceR * 0.32f,
+                Offset(faceC.x + side * faceR * 0.94f, faceC.y - faceR * 0.88f),
+            )
+        }
+        // Face.
+        drawOval(
+            color = skin,
+            topLeft = Offset(faceC.x - faceR * 0.84f, faceC.y - faceR * 0.94f),
+            size = Size(faceR * 1.68f, faceR * 1.94f),
+        )
+        val fringe = Path().apply {
+            moveTo(faceC.x - faceR * 0.90f, faceC.y - faceR * 0.36f)
+            quadraticTo(
+                faceC.x - faceR * 0.88f, faceC.y - faceR * 1.18f,
+                faceC.x, faceC.y - faceR * 1.12f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.88f, faceC.y - faceR * 1.18f,
+                faceC.x + faceR * 0.90f, faceC.y - faceR * 0.36f,
+            )
+            quadraticTo(
+                faceC.x + faceR * 0.45f, faceC.y - faceR * 0.64f,
+                faceC.x, faceC.y - faceR * 0.54f,
+            )
+            quadraticTo(
+                faceC.x - faceR * 0.45f, faceC.y - faceR * 0.64f,
+                faceC.x - faceR * 0.90f, faceC.y - faceR * 0.36f,
+            )
+            close()
+        }
+        drawPath(fringe, hair)
+        for (side in listOf(-1f, 1f)) {
+            drawOval(
+                color = hair,
+                topLeft = Offset(
+                    faceC.x + side * faceR * 0.88f - faceR * 0.16f,
+                    faceC.y - faceR * 0.52f,
+                ),
+                size = Size(faceR * 0.32f, faceR * 1.45f),
+            )
+        }
+        drawBlush(faceC, faceR * 0.92f, strength = 0.55f)
+        // Brows slanted up in sorrow + eyes squeezed shut (> <).
+        val eyeY = faceC.y - faceR * 0.04f
+        for (side in listOf(-1f, 1f)) {
+            val ex = faceC.x + side * faceR * 0.38f
+            drawLine(
+                ink,
+                Offset(ex - side * faceR * 0.22f, eyeY - faceR * 0.30f),
+                Offset(ex + side * faceR * 0.22f, eyeY - faceR * 0.44f),
+                strokeWidth = faceR * 0.05f, cap = StrokeCap.Round,
+            )
+            // Squeezed-shut eye: tight downward arc with lash ticks.
+            drawArc(
+                color = ink,
+                startAngle = 15f, sweepAngle = 150f, useCenter = false,
+                topLeft = Offset(ex - faceR * 0.22f, eyeY - faceR * 0.16f),
+                size = Size(faceR * 0.44f, faceR * 0.34f),
+                style = Stroke(width = faceR * 0.07f, cap = StrokeCap.Round),
+            )
+            for (lash in -1..1) {
+                drawLine(
+                    ink,
+                    Offset(ex + lash * faceR * 0.14f, eyeY + faceR * 0.14f),
+                    Offset(
+                        ex + lash * faceR * 0.17f,
+                        eyeY + faceR * 0.24f,
+                    ),
+                    strokeWidth = faceR * 0.04f, cap = StrokeCap.Round,
+                )
+            }
+            // Twin tear stream down the cheek, wobbling.
+            val streamX = ex + sin(p * 7f + side) * faceR * 0.02f
+            drawLine(
+                tear.copy(alpha = 0.85f),
+                Offset(streamX, eyeY + faceR * 0.10f),
+                Offset(streamX + side * faceR * 0.06f, faceC.y + faceR * 0.95f),
+                strokeWidth = faceR * 0.17f, cap = StrokeCap.Round,
+            )
+            drawLine(
+                Color.White.copy(alpha = 0.65f),
+                Offset(streamX - faceR * 0.04f, eyeY + faceR * 0.16f),
+                Offset(
+                    streamX + side * faceR * 0.06f - faceR * 0.04f,
+                    faceC.y + faceR * 0.88f,
+                ),
+                strokeWidth = faceR * 0.05f, cap = StrokeCap.Round,
+            )
+        }
+        // Mouth wide open bawling, tongue visible.
+        val mouthC = Offset(faceC.x, faceC.y + faceR * 0.58f)
+        val open = 0.85f + 0.15f * sin(p * 6f)
+        drawOval(
+            color = Color(0xFF8A3B4D),
+            topLeft = Offset(
+                mouthC.x - faceR * 0.24f, mouthC.y - faceR * 0.26f * open,
+            ),
+            size = Size(faceR * 0.48f, faceR * 0.52f * open),
+        )
+        drawOval(
+            color = Color(0xFFFF8FA8),
+            topLeft = Offset(
+                mouthC.x - faceR * 0.16f,
+                mouthC.y + faceR * 0.26f * open - faceR * 0.16f,
+            ),
+            size = Size(faceR * 0.32f, faceR * 0.16f),
+        )
+        // Tear drops flying off both sides.
+        for (i in 0 until 8) {
+            val side = if (i % 2 == 0) -1f else 1f
+            val fly = ((p * 0.8f) + i * 0.23f) % 1f
+            val dx = faceC.x + side * faceR * (0.85f + fly * 0.65f)
+            val dy = eyeY + faceR * (0.05f + fly * fly * 0.85f) -
+                fly * faceR * 0.35f
+            val dr = faceR * 0.085f * (1f - fly * 0.35f)
+            val drop = Path().apply {
+                moveTo(dx, dy - dr * 1.7f)
+                quadraticTo(dx + dr, dy, dx, dy + dr)
+                quadraticTo(dx - dr, dy, dx, dy - dr * 1.7f)
+                close()
+            }
+            drawPath(drop, tear.copy(alpha = 1f - fly * 0.55f))
+        }
+        // Little fists rubbing near her cheeks.
+        for (side in listOf(-1f, 1f)) {
+            val fistC = Offset(
+                faceC.x + side * faceR * 0.92f,
+                faceC.y + faceR * 0.62f + sin(p * 8f + side * 2f) * faceR * 0.05f,
+            )
+            drawCircle(skin, faceR * 0.22f, fistC)
+        }
+    }
+}
