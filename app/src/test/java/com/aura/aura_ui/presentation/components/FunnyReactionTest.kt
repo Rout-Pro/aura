@@ -23,6 +23,14 @@ class FunnyReactionTest {
     }
 
     @Test
+    fun `love chat is love`() {
+        assertTrue(LoveChatDetector.isLove("I love you Iris"))
+        assertTrue(LoveChatDetector.isLove("tum bahut pyaari ho ❤️"))
+        assertTrue(LoveChatDetector.isLove("mera dil khush ho gaya"))
+        assertFalse(LoveChatDetector.isLove("kal subah utha dena"))
+    }
+
+    @Test
     fun `normal chat is not funny`() {
         assertFalse(FunnyChatDetector.isFunny("kal subah 7 baje utha dena"))
         assertFalse(FunnyChatDetector.isFunny("YouTube open karo"))
