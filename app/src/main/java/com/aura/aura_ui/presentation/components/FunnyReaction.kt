@@ -7,13 +7,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 // ============================================================================
-// FUNNY REACTION (v27) — the dancing chibis are a REACTION, not the
-// everyday face. Normal state keeps the normal character (approved
-// girl on Home, the user's character photo in Chat). When the chat
-// turns funny — laughter, jokes, mazaak, laughing emoji, from either
-// side — [FunnyReaction.trigger] fires and for a few seconds the Orb
-// shows the dance instead: the morphing chibi on Home, the cat-paw
-// chibi in Chat. Then it settles back on its own.
+// ORB REACTIONS (v27) — the chibis are REACTIONS, not the everyday
+// face. Normal state keeps the normal character (approved girl on
+// Home, the user's character photo in Chat). Funny chat (laughter,
+// jokes, mazaak, laughing emoji) fires the dance: morphing chibi on
+// Home, cat-paw chibi in Chat. Love/happy chat (pyaar, dil, hearts)
+// fires the close-up heart-eyes face. Each lasts a few seconds, then
+// the Orb settles back on its own.
 // ============================================================================
 
 /** Pure detector: is this message funny/laughing chat? */
@@ -65,15 +65,84 @@ object FunnyReaction {
     private val turnOff = Runnable { _active.value = false }
 
     fun trigger(durationMs: Long = DURATION_MS) {
+        OrbReaction.trigger(ReactionKind.FUNNY, durationMs)
+    }
+
+    internal fun markActive() {
         _active.value = true
+        handler.removeCallbacks(turnOff)
+        handler.postDelayed(turnOff, DURATION_MS)
+    }
+
+    internal fun clear() {
+        _active.value = false
+    }
+
+    /** Trigger only when [text] reads as funny chat. Returns fired. */
+    fun triggerIfFunny(text: String): Boolean =
+        OrbReaction.triggerFromChat(text) != ReactionKind.NONE
+}
+
+/** Which reaction the Orb is showing right now. */
+enum class ReactionKind { NONE, FUNNY, LOVE }
+
+/** Pure detector: is this message love/happy chat? */
+object LoveChatDetector {
+
+    private val loveEmoji = listOf(
+        "❤️", "❤", "💖", "💕", "💗", "💓", "🥰", "😍", "😘", "💋", "🌹",
+    )
+
+    private val loveWords = listOf(
+        "pyaar", "pyar", "love you", "i love", "dil se", "mera dil",
+        "jaan", "babu", "sona", "shona", "kuchupuchu", "paglu",
+        "pyaari", "pyari", "cute", "khush", "khushi",
+        "प्यार", "दिल", "जान",
+    )
+
+    fun isLove(text: String): Boolean {
+        if (text.isBlank()) return false
+        if (loveEmoji.any { it in text }) return true
+        val lower = text.lowercase()
+        return loveWords.any { word ->
+            Regex("""(?i)(^|[^a-z])${Regex.escape(word)}""").containsMatchIn(lower)
+        }
+    }
+}
+
+/**
+ * Unified reaction switch both Orbs observe. The latest trigger wins;
+ * it clears itself after [FunnyReaction.DURATION_MS].
+ */
+object OrbReaction {
+
+    private val _kind = MutableStateFlow(ReactionKind.NONE)
+    val kind: StateFlow<ReactionKind> = _kind.asStateFlow()
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val turnOff = Runnable {
+        _kind.value = ReactionKind.NONE
+        FunnyReaction.clear()
+    }
+
+    fun trigger(kind: ReactionKind, durationMs: Long = FunnyReaction.DURATION_MS) {
+        _kind.value = kind
+        if (kind == ReactionKind.FUNNY) FunnyReaction.markActive()
         handler.removeCallbacks(turnOff)
         handler.postDelayed(turnOff, durationMs)
     }
 
-    /** Trigger only when [text] reads as funny chat. Returns fired. */
-    fun triggerIfFunny(text: String): Boolean {
-        if (!FunnyChatDetector.isFunny(text)) return false
-        trigger()
-        return true
+    /**
+     * Read a chat message and fire the matching reaction: explicit
+     * love wins over funny when both appear. Returns what fired.
+     */
+    fun triggerFromChat(text: String): ReactionKind {
+        val kind = when {
+            LoveChatDetector.isLove(text) -> ReactionKind.LOVE
+            FunnyChatDetector.isFunny(text) -> ReactionKind.FUNNY
+            else -> return ReactionKind.NONE
+        }
+        trigger(kind)
+        return kind
     }
 }
