@@ -1,0 +1,869 @@
+package com.aura.aura_ui.presentation.screens.home
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.speech.RecognizerIntent
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.aura.aura_ui.agent.conversation.BrainChat
+import com.aura.aura_ui.agent.conversation.BrainChatTurn
+import com.aura.aura_ui.agent.conversation.Persona
+import com.aura.aura_ui.agent.conversation.PersonaOwner
+import com.aura.aura_ui.agent.conversation.PersonaStyle
+import com.aura.aura_ui.data.preferences.VoicePreferences
+import com.aura.aura_ui.presentation.components.AuraLogoAvatar
+import com.aura.aura_ui.presentation.components.LiquidGlass
+import com.aura.aura_ui.presentation.components.frostedGlass
+import com.aura.aura_ui.presentation.components.liquidGlass
+import com.aura.aura_ui.videoedit.VideoEditActivity
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+// ============================================================================
+// CHAT HUB (v26) — tapping the IRIS pill on Home opens this full page:
+// one place for chat, photos, files, voice notes and video edit, in
+// Iris's own dark liquid-glass language. Replies come from the user's
+// own configured brain (BrainChat) with the saved Professional/Ruby
+// persona; no key = an honest message, never a fake reply. History is
+// kept on the phone only (SharedPreferences JSON, last 200 messages);
+// attachments are copied into filesDir/chat_hub so they survive.
+// ============================================================================
+
+internal enum class ChatKind { TEXT, IMAGE, FILE, VOICE, VIDEO }
+
+internal data class ChatMsg(
+    val id: Long,
+    val fromUser: Boolean,
+    val text: String,
+    val kind: ChatKind = ChatKind.TEXT,
+    val path: String? = null,
+    val name: String? = null,
+    val ts: Long = System.currentTimeMillis(),
+    val durationMs: Long = 0,
+)
+
+internal object ChatHubStore {
+    private const val PREFS = "iris_chat_hub"
+    private const val KEY = "messages"
+    private const val MAX = 200
+
+    fun load(context: Context): List<ChatMsg> = runCatching {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            ChatMsg(
+                id = o.optLong("id"),
+                fromUser = o.optBoolean("user"),
+                text = o.optString("text"),
+                kind = runCatching { ChatKind.valueOf(o.optString("kind")) }
+                    .getOrDefault(ChatKind.TEXT),
+                path = o.optString("path").takeIf { it.isNotBlank() },
+                name = o.optString("name").takeIf { it.isNotBlank() },
+                ts = o.optLong("ts"),
+                durationMs = o.optLong("dur"),
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    fun save(context: Context, messages: List<ChatMsg>) {
+        val arr = JSONArray()
+        messages.takeLast(MAX).forEach { m ->
+            arr.put(
+                JSONObject()
+                    .put("id", m.id).put("user", m.fromUser).put("text", m.text)
+                    .put("kind", m.kind.name).put("path", m.path ?: "")
+                    .put("name", m.name ?: "").put("ts", m.ts).put("dur", m.durationMs),
+            )
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, arr.toString()).apply()
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        File(context.filesDir, "chat_hub").deleteRecursively()
+    }
+}
+
+private fun chatDir(context: Context): File =
+    File(context.filesDir, "chat_hub").apply { mkdirs() }
+
+private fun displayName(context: Context, uri: Uri): String {
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) return c.getString(0) ?: "File" }
+    }
+    return uri.lastPathSegment?.substringAfterLast('/') ?: "File"
+}
+
+/** Copy a picked item into chat storage so the bubble survives restarts. */
+private suspend fun copyIntoChat(context: Context, uri: Uri, name: String): File? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
+            val out = File(chatDir(context), "${System.currentTimeMillis()}_$safe")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                out.outputStream().use { input.copyTo(it) }
+            } ?: return@runCatching null
+            out
+        }.getOrNull()
+    }
+
+private fun decodeSampled(path: String, maxPx: Int): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    var sample = 1
+    while (bounds.outWidth / sample > maxPx || bounds.outHeight / sample > maxPx) sample *= 2
+    BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+}.getOrNull()
+
+private fun imageDataUrl(path: String): String? = runCatching {
+    val bmp = decodeSampled(path, 1024) ?: return null
+    val bytes = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+    "data:image/jpeg;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+}.getOrNull()
+
+private fun modeLabel(style: PersonaStyle): String = when (style) {
+    PersonaStyle.PROFESSIONAL -> "Professional Mode"
+    PersonaStyle.GF -> "Ruby Mode"
+    PersonaStyle.BUTLER -> "Butler Mode"
+    PersonaStyle.DARK -> "Dark Mode"
+    PersonaStyle.DOST -> "Dost Mode"
+    PersonaStyle.STANDARD -> "Online"
+}
+
+@Composable
+fun IrisChatHubScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var messages by remember { mutableStateOf(ChatHubStore.load(context)) }
+    var input by remember { mutableStateOf("") }
+    var thinking by remember { mutableStateOf(false) }
+    var showAttach by remember { mutableStateOf(false) }
+    var showClear by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf(false) }
+    var recordSeconds by remember { mutableIntStateOf(0) }
+    var playingId by remember { mutableStateOf<Long?>(null) }
+    val listState = rememberLazyListState()
+    val style = remember { VoicePreferences.personaStyle(context) }
+    val recorderRef = remember { arrayOfNulls<MediaRecorder>(1) }
+    val recordFileRef = remember { arrayOfNulls<File>(1) }
+    val playerRef = remember { arrayOfNulls<MediaPlayer>(1) }
+    var cameraFile by remember { mutableStateOf<File?>(null) }
+
+    fun persist(next: List<ChatMsg>) {
+        messages = next
+        ChatHubStore.save(context, next)
+    }
+
+    fun append(msg: ChatMsg): List<ChatMsg> {
+        val next = messages + msg
+        persist(next)
+        return next
+    }
+
+    fun historyOf(list: List<ChatMsg>): List<BrainChatTurn> = list
+        .filter { it.kind == ChatKind.TEXT && it.text.isNotBlank() }
+        .map { BrainChatTurn(if (it.fromUser) "user" else "assistant", it.text) }
+
+    fun systemPrompt(): String =
+        Persona.text(
+            PersonaOwner.get(context),
+            style = style,
+            assistantName = com.aura.aura_ui.personal.AssistantIdentity.current(context),
+        ) + "\n\n" + VoicePreferences.promptInstruction(context) +
+            "\n\nThis is a typed text chat inside the Iris app, not a voice call. " +
+            "Write naturally for reading; short paragraphs are fine. The user can also " +
+            "send photos, files and voice notes here, and open the video editor from here."
+
+    fun noBrainReply(): String = when (style) {
+        PersonaStyle.GF ->
+            "Babu, abhi mera brain connected nahi hai, isliye main sach mein jawab nahi de " +
+                "pa rahi. Agent tab → Brain mein apni API key daal do, phir main yahin " +
+                "tumse dil se baat karungi. Photo aur file bhej sakte ho, woh yahin rahenge."
+        else ->
+            "Boss, my brain is not connected yet, so I cannot honestly reply. Add your " +
+                "API key in Agent → Brain, then I will answer right here. Photos and " +
+                "files you send stay saved in this chat."
+    }
+
+    fun askBrain(userText: String, imagePath: String? = null, base: List<ChatMsg>) {
+        thinking = true
+        scope.launch {
+            val brain = withContext(Dispatchers.IO) { BrainChat.resolve(context) }
+            val reply = if (brain == null) {
+                noBrainReply()
+            } else {
+                val dataUrl = imagePath?.let { withContext(Dispatchers.IO) { imageDataUrl(it) } }
+                BrainChat.completeConversation(
+                    brain = brain,
+                    systemPrompt = systemPrompt(),
+                    history = historyOf(base.dropLast(1)),
+                    userText = userText,
+                    imageDataUrl = dataUrl,
+                ) ?: if (imagePath != null) {
+                    "Boss, photo mil gayi, lekin chuna hua model photo nahi padh paya — " +
+                        "shayad ye vision model nahi hai, ya key ka quota khatam hai. " +
+                        "Agent → Brain mein vision wala model chuno, phir photo phir bhejo."
+                } else {
+                    "Boss, brain se jawab nahi aaya — network ya key/model ki dikkat ho " +
+                        "sakti hai. Agent → Brain mein model aur key check karke phir bhejo."
+                }
+            }
+            thinking = false
+            persist(messages + ChatMsg(System.nanoTime(), false, reply))
+        }
+    }
+
+    fun sendText() {
+        val text = input.trim()
+        if (text.isEmpty() || thinking) return
+        input = ""
+        val next = append(ChatMsg(System.nanoTime(), true, text))
+        askBrain(text, base = next)
+    }
+
+    fun sendImage(file: File, caption: String) {
+        val text = caption.ifBlank { "Is photo mein kya hai? Dhyaan se dekho aur batao." }
+        val next = append(
+            ChatMsg(System.nanoTime(), true, caption, ChatKind.IMAGE, file.absolutePath, file.name),
+        )
+        askBrain(text, imagePath = file.absolutePath, base = next)
+    }
+
+    fun sendVideo(uri: Uri, name: String) {
+        append(
+            ChatMsg(
+                System.nanoTime(), true,
+                "Video edit ke liye bheja hai — editor khul raha hai.",
+                ChatKind.VIDEO, uri.toString(), name,
+            ),
+        )
+        VideoEditActivity.open(context, uri)
+    }
+
+    fun handlePicked(uri: Uri) {
+        val name = displayName(context, uri)
+        val mime = context.contentResolver.getType(uri).orEmpty()
+        scope.launch {
+            when {
+                mime.startsWith("video/") -> sendVideo(uri, name)
+                mime.startsWith("image/") -> {
+                    val file = copyIntoChat(context, uri, name)
+                    if (file != null) {
+                        val caption = input.trim(); input = ""
+                        sendImage(file, caption)
+                    } else {
+                        append(ChatMsg(System.nanoTime(), false,
+                            "Boss, photo copy nahi ho payi — phir se chun kar bhejo."))
+                    }
+                }
+                else -> {
+                    val file = copyIntoChat(context, uri, name)
+                    if (file == null) {
+                        append(ChatMsg(System.nanoTime(), false,
+                            "Boss, file copy nahi ho payi — phir se chun kar bhejo."))
+                        return@launch
+                    }
+                    val next = append(
+                        ChatMsg(System.nanoTime(), true, input.trim(), ChatKind.FILE,
+                            file.absolutePath, name),
+                    )
+                    input = ""
+                    val textLike = mime.startsWith("text/") ||
+                        name.substringAfterLast('.', "").lowercase() in
+                        setOf("txt", "md", "json", "csv", "log", "xml")
+                    if (textLike) {
+                        val content = withContext(Dispatchers.IO) {
+                            runCatching { file.readText().take(8000) }.getOrDefault("")
+                        }
+                        askBrain(
+                            "User ne file bheji hai: $name\n\nFile ka content:\n$content\n\n" +
+                                "Is file ko padho, saar batao aur user ke sawaal ka jawab do.",
+                            base = next,
+                        )
+                    } else {
+                        persist(messages + ChatMsg(System.nanoTime(), false,
+                            "Boss, file mil gayi: $name. Is type ki file ka content main " +
+                                "abhi seedha nahi padh sakti — text wali file (txt, md, " +
+                                "json, csv) bhejoge to padh kar jawab dungi."))
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Launchers ────────────────────────────────────────────────────────
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture(),
+    ) { ok ->
+        val file = cameraFile
+        if (ok && file != null && file.length() > 0) {
+            val caption = input.trim(); input = ""
+            sendImage(file, caption)
+        }
+    }
+    val photoLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri -> if (uri != null) handlePicked(uri) }
+    val fileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) handlePicked(uri) }
+    val videoLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) sendVideo(uri, displayName(context, uri)) }
+    val dictationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val spoken = result.data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!spoken.isNullOrBlank()) {
+            input = if (input.isBlank()) spoken else "$input $spoken"
+        }
+    }
+
+    fun startRecording() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            append(ChatMsg(System.nanoTime(), false,
+                "Boss, voice note ke liye microphone permission chahiye — " +
+                    "Settings → Check Permissions se ON kar do."))
+            return
+        }
+        runCatching {
+            val file = File(chatDir(context), "voice_${System.currentTimeMillis()}.m4a")
+            @Suppress("DEPRECATION")
+            val recorder = MediaRecorder().apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setOutputFile(file.absolutePath)
+                prepare(); start()
+            }
+            recorderRef[0] = recorder
+            recordFileRef[0] = file
+            recordSeconds = 0
+            recording = true
+        }.onFailure {
+            append(ChatMsg(System.nanoTime(), false,
+                "Boss, recording shuru nahi ho payi — mic kisi aur app mein busy ho sakta hai."))
+        }
+    }
+
+    fun stopRecording(send: Boolean) {
+        val file = recordFileRef[0]
+        runCatching { recorderRef[0]?.stop() }
+        runCatching { recorderRef[0]?.release() }
+        recorderRef[0] = null
+        recording = false
+        if (!send || file == null || file.length() == 0L) {
+            file?.delete()
+            return
+        }
+        append(
+            ChatMsg(System.nanoTime(), true, "", ChatKind.VOICE, file.absolutePath,
+                "Voice note", durationMs = recordSeconds * 1000L),
+        )
+        persist(messages + ChatMsg(System.nanoTime(), false,
+            "Voice note mil gaya, Boss — upar tap karke sun sakte ho. Recorded note ke " +
+                "shabd main abhi seedha nahi padh sakti; neeche mic dabakar bolo to main " +
+                "likh kar jawab dungi."))
+    }
+
+    LaunchedEffect(recording) {
+        while (recording) {
+            delay(1000)
+            recordSeconds++
+            if (recordSeconds >= 300) stopRecording(send = true)
+        }
+    }
+    LaunchedEffect(messages.size, thinking) {
+        val target = messages.size + if (thinking) 1 else 0
+        if (target > 0) listState.animateScrollToItem(target - 1)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { recorderRef[0]?.release() }
+            runCatching { playerRef[0]?.release() }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().background(LiquidGlass.Bg)
+            .statusBarsPadding().imePadding(),
+    ) {
+        // ── Header ───────────────────────────────────────────────────────
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircleBtn(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
+            Spacer(Modifier.width(10.dp))
+            AuraLogoAvatar(size = 38.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("IRIS", color = LiquidGlass.Ink, fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Text(
+                    if (thinking) "Typing…" else modeLabel(style),
+                    color = LiquidGlass.InkFaint, fontSize = 12.sp,
+                )
+            }
+            CircleBtn(Icons.Outlined.DeleteOutline, "Clear chat") { showClear = true }
+        }
+
+        // ── Messages ─────────────────────────────────────────────────────
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth()
+                .padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (messages.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        AuraLogoAvatar(size = 64.dp)
+                        Spacer(Modifier.height(14.dp))
+                        Text("Chat with Iris", color = LiquidGlass.Ink, fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Message, photo, file or voice note — everything lives here.\n" +
+                                "Tap + for camera, photos, files and video edit.",
+                            color = LiquidGlass.InkFaint, fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                        )
+                    }
+                }
+            }
+            items(messages, key = { it.id }) { msg ->
+                ChatBubble(
+                    msg = msg,
+                    playing = playingId == msg.id,
+                    onPlayVoice = {
+                        if (playingId == msg.id) {
+                            runCatching { playerRef[0]?.stop() }
+                            playingId = null
+                        } else {
+                            runCatching {
+                                playerRef[0]?.release()
+                                playerRef[0] = MediaPlayer().apply {
+                                    setDataSource(msg.path)
+                                    setOnCompletionListener { playingId = null }
+                                    prepare(); start()
+                                }
+                                playingId = msg.id
+                            }
+                        }
+                    },
+                    onOpenVideo = {
+                        msg.path?.let { VideoEditActivity.open(context, Uri.parse(it)) }
+                    },
+                )
+            }
+            if (thinking) {
+                item {
+                    Row(Modifier.fillMaxWidth()) {
+                        Box(
+                            Modifier.liquidGlass(RoundedCornerShape(20.dp))
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) {
+                            Text("Iris is typing…", color = LiquidGlass.InkDim, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(6.dp)) }
+        }
+
+        // ── Attach menu ──────────────────────────────────────────────────
+        if (showAttach) {
+            Column(
+                modifier = Modifier.padding(start = 14.dp, bottom = 8.dp)
+                    .widthIn(min = 230.dp)
+                    .frostedGlass(RoundedCornerShape(24.dp))
+                    .padding(vertical = 6.dp),
+            ) {
+                AttachRow(Icons.Outlined.PhotoCamera, "Camera") {
+                    showAttach = false
+                    val file = File(chatDir(context), "photo_${System.currentTimeMillis()}.jpg")
+                    cameraFile = file
+                    runCatching {
+                        val uri = FileProvider.getUriForFile(
+                            context, "${context.packageName}.fileprovider", file,
+                        )
+                        cameraLauncher.launch(uri)
+                    }.onFailure {
+                        append(ChatMsg(System.nanoTime(), false,
+                            "Boss, camera khul nahi paya — Photo library se photo bhej do."))
+                    }
+                }
+                AttachRow(Icons.Outlined.PhotoLibrary, "Photo library") {
+                    showAttach = false; photoLauncher.launch("image/*")
+                }
+                AttachRow(Icons.Outlined.FolderOpen, "Files") {
+                    showAttach = false; fileLauncher.launch(arrayOf("*/*"))
+                }
+                AttachRow(Icons.Outlined.Mic, "Voice note") {
+                    showAttach = false; startRecording()
+                }
+                AttachRow(Icons.Outlined.Movie, "Video edit") {
+                    showAttach = false; videoLauncher.launch(arrayOf("video/*"))
+                }
+            }
+        }
+
+        // ── Recording bar / Message bar ──────────────────────────────────
+        if (recording) {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .frostedGlass(RoundedCornerShape(28.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(10.dp).clip(CircleShape)
+                    .background(LiquidGlass.Danger))
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "Recording  %d:%02d".format(recordSeconds / 60, recordSeconds % 60),
+                    color = LiquidGlass.Ink, fontSize = 14.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                CircleBtn(Icons.Outlined.Close, "Cancel recording") {
+                    stopRecording(send = false)
+                }
+                Spacer(Modifier.width(8.dp))
+                CircleBtn(Icons.Outlined.Stop, "Send voice note", filled = true) {
+                    stopRecording(send = true)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .frostedGlass(RoundedCornerShape(28.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircleBtn(
+                    if (showAttach) Icons.Outlined.Close else Icons.Outlined.Add,
+                    "Attach",
+                ) { showAttach = !showAttach }
+                BasicTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.weight(1f)
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                        .heightIn(max = 110.dp),
+                    textStyle = TextStyle(color = LiquidGlass.Ink, fontSize = 15.sp),
+                    cursorBrush = SolidColor(LiquidGlass.AccentGreen),
+                    maxLines = 5,
+                    decorationBox = { inner ->
+                        if (input.isEmpty()) {
+                            Text("Message", color = LiquidGlass.InkFaint, fontSize = 15.sp)
+                        }
+                        inner()
+                    },
+                )
+                if (input.isBlank()) {
+                    CircleBtn(Icons.Outlined.Mic, "Speak to type") {
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            VoicePreferences.sttLanguageTag(context)?.let {
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, it)
+                            }
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Bolo, main likh rahi hoon")
+                        }
+                        runCatching { dictationLauncher.launch(intent) }.onFailure {
+                            append(ChatMsg(System.nanoTime(), false,
+                                "Boss, is phone par bolkar likhne wala system nahi mila."))
+                        }
+                    }
+                } else {
+                    CircleBtn(Icons.AutoMirrored.Outlined.Send, "Send", filled = true) {
+                        sendText()
+                    }
+                }
+            }
+        }
+    }
+
+    if (showClear) {
+        AlertDialog(
+            onDismissRequest = { showClear = false },
+            title = { Text("Clear chat?") },
+            text = { Text("All messages and attachments in this chat will be deleted from this phone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClear = false
+                    ChatHubStore.clear(context)
+                    messages = emptyList()
+                }) { Text("Clear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClear = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CircleBtn(
+    icon: ImageVector,
+    description: String,
+    filled: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier.size(42.dp).clip(CircleShape)
+            .then(
+                if (filled) Modifier.background(LiquidGlass.AccentGreen)
+                else Modifier.liquidGlass(CircleShape, strong = true),
+            )
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon, contentDescription = description,
+            tint = if (filled) Color(0xFF06280F) else LiquidGlass.Ink,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun AttachRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }
+            .padding(horizontal = 18.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = label, tint = LiquidGlass.Ink,
+            modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(label, color = LiquidGlass.Ink, fontSize = 15.sp)
+    }
+}
+
+@Composable
+private fun ChatBubble(
+    msg: ChatMsg,
+    playing: Boolean,
+    onPlayVoice: () -> Unit,
+    onOpenVideo: () -> Unit,
+) {
+    val time = remember(msg.ts) {
+        SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date(msg.ts))
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (msg.fromUser) Arrangement.End else Arrangement.Start,
+    ) {
+        Column(
+            modifier = Modifier.widthIn(max = 300.dp)
+                .then(
+                    if (msg.fromUser) {
+                        Modifier.clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp))
+                            .background(Color(0xFF3A2A33))
+                            .border(1.dp, Color(0x33FF9EC6),
+                                RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp))
+                    } else {
+                        Modifier.liquidGlass(RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp))
+                    },
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            when (msg.kind) {
+                ChatKind.IMAGE -> {
+                    val bmp = remember(msg.path) {
+                        msg.path?.let { decodeSampled(it, 640) }
+                    }
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = msg.name ?: "Photo",
+                            contentScale = ContentScale.FillWidth,
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp)),
+                        )
+                    } else {
+                        Text("Photo", color = LiquidGlass.InkDim, fontSize = 13.sp)
+                    }
+                    if (msg.text.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(msg.text, color = LiquidGlass.Ink, fontSize = 14.5.sp)
+                    }
+                }
+                ChatKind.FILE -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Description, contentDescription = null,
+                            tint = LiquidGlass.Ink, modifier = Modifier.size(26.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(msg.name ?: "File", color = LiquidGlass.Ink, fontSize = 14.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (msg.text.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(msg.text, color = LiquidGlass.Ink, fontSize = 14.5.sp)
+                    }
+                }
+                ChatKind.VOICE -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { onPlayVoice() },
+                    ) {
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape)
+                                .background(LiquidGlass.AccentGreen),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                if (playing) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                                contentDescription = if (playing) "Stop" else "Play voice note",
+                                tint = Color(0xFF06280F), modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("Voice note", color = LiquidGlass.Ink, fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium)
+                            if (msg.durationMs > 0) {
+                                val s = msg.durationMs / 1000
+                                Text("%d:%02d".format(s / 60, s % 60),
+                                    color = LiquidGlass.InkFaint, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+                ChatKind.VIDEO -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Movie, contentDescription = null,
+                            tint = LiquidGlass.Ink, modifier = Modifier.size(26.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(msg.name ?: "Video", color = LiquidGlass.Ink, fontSize = 14.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (msg.text.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(msg.text, color = LiquidGlass.InkDim, fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50))
+                            .background(LiquidGlass.AccentGreen)
+                            .clickable { onOpenVideo() }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text("Open video editor", color = Color(0xFF06280F),
+                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                ChatKind.TEXT -> {
+                    Text(msg.text, color = LiquidGlass.Ink, fontSize = 14.5.sp,
+                        lineHeight = 20.sp)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(time, color = LiquidGlass.InkFaint, fontSize = 10.5.sp,
+                modifier = Modifier.align(Alignment.End))
+        }
+    }
+}
