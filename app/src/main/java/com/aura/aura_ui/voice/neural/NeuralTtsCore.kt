@@ -207,6 +207,27 @@ object NeuralVoiceCatalog {
             sampleText = "Namaste Boss, main Iris hoon. Aapki pyaari awaaz mein, " +
                 "aaj main aapke liye kya karoon?",
         ),
+        // v23: R2 Gaming Companion default voice. Same real engines as
+        // Pyari Female (Bella online / Priyamvada offline), shaped softer
+        // and a touch brighter; modelInfo says so instead of pretending a
+        // different recording exists.
+        NeuralVoiceIdentity(
+            id = "lovely-sweet",
+            displayName = "Lovely Sweet",
+            category = VoiceCategory.NATURAL_FEMALE,
+            language = "hi-IN",
+            accent = "Soft, warm, lovely female",
+            description = "R2 Gaming Companion ki default awaaz — naram, meethi aur " +
+                "pyaari, squad voice chat ke liye. Sexy Style iska doosra rang hai.",
+            modelInfo = "$ONLINE_MODEL (Bella, soft warm female) · Piper " +
+                "hi_IN-priyamvada-medium (offline Hindi female), softer pace",
+            online = "EXAVITQu4vr4xnSDxMaL", // Bella — soft, warm female
+            offline = "hi-IN-PriyamvadaNeural", // Priyamvada — Hindi female
+            qualityNote = ONLINE_NOTE,
+            sampleText = "Suno na, main Iris hoon. Chalo saath mein jeette hain!",
+            speedFactor = 0.97f, pitchFactor = 1.06f,
+            preferredStyle = SpeakingStyle.GENTLE,
+        ),
         NeuralVoiceIdentity(
             id = "cute-female",
             displayName = "Cute Voice",
