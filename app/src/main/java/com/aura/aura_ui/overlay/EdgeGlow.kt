@@ -2,7 +2,9 @@ package com.aura.aura_ui.overlay
 
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
+import android.content.ComponentCallbacks
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -47,10 +49,53 @@ import com.aura.aura_ui.accessibility.ScreenGeometry
  *    `perceive_screen` screenshots. It is on screen for the whole of a run, which is
  *    exactly when perception is capturing.
  */
+/**
+ * Window size for the glow in the CURRENT orientation.
+ *
+ * [ScreenGeometry.realSizePx] reads `maximumWindowMetrics`, whose
+ * bounds stay in the display's NATURAL orientation (portrait on a
+ * phone) even when the device is rotated. Sizing the overlay window
+ * from that alone parked a portrait-width window on the left of a
+ * landscape game — the ~40%-wide teal band in the user's Free Fire MAX
+ * screenshot (v22). Swap the axes whenever the orientation disagrees
+ * with the natural aspect, so the frame always hugs all four edges.
+ */
+internal fun edgeGlowWindowSize(
+    naturalWidthPx: Int,
+    naturalHeightPx: Int,
+    landscape: Boolean,
+): Pair<Int, Int> {
+    if (naturalWidthPx <= 0 || naturalHeightPx <= 0) {
+        return naturalWidthPx to naturalHeightPx
+    }
+    val naturalIsLandscape = naturalWidthPx > naturalHeightPx
+    return if (landscape != naturalIsLandscape) {
+        naturalHeightPx to naturalWidthPx
+    } else {
+        naturalWidthPx to naturalHeightPx
+    }
+}
+
 internal class EdgeGlow(private val fallbackContext: Context) {
 
     private var view: View? = null
     private var windowManager: WindowManager? = null
+    private var hostContext: Context? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
+
+    /**
+     * Rotation while the glow is up (portrait app -> landscape game):
+     * resize the window to the new orientation immediately, or the
+     * portrait-sized window stays as a vertical band on the left.
+     */
+    private val configCallbacks = object : ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            resizeToCurrentOrientation()
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() = Unit
+    }
 
     val isShowing: Boolean get() = view != null
 
@@ -71,10 +116,13 @@ internal class EdgeGlow(private val fallbackContext: Context) {
         (view as? GlowView)?.animateColorTo(argb)
     }
 
-    /** Attach the glow. No-op when already showing. */
+    /** Attach the glow. Already showing: re-sync the size and return. */
     @Synchronized
     fun show() {
-        if (view != null) return
+        if (view != null) {
+            resizeToCurrentOrientation()
+            return
+        }
 
         // Prefer the accessibility service as the window host — that is what makes the
         // window a trusted overlay. Falls back to the calling service's context.
@@ -96,8 +144,12 @@ internal class EdgeGlow(private val fallbackContext: Context) {
 
         // Real display pixels, not MATCH_PARENT: MATCH_PARENT is relative to the app
         // window area and leaves the status bar / gesture nav uncovered, so the rim
-        // would stop short of the physical screen edge.
-        val (screenW, screenH) = ScreenGeometry.realSizePx(host)
+        // would stop short of the physical screen edge. Orientation-aware
+        // (edgeGlowWindowSize): maximumWindowMetrics bounds do not rotate.
+        val (naturalW, naturalH) = ScreenGeometry.realSizePx(host)
+        val landscape = host.resources.configuration.orientation ==
+            Configuration.ORIENTATION_LANDSCAPE
+        val (screenW, screenH) = edgeGlowWindowSize(naturalW, naturalH, landscape)
 
         val params = WindowManager.LayoutParams(
             screenW, screenH,
@@ -117,20 +169,53 @@ internal class EdgeGlow(private val fallbackContext: Context) {
             wm.addView(glow, params)
             view = glow
             windowManager = wm
+            hostContext = host
+            layoutParams = params
+            runCatching { host.registerComponentCallbacks(configCallbacks) }
             Log.i(TAG, "Edge glow shown (${screenW}x$screenH, trusted=$trusted)")
         } catch (e: Exception) {
             Log.e(TAG, "Error showing edge glow", e)
         }
     }
 
+    /**
+     * Resize the live window to the display's current orientation.
+     * Called on configuration change and on a repeat [show]; a no-op
+     * when hidden or when the size already matches.
+     */
+    @Synchronized
+    private fun resizeToCurrentOrientation() {
+        val glow = view ?: return
+        val wm = windowManager ?: return
+        val host = hostContext ?: return
+        val params = layoutParams ?: return
+        val (naturalW, naturalH) = ScreenGeometry.realSizePx(host)
+        val landscape = host.resources.configuration.orientation ==
+            Configuration.ORIENTATION_LANDSCAPE
+        val (screenW, screenH) = edgeGlowWindowSize(naturalW, naturalH, landscape)
+        if (screenW <= 0 || screenH <= 0) return
+        if (params.width == screenW && params.height == screenH) return
+        params.width = screenW
+        params.height = screenH
+        runCatching { wm.updateViewLayout(glow, params) }
+            .onSuccess {
+                glow.invalidate()
+                Log.i(TAG, "Edge glow resized to ${screenW}x$screenH (landscape=$landscape)")
+            }
+            .onFailure { Log.w(TAG, "Edge glow resize failed: ${it.message}") }
+    }
+
     /** Detach the glow. No-op when not showing. */
     @Synchronized
     fun hide() {
         val glow = view ?: return
+        runCatching { hostContext?.unregisterComponentCallbacks(configCallbacks) }
         runCatching { windowManager?.removeView(glow) }
             .onFailure { Log.w(TAG, "Error removing edge glow: ${it.message}") }
         view = null
         windowManager = null
+        hostContext = null
+        layoutParams = null
         Log.i(TAG, "Edge glow hidden")
     }
 
@@ -194,6 +279,13 @@ internal class EdgeGlow(private val fallbackContext: Context) {
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
             animator.start()
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            // Rotation resized the window: repaint the frame at the new
+            // size on this frame, not at the next breathing tick.
+            invalidate()
         }
 
         override fun onDetachedFromWindow() {
