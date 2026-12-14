@@ -501,7 +501,6 @@ fun AuraAppShell(
                     onOpenMemory = { navController.navigate(AuraRoutes.AGENT_MEMORY) },
                     onOpenMemoryGraph = { navController.navigate(AuraRoutes.AGENT_MEMORY_GRAPH) },
                     onOpenCharacter = { navController.navigate(AuraRoutes.AGENT_CHARACTER) },
-                    onOpenR2 = { navController.navigate(AuraRoutes.AGENT_R2) },
                 )
             }
             composable(AuraRoutes.AGENT_MCP_SERVERS) {
@@ -537,7 +536,6 @@ fun AuraAppShell(
                     onOpenMemory = { navController.navigate(AuraRoutes.AGENT_MEMORY) },
                     onOpenMemoryGraph = { navController.navigate(AuraRoutes.AGENT_MEMORY_GRAPH) },
                     onOpenCharacter = { navController.navigate(AuraRoutes.AGENT_CHARACTER) },
-                    onOpenR2 = { navController.navigate(AuraRoutes.AGENT_R2) },
                     onOpenLiveVision = { navController.navigate(AuraRoutes.AGENT_LIVE_VISION) },
                     onOpenHomeControl = { navController.navigate(AuraRoutes.AGENT_HOME_CONTROL) },
                     onOpenWorldMonitor = {
