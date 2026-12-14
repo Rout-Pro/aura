@@ -103,6 +103,8 @@ import com.aura.aura_ui.agent.conversation.PersonaStyle
 import com.aura.aura_ui.data.preferences.VoicePreferences
 import com.aura.aura_ui.presentation.components.AuraLogoAvatar
 import com.aura.aura_ui.presentation.components.AuraOrbState
+import com.aura.aura_ui.presentation.components.drawCatChibi
+import com.aura.aura_ui.presentation.components.drawLoveFace
 import com.aura.aura_ui.presentation.components.IrisOrbCharacter
 import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.services.VoiceStatusRegistry
@@ -1046,7 +1048,7 @@ private fun ChatCharacterOrb(state: HubOrbState, funny: Boolean, love: Boolean) 
                     .clip(CircleShape)
                     .border(1.dp, Color(0x47FFFFFF), CircleShape),
             ) {
-                com.aura.aura_ui.presentation.components.drawLoveFace(
+                drawLoveFace(
                     center = center,
                     radius = size.minDimension * 0.50f,
                     phase = t * 1.4f,
@@ -1074,7 +1076,7 @@ private fun ChatCharacterOrb(state: HubOrbState, funny: Boolean, love: Boolean) 
                     ),
                     size = size,
                 )
-                com.aura.aura_ui.presentation.components.drawCatChibi(
+                drawCatChibi(
                     center = center,
                     radius = size.minDimension * 0.48f,
                     phase = t * 1.6f,
