@@ -62,6 +62,13 @@ class FunnyReactionTest {
     }
 
     @Test
+    fun `sad chat is cry`() {
+        assertTrue(CryChatDetector.isCry("main bahut dukhi hoon 😭"))
+        assertTrue(CryChatDetector.isCry("rona aa raha hai"))
+        assertFalse(CryChatDetector.isCry("kal subah utha dena"))
+    }
+
+    @Test
     fun `normal chat is not funny`() {
         assertFalse(FunnyChatDetector.isFunny("kal subah 7 baje utha dena"))
         assertFalse(FunnyChatDetector.isFunny("YouTube open karo"))
