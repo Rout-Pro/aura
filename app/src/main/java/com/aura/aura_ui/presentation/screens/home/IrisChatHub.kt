@@ -104,6 +104,7 @@ import com.aura.aura_ui.data.preferences.VoicePreferences
 import com.aura.aura_ui.presentation.components.AuraLogoAvatar
 import com.aura.aura_ui.presentation.components.AuraOrbState
 import com.aura.aura_ui.presentation.components.drawCatChibi
+import com.aura.aura_ui.presentation.components.drawCoolFace
 import com.aura.aura_ui.presentation.components.drawLoveFace
 import com.aura.aura_ui.presentation.components.IrisOrbCharacter
 import com.aura.aura_ui.services.AuraStatus
@@ -521,6 +522,8 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
             reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.FUNNY
         val loveReaction =
             reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.LOVE
+        val coolReaction =
+            reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.COOL
         val hubState = when {
             recording || voiceStatus == AuraStatus.Listening -> HubOrbState.LISTENING
             thinking || voiceStatus == AuraStatus.Thinking -> HubOrbState.THINKING
@@ -557,7 +560,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                     // inside the Orb, her upper half rising out of the
                     // frosted circle, as marked. State shows in the
                     // ring around her and the badge below.
-                    ChatCharacterOrb(state = hubState, funny = funnyReaction, love = loveReaction)
+                    ChatCharacterOrb(state = hubState, funny = funnyReaction, love = loveReaction, cool = coolReaction)
                     // Small state badge: mic / thinking / speaker /
                     // computer / search / wave — the real current state.
                     Box(
@@ -583,6 +586,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                 }
                 Text(
                     when {
+                        coolReaction -> "Cool reaction!"
                         loveReaction -> "Love reaction!"
                         funnyReaction -> "Funny reaction!"
                         hubState == HubOrbState.IDLE -> "IRIS · ${modeLabel(style)}"
@@ -890,7 +894,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
  * and label under the Orb.
  */
 @Composable
-private fun ChatCharacterOrb(state: HubOrbState, funny: Boolean, love: Boolean) {
+private fun ChatCharacterOrb(state: HubOrbState, funny: Boolean, love: Boolean, cool: Boolean) {
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "chatOrb")
     val t by transition.animateFloat(
         initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
@@ -913,7 +917,7 @@ private fun ChatCharacterOrb(state: HubOrbState, funny: Boolean, love: Boolean) 
         HubOrbState.LISTENING -> 1.5f
         else -> kotlin.math.sin(t * 0.7f) * 1.2f
     }
-    val ringColor = if (funny || love) Color(0xFFFF5CA8) else when (state) {
+    val ringColor = if (cool) Color(0xFF8FB7FF) else if (funny || love) Color(0xFFFF5CA8) else when (state) {
         HubOrbState.LISTENING -> Color(0xFF2EE66B)
         HubOrbState.THINKING -> Color(0xFFB7A6FF)
         HubOrbState.SPEAKING -> Color(0xFFFF6FAE)
@@ -1035,7 +1039,26 @@ private fun ChatCharacterOrb(state: HubOrbState, funny: Boolean, love: Boolean) 
                 }
             }
         }
-        if (love) {
+        if (cool) {
+            // Cool reaction (v27): deadpan close-up, glasses sliding
+            // down with a shine, calm confident smile.
+            androidx.compose.foundation.Canvas(
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .size(62.dp)
+                    .graphicsLayer {
+                        translationY = bobDp * density
+                        rotationZ = tiltDeg
+                    }
+                    .clip(CircleShape)
+                    .border(1.dp, Color(0x47FFFFFF), CircleShape),
+            ) {
+                drawCoolFace(
+                    center = center,
+                    radius = size.minDimension * 0.50f,
+                    phase = t * 1.2f,
+                )
+            }
+        } else if (love) {
             // Love reaction (v27): original close-up heart-eyes face,
             // silver hair, blush, singing mouth, bobbing in/out.
             androidx.compose.foundation.Canvas(
