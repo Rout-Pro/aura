@@ -86,9 +86,9 @@ object AuraFeatureCatalog {
         ),
         AuraFeature(
             "live_wallpaper", "Live Wallpaper",
-            listOf("live wallpaper", "wallpaper", "home screen companion"),
-            "Home screen par bada rang-biranga behta Siri-jaisa Orb (cyan/baingani/gulabi) — shaant haalat mein naram behta hai, sunte/bolte waqt asal voice state par pulse karta hai, screen band hote hi ruk jata hai. Character wallpaper wala purana andaaz bhi chun sakte ho.",
-            "Agent tab → Character & Wallpaper → wallpaper style chuno (Siri Orb ya Character) → Set Iris live wallpaper; Android ke picker mein Set wallpaper dabana padta hai, Iris khud set nahi kar sakti.",
+            listOf("live wallpaper", "wallpaper", "home screen companion", "live character", "wallpaper character", "character wallpaper"),
+            "Home screen par jeevant character — Orb wali ladki sheeshe ke gole mein haath hilati, gehra blush, dil udte hue, sunte/bolte waqt react karti hai. Apni character photo bhi de sakte ho, wohi live character ban jayegi. Siri Orb wala andaaz bhi hai. Photo sthir hoti hai, jeevantapan uske aas-paas ki animation hai.",
+            "Bolo \"live wallpaper active karo\" — main pehle poochhungi, phir Android ka picker kholungi jahan Set wallpaper dabana hoga; bina tumhare haan ke wallpaper kabhi nahi badlega. Photo ke liye Agent tab → Character & Wallpaper → Choose character photo.",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
