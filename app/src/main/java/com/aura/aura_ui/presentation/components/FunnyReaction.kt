@@ -84,7 +84,7 @@ object FunnyReaction {
 }
 
 /** Which reaction the Orb is showing right now. */
-enum class ReactionKind { NONE, FUNNY, LOVE }
+enum class ReactionKind { NONE, FUNNY, LOVE, COOL }
 
 /** Pure detector: is this message love/happy chat? */
 object LoveChatDetector {
@@ -140,9 +140,31 @@ object OrbReaction {
         val kind = when {
             LoveChatDetector.isLove(text) -> ReactionKind.LOVE
             FunnyChatDetector.isFunny(text) -> ReactionKind.FUNNY
+            CoolChatDetector.isCool(text) -> ReactionKind.COOL
             else -> return ReactionKind.NONE
         }
         trigger(kind)
         return kind
+    }
+}
+
+/** Pure detector: is this message cool/serious-attitude chat? */
+object CoolChatDetector {
+
+    private val coolEmoji = listOf("😎", "🕶️", "🕶", "🔥", "💪", "👑")
+
+    private val coolWords = listOf(
+        "cool", "swag", "attitude", "style", "stylish", "boss mode",
+        "serious mode", "confidence", "confident", "thanda andaaz",
+        "कूल",
+    )
+
+    fun isCool(text: String): Boolean {
+        if (text.isBlank()) return false
+        if (coolEmoji.any { it in text }) return true
+        val lower = text.lowercase()
+        return coolWords.any { word ->
+            Regex("""(?i)(^|[^a-z])${Regex.escape(word)}""").containsMatchIn(lower)
+        }
     }
 }
