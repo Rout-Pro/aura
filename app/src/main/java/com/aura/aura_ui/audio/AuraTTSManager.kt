@@ -174,11 +174,13 @@ class AuraTTSManager(context: Context) {
         onStart: () -> Unit = {},
         onOutcome: ((spoken: Boolean, engine: String) -> Unit)? = null,
         onComplete: (() -> Unit)? = null,
+        /** Per-utterance speaking style (R2 sweetness); null = saved style. */
+        styleOverride: com.aura.aura_ui.voice.neural.SpeakingStyle? = null,
     ) {
         stop()
         speakInternal(
             text, voiceId, cache, loud, elevenLabsVoiceId, rateOverride, pitchOverride,
-            onStart, onOutcome, onComplete, bypassAutoSpeak,
+            onStart, onOutcome, onComplete, bypassAutoSpeak, styleOverride,
         )
     }
 
@@ -200,6 +202,7 @@ class AuraTTSManager(context: Context) {
         onOutcome: ((spoken: Boolean, engine: String) -> Unit)? = null,
         onComplete: (() -> Unit)? = null,
         bypassAutoSpeak: Boolean = false,
+        styleOverride: com.aura.aura_ui.voice.neural.SpeakingStyle? = null,
     ) {
         if (released) {
             // Speaking after release parked pendingSystem forever (engine
@@ -316,7 +319,7 @@ class AuraTTSManager(context: Context) {
         val spokenText = processed.spokenText.ifBlank { text }
         val identity = NeuralTtsSettings.identity(appContext)
         val preview = elevenLabsVoiceId != null || rateOverride != null || bypassAutoSpeak
-        val style = NeuralTtsSettings.style(appContext)
+        val style = styleOverride ?: NeuralTtsSettings.style(appContext)
         val volume = NeuralTtsSettings.volume(appContext)
         val pauseMs = style.scaledPauseMs(NeuralTtsSettings.pauseMs(appContext)).toInt()
 
