@@ -40,6 +40,10 @@ enum class WallpaperStyle(val label: String, val blurb: String) {
     ),
 }
 
+enum class WigglePart(val label: String) {
+    WHOLE("Whole character"), HAIR("Hair"), FACE("Face"), HAND("Hand"),
+}
+
 object WallpaperSetup {
 
     private const val PREFS = "aura_voice_settings"
@@ -130,4 +134,42 @@ object WallpaperSetup {
             BitmapFactory.Options().apply { inSampleSize = sample },
         )
     }.getOrNull()
+
+    // ── Wiggle customize (v24) ──────────────────────────────────────────
+    // Vivo-style: pick a part, set wiggle intensity/speed, tap reaction.
+    // Parts are whole character / hair / face / hand only.
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun wigglePart(context: Context): WigglePart = runCatching {
+        WigglePart.valueOf(prefs(context).getString("wiggle_part", null) ?: "")
+    }.getOrDefault(WigglePart.WHOLE)
+
+    fun setWigglePart(context: Context, part: WigglePart) {
+        prefs(context).edit().putString("wiggle_part", part.name).apply()
+    }
+
+    /** 0..1, default 0.5. */
+    fun wiggleIntensity(context: Context): Float =
+        prefs(context).getFloat("wiggle_intensity", 0.5f).coerceIn(0f, 1f)
+
+    fun setWiggleIntensity(context: Context, value: Float) {
+        prefs(context).edit().putFloat("wiggle_intensity", value.coerceIn(0f, 1f)).apply()
+    }
+
+    /** 0.5..2.0, default 1. */
+    fun wiggleSpeed(context: Context): Float =
+        prefs(context).getFloat("wiggle_speed", 1f).coerceIn(0.5f, 2f)
+
+    fun setWiggleSpeed(context: Context, value: Float) {
+        prefs(context).edit().putFloat("wiggle_speed", value.coerceIn(0.5f, 2f)).apply()
+    }
+
+    fun tapReaction(context: Context): Boolean =
+        prefs(context).getBoolean("wiggle_tap_reaction", true)
+
+    fun setTapReaction(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("wiggle_tap_reaction", on).apply()
+    }
 }
