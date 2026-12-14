@@ -31,6 +31,13 @@ class FunnyReactionTest {
     }
 
     @Test
+    fun `cool chat is cool`() {
+        assertTrue(CoolChatDetector.isCool("bahut cool lag rahi ho 😎"))
+        assertTrue(CoolChatDetector.isCool("full swag attitude"))
+        assertFalse(CoolChatDetector.isCool("kal subah utha dena"))
+    }
+
+    @Test
     fun `normal chat is not funny`() {
         assertFalse(FunnyChatDetector.isFunny("kal subah 7 baje utha dena"))
         assertFalse(FunnyChatDetector.isFunny("YouTube open karo"))
