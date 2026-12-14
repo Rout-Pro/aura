@@ -40,6 +40,10 @@ enum class WallpaperStyle(val label: String, val blurb: String) {
     ),
 }
 
+enum class CharacterExpression(val label: String) {
+    AUTO("Auto (voice state)"), HAPPY("Happy"), SHY("Shy"), THINKING("Thinking"),
+}
+
 enum class WigglePart(val label: String) {
     WHOLE("Whole character"), HAIR("Hair"), FACE("Face"), HAND("Hand"),
 }
@@ -171,5 +175,13 @@ object WallpaperSetup {
 
     fun setTapReaction(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("wiggle_tap_reaction", on).apply()
+    }
+
+    fun expression(context: Context): CharacterExpression = runCatching {
+        CharacterExpression.valueOf(prefs(context).getString("expression", null) ?: "")
+    }.getOrDefault(CharacterExpression.AUTO)
+
+    fun setExpression(context: Context, expression: CharacterExpression) {
+        prefs(context).edit().putString("expression", expression.name).apply()
     }
 }
