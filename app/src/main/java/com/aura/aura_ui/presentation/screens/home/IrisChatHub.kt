@@ -79,6 +79,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -92,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.aura.aura_ui.R
 import com.aura.aura_ui.agent.conversation.BrainChat
 import com.aura.aura_ui.agent.conversation.BrainChatTurn
 import com.aura.aura_ui.agent.conversation.Persona
@@ -537,25 +540,11 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(contentAlignment = Alignment.BottomEnd) {
-                    // Half-peeking character: the soft blob's upper half
-                    // rises out of a frosted circle, as marked.
-                    Box(
-                        Modifier.size(width = 72.dp, height = 62.dp),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
-                        Box(
-                            Modifier.align(Alignment.BottomCenter).size(54.dp)
-                                .frostedGlass(CircleShape),
-                        )
-                        Box(
-                            Modifier.align(Alignment.TopCenter)
-                                .size(width = 66.dp, height = 48.dp)
-                                .clip(RoundedCornerShape(bottomStart = 33.dp, bottomEnd = 33.dp)),
-                            contentAlignment = Alignment.TopCenter,
-                        ) {
-                            SoftBlobCharacter(state = hubState, size = 66.dp)
-                        }
-                    }
+                    // Half-peeking character (v27): the character girl
+                    // inside the Orb, her upper half rising out of the
+                    // frosted circle, as marked. State shows in the
+                    // ring around her and the badge below.
+                    ChatCharacterOrb(state = hubState)
                     // Small state badge: mic / thinking / speaker /
                     // computer / search / wave — the real current state.
                     Box(
@@ -872,16 +861,18 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
 }
 
 /**
- * Soft round cream companion for the Chat Hub header (v26) — Iris's own
- * original blob character: squash-and-stretch bob, blinking eyes, blush,
- * little arms. Animation follows the REAL hub state: idle waves gently,
- * listening leans in with sound rings, thinking looks up with dots,
- * searching scans side to side, working taps its arms, speaking opens
- * its mouth in a happy rhythm. Drawn on Canvas; no copied mascot art.
+ * Chat Hub character (v27) — the user's character girl inside the Orb,
+ * half-peeking out of a frosted circle in the header. The photo is a
+ * clean face/upper crop of the picture he sent (lossless WebP, no
+ * quality loss, no glitchy edges: one circular clip, nothing redrawn
+ * over her face). She bobs and tilts gently; the REAL hub state shows
+ * around her — green listening rings, thinking dots, a rotating search
+ * arc, a working pulse ring, speaking waveform bars — plus the badge
+ * and label under the Orb.
  */
 @Composable
-private fun SoftBlobCharacter(state: HubOrbState, size: androidx.compose.ui.unit.Dp) {
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "blob")
+private fun ChatCharacterOrb(state: HubOrbState) {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "chatOrb")
     val t by transition.animateFloat(
         initialValue = 0f, targetValue = (2 * Math.PI).toFloat(),
         animationSpec = androidx.compose.animation.core.infiniteRepeatable(
@@ -895,113 +886,150 @@ private fun SoftBlobCharacter(state: HubOrbState, size: androidx.compose.ui.unit
                 easing = androidx.compose.animation.core.LinearEasing,
             ),
         ),
-        label = "blobPhase",
+        label = "chatOrbPhase",
     )
-    androidx.compose.foundation.Canvas(modifier = Modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val cx = w / 2f
-        val bob = kotlin.math.sin(t) * h * 0.035f
-        val squash = 1f + kotlin.math.sin(t) * 0.04f
-        val lean = when (state) {
-            HubOrbState.SEARCHING -> kotlin.math.sin(t * 0.5f) * w * 0.06f
-            HubOrbState.LISTENING -> w * 0.03f
-            else -> 0f
-        }
-        val bodyW = w * 0.72f * squash
-        val bodyH = h * 0.78f / squash
-        val top = h * 0.10f + bob
-        // listening rings
-        if (state == HubOrbState.LISTENING) {
-            for (i in 1..2) {
-                val r = w * (0.40f + i * 0.07f) + kotlin.math.sin(t + i) * 2f
-                drawCircle(
-                    color = Color(0xFF2EE66B).copy(alpha = 0.35f - i * 0.12f),
-                    radius = r, center = androidx.compose.ui.geometry.Offset(cx, h * 0.5f),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5f),
-                )
-            }
-        }
-        // arms (working = tapping, idle = one wave)
-        val armSwing = when (state) {
-            HubOrbState.WORKING -> kotlin.math.sin(t * 2f) * h * 0.06f
-            HubOrbState.IDLE -> kotlin.math.sin(t) * h * 0.08f
-            else -> kotlin.math.sin(t) * h * 0.03f
-        }
-        val cream = Color(0xFFF6E7CE)
-        val creamDark = Color(0xFFE8D3AC)
-        drawCircle(creamDark, w * 0.11f,
-            androidx.compose.ui.geometry.Offset(cx - bodyW / 2f - w * 0.02f, top + bodyH * 0.62f - armSwing))
-        drawCircle(creamDark, w * 0.11f,
-            androidx.compose.ui.geometry.Offset(cx + bodyW / 2f + w * 0.02f, top + bodyH * 0.62f + armSwing))
-        // body: soft rounded blob
-        drawRoundRect(
-            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                listOf(Color(0xFFFFF6E3), cream, creamDark),
-            ),
-            topLeft = androidx.compose.ui.geometry.Offset(cx + lean - bodyW / 2f, top),
-            size = androidx.compose.ui.geometry.Size(bodyW, bodyH),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(bodyW * 0.48f, bodyH * 0.48f),
+    val bobDp = kotlin.math.sin(t) * 1.6f
+    val tiltDeg = when (state) {
+        HubOrbState.SEARCHING -> kotlin.math.sin(t * 0.5f) * 3.5f
+        HubOrbState.LISTENING -> 1.5f
+        else -> kotlin.math.sin(t * 0.7f) * 1.2f
+    }
+    val ringColor = when (state) {
+        HubOrbState.LISTENING -> Color(0xFF2EE66B)
+        HubOrbState.THINKING -> Color(0xFFB7A6FF)
+        HubOrbState.SPEAKING -> Color(0xFFFF6FAE)
+        HubOrbState.WORKING -> Color(0xFF3FD9F2)
+        HubOrbState.SEARCHING -> Color(0xFF3FD9F2)
+        HubOrbState.IDLE -> Color(0x66FFFFFF)
+    }
+    Box(
+        Modifier.size(width = 72.dp, height = 62.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        // Frosted circle she peeks out of.
+        Box(
+            Modifier.align(Alignment.BottomCenter).size(54.dp)
+                .frostedGlass(CircleShape),
         )
-        // blush
-        val blushAlpha = if (state == HubOrbState.SPEAKING) 0.75f else 0.5f
-        drawCircle(Color(0xFFFF9EBB).copy(alpha = blushAlpha), w * 0.075f,
-            androidx.compose.ui.geometry.Offset(cx + lean - bodyW * 0.30f, top + bodyH * 0.58f))
-        drawCircle(Color(0xFFFF9EBB).copy(alpha = blushAlpha), w * 0.075f,
-            androidx.compose.ui.geometry.Offset(cx + lean + bodyW * 0.30f, top + bodyH * 0.58f))
-        // eyes (blink on a slow cycle; thinking looks up; searching scans)
-        val blink = if ((t % (2 * Math.PI).toFloat()) > 5.9f) 0.15f else 1f
-        val eyeY = top + bodyH * (if (state == HubOrbState.THINKING) 0.38f else 0.44f)
-        val eyeDx = when (state) {
-            HubOrbState.SEARCHING -> kotlin.math.sin(t * 0.5f) * w * 0.035f
-            else -> 0f
-        }
-        for (side in listOf(-1f, 1f)) {
-            drawOval(
-                color = Color(0xFF2B2118),
-                topLeft = androidx.compose.ui.geometry.Offset(
-                    cx + lean + eyeDx + side * bodyW * 0.17f - w * 0.035f,
-                    eyeY - h * 0.05f * blink,
-                ),
-                size = androidx.compose.ui.geometry.Size(w * 0.07f, h * 0.10f * blink),
-            )
-        }
-        // mouth: speaking opens/closes, others a small smile
-        if (state == HubOrbState.SPEAKING) {
-            val open = 0.35f + 0.65f * kotlin.math.abs(kotlin.math.sin(t * 1.5f))
-            drawOval(
-                color = Color(0xFF8A4B3A),
-                topLeft = androidx.compose.ui.geometry.Offset(
-                    cx + lean - w * 0.055f, top + bodyH * 0.60f,
-                ),
-                size = androidx.compose.ui.geometry.Size(w * 0.11f, h * 0.11f * open),
-            )
-        } else {
-            drawArc(
-                color = Color(0xFF2B2118),
-                startAngle = 20f, sweepAngle = 140f, useCenter = false,
-                topLeft = androidx.compose.ui.geometry.Offset(
-                    cx + lean - w * 0.09f, top + bodyH * 0.52f,
-                ),
-                size = androidx.compose.ui.geometry.Size(w * 0.18f, h * 0.14f),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = 3f,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                ),
-            )
-        }
-        // thinking dots
-        if (state == HubOrbState.THINKING) {
-            for (i in 0..2) {
-                val lift = kotlin.math.max(0f, kotlin.math.sin(t + i * 1.1f)) * h * 0.05f
-                drawCircle(
-                    Color(0xFFB7A6FF), w * 0.035f,
-                    androidx.compose.ui.geometry.Offset(
-                        cx + (i - 1) * w * 0.13f, h * 0.06f - lift,
-                    ),
-                )
+        // State ring / rings / dots / bars around her (Canvas behind
+        // the photo, so nothing ever draws over her face).
+        androidx.compose.foundation.Canvas(
+            modifier = Modifier.align(Alignment.TopCenter)
+                .size(width = 72.dp, height = 62.dp),
+        ) {
+            val cx = size.width / 2f
+            val cy = size.height * 0.47f
+            val baseR = size.width * 0.425f
+            when (state) {
+                HubOrbState.LISTENING -> {
+                    for (i in 1..2) {
+                        val r = baseR + i * size.width * 0.055f +
+                            kotlin.math.sin(t + i) * 1.5f
+                        drawCircle(
+                            color = ringColor.copy(alpha = 0.45f - i * 0.16f),
+                            radius = r,
+                            center = androidx.compose.ui.geometry.Offset(cx, cy),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5f),
+                        )
+                    }
+                }
+                HubOrbState.SEARCHING -> {
+                    val sweepStart = (t * 57.3f) % 360f
+                    drawArc(
+                        color = ringColor,
+                        startAngle = sweepStart, sweepAngle = 110f,
+                        useCenter = false,
+                        topLeft = androidx.compose.ui.geometry.Offset(cx - baseR, cy - baseR),
+                        size = androidx.compose.ui.geometry.Size(baseR * 2, baseR * 2),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 3f,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        ),
+                    )
+                }
+                HubOrbState.WORKING -> {
+                    val pulse = 1f + 0.05f * kotlin.math.sin(t * 2f)
+                    drawCircle(
+                        color = ringColor.copy(alpha = 0.8f),
+                        radius = baseR * pulse,
+                        center = androidx.compose.ui.geometry.Offset(cx, cy),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f),
+                    )
+                }
+                HubOrbState.THINKING -> {
+                    for (i in 0..2) {
+                        val lift = kotlin.math.max(
+                            0f, kotlin.math.sin(t + i * 1.1f),
+                        ) * size.height * 0.05f
+                        drawCircle(
+                            color = ringColor,
+                            radius = size.width * 0.032f,
+                            center = androidx.compose.ui.geometry.Offset(
+                                cx + (i - 1) * size.width * 0.13f,
+                                size.height * 0.05f - lift,
+                            ),
+                        )
+                    }
+                    drawCircle(
+                        color = ringColor.copy(alpha = 0.55f),
+                        radius = baseR,
+                        center = androidx.compose.ui.geometry.Offset(cx, cy),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5f),
+                    )
+                }
+                HubOrbState.SPEAKING -> {
+                    drawCircle(
+                        color = ringColor.copy(
+                            alpha = 0.55f + 0.3f * kotlin.math.abs(kotlin.math.sin(t * 1.5f)),
+                        ),
+                        radius = baseR,
+                        center = androidx.compose.ui.geometry.Offset(cx, cy),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f),
+                    )
+                    // Waveform bars under the Orb.
+                    val bars = 7
+                    val barW = size.width * 0.045f
+                    val gap = size.width * 0.075f
+                    val totalW = bars * barW + (bars - 1) * gap
+                    val baseY = size.height * 0.96f
+                    for (i in 0 until bars) {
+                        val wave = 0.35f + 0.65f *
+                            kotlin.math.abs(kotlin.math.sin(t * 1.5f + i * 0.8f))
+                        val hgt = size.height * 0.03f + size.height * 0.09f * wave
+                        val x = cx - totalW / 2f + i * (barW + gap) + barW / 2f
+                        drawLine(
+                            color = ringColor,
+                            start = androidx.compose.ui.geometry.Offset(x, baseY - hgt / 2f),
+                            end = androidx.compose.ui.geometry.Offset(x, baseY + hgt / 2f),
+                            strokeWidth = barW,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        )
+                    }
+                }
+                HubOrbState.IDLE -> {
+                    drawCircle(
+                        color = ringColor,
+                        radius = baseR,
+                        center = androidx.compose.ui.geometry.Offset(cx, cy),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f),
+                    )
+                }
             }
         }
+        // The girl herself: one clean circular clip, gentle bob/tilt.
+        Image(
+            painter = painterResource(R.drawable.iris_chat_character),
+            contentDescription = "Iris character",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.align(Alignment.TopCenter)
+                .size(58.dp)
+                .graphicsLayer {
+                    translationY = bobDp * density
+                    rotationZ = tiltDeg
+                }
+                .clip(CircleShape)
+                .border(1.dp, Color(0x47FFFFFF), CircleShape),
+        )
     }
 }
 
