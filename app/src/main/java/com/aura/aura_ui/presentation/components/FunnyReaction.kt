@@ -84,7 +84,7 @@ object FunnyReaction {
 }
 
 /** Which reaction the Orb is showing right now. */
-enum class ReactionKind { NONE, FUNNY, LOVE, COOL, SHOCK }
+enum class ReactionKind { NONE, FUNNY, LOVE, COOL, SHOCK, ANGRY }
 
 /** Pure detector: is this message love/happy chat? */
 object LoveChatDetector {
@@ -138,6 +138,7 @@ object OrbReaction {
      */
     fun triggerFromChat(text: String): ReactionKind {
         val kind = when {
+            AngryChatDetector.isAngry(text) -> ReactionKind.ANGRY
             LoveChatDetector.isLove(text) -> ReactionKind.LOVE
             FunnyChatDetector.isFunny(text) -> ReactionKind.FUNNY
             ShockChatDetector.isShock(text) -> ReactionKind.SHOCK
@@ -186,6 +187,30 @@ object ShockChatDetector {
         if (shockEmoji.any { it in text }) return true
         val lower = text.lowercase()
         return shockWords.any { word ->
+            Regex("""(?i)(^|[^a-z])${Regex.escape(word)}""").containsMatchIn(lower)
+        }
+    }
+}
+
+/**
+ * Pure detector: abusive/foul language. Fires the annoyed reaction;
+ * Iris herself always answers calmly and never abuses back (the
+ * persona/chat prompts carry that rule too).
+ */
+object AngryChatDetector {
+
+    private val abusiveWords = listOf(
+        "gaali", "gali", "bewakoof", "bevakoof", "nalayak", "kamina",
+        "kamine", "harami", "kutte", "kutta", "suar", "gadha", "ullu",
+        "chup kar", "bakwas band", "fuck", "shit", "bitch", "bastard",
+        "idiot", "stupid", "damn you", "shut up",
+        "गाली", "बेवकूफ", "कमीना", "हरामी",
+    )
+
+    fun isAngry(text: String): Boolean {
+        if (text.isBlank()) return false
+        val lower = text.lowercase()
+        return abusiveWords.any { word ->
             Regex("""(?i)(^|[^a-z])${Regex.escape(word)}""").containsMatchIn(lower)
         }
     }
