@@ -544,6 +544,9 @@ fun AuraHomeScreen(
                             }
                         }
 
+                        // v24 Today at a glance: real battery + storage,
+                        // read from Android, no fake numbers.
+                        TodayAtGlanceCard()
                         // ── App flow: the user's own apps drifting past,
                         // tap to open; edge fades melt icons into the
                         // canvas at both ends of the strip.
@@ -1088,6 +1091,67 @@ private fun HomeBrandPill(cs: CapsuleScheme, activeRun: Boolean) {
                 }
             }
             AuraWordmark(color = cs.ink, fontSize = 22.sp)
+        }
+    }
+}
+
+
+@Composable
+private fun TodayAtGlanceCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val info = remember(context) {
+        val bm = context.getSystemService(Context.BATTERY_SERVICE)
+            as? android.os.BatteryManager
+        val battery = bm?.getIntProperty(
+            android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY,
+        )?.takeIf { it in 0..100 }
+        val stat = runCatching {
+            android.os.StatFs(android.os.Environment.getDataDirectory().path)
+        }.getOrNull()
+        val freeGb = stat?.let {
+            it.availableBytes.toDouble() / (1024.0 * 1024 * 1024)
+        }
+        val date = java.text.SimpleDateFormat(
+            "EEEE, d MMMM", java.util.Locale.ENGLISH,
+        ).format(java.util.Date())
+        Triple(date, battery, freeGb)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp)
+            .liquidGlass(
+                androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column {
+            Text(
+                "TODAY",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 2.4.sp,
+                ),
+                color = LiquidGlass.InkFaint,
+            )
+            Text(
+                info.first,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = LiquidGlass.Ink,
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                listOfNotNull(
+                    info.second?.let { "Battery $it%" },
+                    info.third?.let { "%.1f GB free".format(it) },
+                ).joinToString(" · ").ifBlank { "—" },
+                style = MaterialTheme.typography.bodySmall,
+                color = LiquidGlass.InkFaint,
+            )
         }
     }
 }
