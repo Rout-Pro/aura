@@ -52,6 +52,16 @@ class FunnyReactionTest {
     }
 
     @Test
+    fun `rose and shy chat`() {
+        assertTrue(RoseChatDetector.isRose("I love you Iris"))
+        assertTrue(RoseChatDetector.isRose("main tumse pyaar karta hoon"))
+        assertTrue(ShyChatDetector.isShy("tum bahut sundar ho"))
+        assertTrue(ShyChatDetector.isShy("kitni cute ho 🥺"))
+        assertFalse(RoseChatDetector.isRose("kal subah utha dena"))
+        assertFalse(ShyChatDetector.isShy("kal subah utha dena"))
+    }
+
+    @Test
     fun `normal chat is not funny`() {
         assertFalse(FunnyChatDetector.isFunny("kal subah 7 baje utha dena"))
         assertFalse(FunnyChatDetector.isFunny("YouTube open karo"))
