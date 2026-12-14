@@ -108,6 +108,6 @@ data class AuraStateSnapshot(
         const val LOW_BATTERY_PERCENT = 20
 
         /** Screen content older than this is not quoted as current. */
-        const val SCREEN_SUMMARY_FRESH_MS = 30_000L
+        const val SCREEN_SUMMARY_FRESH_MS = 15_000L
     }
 }
