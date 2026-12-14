@@ -31,9 +31,12 @@ object VoiceStatusRegistry {
     }
 
     /**
-     * Live microphone level 0f..1f while listening (0 otherwise), published
-     * by the overlay service from the conversation state. Feeds the in-app
-     * Edge Light Music Sync preset with a real signal — no fake beat.
+     * Live voice level 0f..1f: the microphone level while listening, and
+     * the SPEAKING level while Iris talks — published by whichever engine
+     * is producing her voice (Gemini Live playback PCM, Piper PCM RMS,
+     * ElevenLabs visualizer, system-TTS word timing). Feeds the in-app
+     * Edge Light and the character Orb's lip-sync with a real signal —
+     * no fake beat, no timer. Zero when neither side is talking.
      */
     private val _audioLevel = MutableStateFlow(0f)
     val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
@@ -43,4 +46,25 @@ object VoiceStatusRegistry {
         if (kotlin.math.abs(_audioLevel.value - clamped) < 0.02f) return
         _audioLevel.value = clamped
     }
+}
+
+/**
+ * RMS level 0f..1f of float PCM [samples] in [offset, offset+length),
+ * mapped for display: speech RMS sits well below full scale, so a
+ * gentle gain + power curve makes quiet speech visible without loud
+ * speech pinning at 1. Pure and unit-tested; used by the Piper
+ * lip-sync publisher.
+ */
+internal fun pcmLevelRms(samples: FloatArray, offset: Int, length: Int): Float {
+    if (samples.isEmpty() || length <= 0) return 0f
+    val start = offset.coerceIn(0, samples.size)
+    val end = (start + length).coerceAtMost(samples.size)
+    if (end <= start) return 0f
+    var sumSquares = 0.0
+    for (i in start until end) {
+        val v = samples[i].toDouble()
+        sumSquares += v * v
+    }
+    val rms = kotlin.math.sqrt(sumSquares / (end - start))
+    return (rms * 2.6).toFloat().coerceIn(0f, 1f)
 }
