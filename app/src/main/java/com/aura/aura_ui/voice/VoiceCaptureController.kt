@@ -2061,7 +2061,11 @@ class SimpleVAD {
         // Calculate RMS energy and zero-crossing rate
         for (i in 0 until length step 2) {
             if (i + 1 < length) {
-                currentSample = (audioData[i].toInt() or (audioData[i + 1].toInt() shl 8)).toShort()
+                // PCM16 little-endian: mask the low byte (sign-extending it
+                // corrupted every sample whose low byte was >= 0x80).
+                currentSample =
+                    ((audioData[i].toInt() and 0xFF) or (audioData[i + 1].toInt() shl 8))
+                        .toShort()
                 energy += currentSample * currentSample
 
                 // Count zero crossings (sign changes indicate speech frequencies)
