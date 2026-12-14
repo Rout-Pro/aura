@@ -81,6 +81,17 @@ object NaturalCommandExecutor {
      * and the model agent should get it unchanged.
      */
     suspend fun tryHandle(context: Context, goal: String): String? {
+        // R2 Command (v23) first: "R2 usko bol medkit de" is a steering
+        // cue for the gaming companion, never a phone task. The reply IS
+        // the line Iris speaks to the squad — trigger word and any
+        // confirmation are stripped by R2Core. The full mode (Lovely Sweet
+        // voice, echo lock, cue pads) lives on Agent → R2 Companion.
+        com.aura.aura_ui.gaming.R2Core.parseTrigger(goal)?.let { directive ->
+            return com.aura.aura_ui.gaming.R2Core.toSpokenLine(
+                directive,
+                com.aura.aura_ui.gaming.R2Preferences.mood(context),
+            )
+        }
         // Macros/proposals/rename first (v18): "subah wala routine banao…",
         // "prastaav approve karo", "tumhara naam Zoya rakho" — explicit
         // patterns only, everything else falls through unchanged.
