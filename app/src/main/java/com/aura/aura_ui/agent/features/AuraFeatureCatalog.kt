@@ -106,6 +106,27 @@ object AuraFeatureCatalog {
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
+            "settings_search", "Settings Search",
+            listOf("settings search", "setting dhundho", "search bar"),
+            "Settings tab ke neeche One UI jaisa search bar — awaaz, wallpaper, permission jaise shabdon se setting dhundho, tap karte hi wahi screen khulti hai ya section highlight hota hai. Haal ki khoj ke sujhaav bhi dikhte hain. Sirf Settings tab par dikhta hai.",
+            "Settings tab → neeche search bar mein likho.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "wiggle_customize", "Wiggle Customize",
+            listOf("wiggle", "wiggle customize", "character hilana"),
+            "Live character ka hissa chuno — poori character, baal, chehra ya haath — wiggle ki tezii aur raftaar slider se, tap par dilon ke saath reaction aur samay ke hisaab se greeting. Expression bhi badal sakte ho: Auto, Happy, Shy, Thinking.",
+            "Agent tab → Character & Wallpaper → Wiggle customize.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "today_card", "Today at a Glance",
+            listOf("today card", "battery storage", "aaj ka saar"),
+            "Home par aaj ki tareekh, asal battery percentage aur khaali storage ek nazar mein — Android se asal jaankari, nakli number nahi.",
+            "Home screen par apps flow ke upar dikhta hai.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
             "character_mode", "Character Mode",
             listOf("character mode", "companion character", "animated companion", "saathi mode"),
             "Home par Orb ke saath chhota animated saathi — persona ke hisaab se uska andaaz badalta hai (Butler ki bow tie, Dark ka hood, Dost ki cap, Ruby ka bow).",
