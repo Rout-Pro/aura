@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -29,6 +31,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -97,6 +100,7 @@ import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.AuraSwitch
 import com.aura.aura_ui.presentation.components.LiquidGlass
+import com.aura.aura_ui.presentation.components.frostedGlass
 import com.aura.aura_ui.presentation.components.liquidGlass
 import com.aura.aura_ui.presentation.components.MonoCardGroup
 import com.aura.aura_ui.presentation.components.MonoDivider
@@ -253,10 +257,13 @@ fun MonoSettingsScreen(
     AuraScreenScaffold(
         title = "Settings",
         subtitle = "How the app behaves.",
-        // Search bar floats above the dock; reserve its height too so
-        // the last card (Check Permissions in the user's screenshot)
-        // scrolls fully clear of dock + search bar, never clipped.
-        extraBottomClearance = 76.dp,
+        // Search bar + suggestion chips float above the dock; reserve
+        // BOTH heights (v25: v24 reserved only the bar, so the chips
+        // row covered the last cards — user's v24 video). Overlay top
+        // sits at navInset + 82 (dock offset) + 54 (bar) + 8 (gap) +
+        // ~34 (chips); dock clearance already covers navInset + 94, so
+        // 108 extra leaves a calm gap above the chips.
+        extraBottomClearance = 108.dp,
         externalScrollState = settingsScroll,
     ) {
         // ── Profile — the real account, not a placeholder ────────────────────
@@ -590,7 +597,11 @@ fun MonoSettingsScreen(
         // ── Backup & Restore — encrypted keys/settings export-import ────────
         // Survives uninstall/reinstall: export once, import once on the new
         // install, and no API key ever has to be typed again.
-        Box(modifier = sectionModifier(SettingsSearchTarget.IN_PAGE_BACKUP)) {
+        // Column, NOT Box (v25 fix): SettingsBackupSection emits its
+        // section label AND its card group; inside a Box the two stacked
+        // on top of each other ("BACKUP & Export backup" merged text in
+        // the v24 video). A Column lays them out one below the other.
+        Column(modifier = sectionModifier(SettingsSearchTarget.IN_PAGE_BACKUP)) {
             SettingsBackupSection(scheme)
         }
 
@@ -698,7 +709,9 @@ fun MonoSettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .liquidGlass(RoundedCornerShape(20.dp), strong = true)
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState())
+                    .frostedGlass(RoundedCornerShape(20.dp))
                     .padding(vertical = 6.dp),
             ) {
                 if (results.isEmpty()) {
@@ -753,8 +766,11 @@ fun MonoSettingsScreen(
             val suggestionIds = (recentSearchIds +
                 listOf("voice", "wallpaper", "permissions", "backup"))
                 .distinct().take(4)
+            // Chips scroll sideways (v25): the default set is wider
+            // than any phone and used to clip/merge at the right edge.
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 suggestionIds.forEach { id ->
@@ -762,7 +778,7 @@ fun MonoSettingsScreen(
                     if (entry != null) {
                         Box(
                             modifier = Modifier
-                                .liquidGlass(RoundedCornerShape(999.dp), strong = true)
+                                .frostedGlass(RoundedCornerShape(999.dp))
                                 .clickable { openSearchTarget(entry.target, entry.id) }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
                         ) {
@@ -781,7 +797,7 @@ fun MonoSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
-                .liquidGlass(RoundedCornerShape(999.dp), strong = true)
+                .frostedGlass(RoundedCornerShape(999.dp))
                 .padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
