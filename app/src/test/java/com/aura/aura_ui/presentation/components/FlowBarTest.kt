@@ -23,7 +23,7 @@ class FlowBarTest {
         val quiet = flowAmplitudePx(FlowBarState.SPEAKING, 0f, 100f)
         val loud = flowAmplitudePx(FlowBarState.SPEAKING, 1f, 100f)
         assertTrue(loud > quiet)
-        assertTrue(loud <= 55f)
+        assertTrue(loud <= 42f)
         assertTrue(flowAmplitudePx(FlowBarState.IDLE, 0f, 100f) > 0f)
     }
 
