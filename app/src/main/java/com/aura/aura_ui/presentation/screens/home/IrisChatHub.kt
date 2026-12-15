@@ -283,6 +283,36 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         .filter { it.kind == ChatKind.TEXT && it.text.isNotBlank() }
         .map { BrainChatTurn(if (it.fromUser) "user" else "assistant", it.text) }
 
+    // v28 Think Deeper (Explore toggle): longer step-by-step reasoning.
+    private fun thinkDeeperInstruction(): String {
+        val on = runCatching {
+            context.getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
+                .getBoolean("think_deeper", false)
+        }.getOrDefault(false)
+        return if (on) {
+            "\n\nThink Deeper is ON: for hard questions, reason step by step " +
+                "internally, check alternatives, then give a clear structured " +
+                "answer with the reasoning summary. For simple chat, stay natural."
+        } else {
+            ""
+        }
+    }
+
+    // v28 custom persona (Explore): style only; safety/honesty rules stay.
+    private fun customPersonaInstruction(): String {
+        val prefs = runCatching {
+            context.getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
+        }.getOrNull() ?: return ""
+        val name = prefs.getString("custom_persona_name", "")?.trim().orEmpty()
+        val text = prefs.getString("custom_persona_text", "")?.trim().orEmpty()
+        if (text.isBlank()) return ""
+        return "\n\nCustom persona" +
+            (if (name.isNotBlank()) " \"$name\"" else "") +
+            " style requested by the user: " + text.take(600) +
+            "\nApply this style only where it does not conflict with the " +
+            "persona, safety and honesty rules above."
+    }
+
     fun systemPrompt(): String =
         Persona.text(
             PersonaOwner.get(context),
@@ -293,7 +323,8 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
             "Write naturally for reading; short paragraphs are fine. The user can also " +
             "send photos, files and voice notes here, and open the video editor from here. " +
             "If the user uses abusive or foul language, stay completely calm, never " +
-            "abuse back, and gently ask them to speak respectfully while still helping."
+            "abuse back, and gently ask them to speak respectfully while still helping." +
+            thinkDeeperInstruction() + customPersonaInstruction()
 
     fun noBrainReply(): String = when (style) {
         PersonaStyle.GF ->
