@@ -14,7 +14,10 @@ import android.speech.RecognizerIntent
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,8 +31,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -57,6 +62,7 @@ import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.ScreenShare
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.WavingHand
@@ -86,7 +92,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,6 +118,9 @@ import com.aura.aura_ui.presentation.components.drawOrbReactionFace
 import com.aura.aura_ui.presentation.components.IrisOrbCharacter
 import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.services.VoiceStatusRegistry
+import com.aura.aura_ui.presentation.components.FlowBarState
+import com.aura.aura_ui.presentation.components.FlowCaption
+import com.aura.aura_ui.presentation.components.FlowingGlowPill
 import com.aura.aura_ui.presentation.components.LiquidGlass
 import com.aura.aura_ui.presentation.components.frostedGlass
 import com.aura.aura_ui.presentation.components.liquidGlass
@@ -251,6 +264,11 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showProfile by remember { mutableStateOf(false) }
+    // v29 Flow Bar: collapsed pill <-> expanded input card.
+    var barExpanded by remember { mutableStateOf(false) }
+    val barFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val liveCaption by VoiceStatusRegistry.caption.collectAsState()
     val voiceStatus by VoiceStatusRegistry.status.collectAsState()
     val voiceLevel = VoiceStatusRegistry.audioLevel.collectAsState()
     var recording by remember { mutableStateOf(false) }
@@ -541,7 +559,16 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
 
     Column(
         modifier = Modifier.fillMaxSize().background(LiquidGlass.Bg)
-            .statusBarsPadding().imePadding(),
+            .statusBarsPadding()
+            // v29 keyboard fix: IME and navigation-bar insets counted
+            // ONCE (union). Before, imePadding() on the root plus
+            // navigationBarsPadding() on the bar — with no explicit
+            // windowSoftInputMode, vivo also panned the window — lifted
+            // the whole UI: header under the status bar, pill floating
+            // mid-screen over a black void (user screenshot).
+            .windowInsetsPadding(
+                WindowInsets.ime.union(WindowInsets.navigationBars),
+            ),
     ) {
         // ── Header (marked layout): round search button left, the
         // living character Orb centre, round profile button right —
@@ -764,7 +791,15 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                             "Boss, camera khul nahi paya — Photo library se photo bhej do."))
                     }
                 }
-                AttachRow(Icons.Outlined.PhotoLibrary, "Photo library") {
+                AttachRow(Icons.Outlined.ScreenShare, "Screen Vision on/off") {
+                    showAttach = false
+                    com.aura.aura_ui.data.preferences.ScreenVisionStore.hydrate(context)
+                    val now = !com.aura.aura_ui.data.preferences.ScreenVisionStore.enabled.value
+                    com.aura.aura_ui.data.preferences.ScreenVisionStore.setEnabled(context, now)
+                    append(ChatMsg(System.nanoTime(), false,
+                        if (now) "Screen Vision ON hai, Boss." else "Screen Vision OFF kar diya, Boss."))
+                }
+                AttachRow(Icons.Outlined.PhotoLibrary, "Photos") {
                     showAttach = false; photoLauncher.launch("image/*")
                 }
                 AttachRow(Icons.Outlined.FolderOpen, "Files") {
@@ -783,7 +818,6 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         if (recording) {
             Row(
                 modifier = Modifier.fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = 14.dp, vertical = 10.dp)
                     .frostedGlass(RoundedCornerShape(28.dp))
                     .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -806,52 +840,159 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                 }
             }
         } else {
-            Row(
+            // ── v29 Flow Bar ─────────────────────────────────────────
+            // Dark pill, luminous light flowing along the bottom inner
+            // edge (blue-cyan speaking, green-cyan listening, violet-
+            // pink thinking), amplitude from the REAL voice level.
+            // Tap "Ask Iris..." -> springs into the taller input card.
+            val flowState = when {
+                voiceStatus == AuraStatus.Listening -> FlowBarState.LISTENING
+                thinking || voiceStatus == AuraStatus.Thinking -> FlowBarState.THINKING
+                voiceStatus == AuraStatus.Speaking -> FlowBarState.SPEAKING
+                voiceStatus == AuraStatus.Acting ||
+                    voiceStatus == AuraStatus.Verifying -> FlowBarState.ACTING
+                else -> FlowBarState.IDLE
+            }
+            val caption = when {
+                liveCaption.isNotBlank() -> liveCaption
+                voiceStatus == AuraStatus.Speaking ->
+                    messages.lastOrNull { !it.fromUser }?.text.orEmpty()
+                else -> ""
+            }
+            FlowCaption(caption)
+            fun toggleScreenVision() {
+                com.aura.aura_ui.data.preferences.ScreenVisionStore.hydrate(context)
+                val now = !com.aura.aura_ui.data.preferences.ScreenVisionStore.enabled.value
+                com.aura.aura_ui.data.preferences.ScreenVisionStore.setEnabled(context, now)
+                append(ChatMsg(System.nanoTime(), false,
+                    if (now) {
+                        "Screen Vision ON hai, Boss — zaroorat padne par main screen " +
+                            "dekh sakti hoon. Banking, payment aur password screen hamesha band rahenge."
+                    } else {
+                        "Screen Vision OFF kar diya, Boss — ab main screen ki photo nahi lungi."
+                    }))
+            }
+            fun dictate() {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    VoicePreferences.sttLanguageTag(context)?.let {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, it)
+                    }
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Bolo, main likh rahi hoon")
+                }
+                runCatching { dictationLauncher.launch(intent) }.onFailure {
+                    append(ChatMsg(System.nanoTime(), false,
+                        "Boss, is phone par bolkar likhne wala system nahi mila."))
+                }
+            }
+            FlowingGlowPill(
+                state = flowState,
+                level = voiceLevel.value,
+                expanded = barExpanded,
                 modifier = Modifier.fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .frostedGlass(RoundedCornerShape(28.dp))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    ),
             ) {
-                CircleBtn(
-                    if (showAttach) Icons.Outlined.Close else Icons.Outlined.Add,
-                    "Attach",
-                ) { showAttach = !showAttach }
-                BasicTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    modifier = Modifier.weight(1f)
-                        .padding(horizontal = 8.dp, vertical = 8.dp)
-                        .heightIn(max = 110.dp),
-                    textStyle = TextStyle(color = LiquidGlass.Ink, fontSize = 15.sp),
-                    cursorBrush = SolidColor(LiquidGlass.AccentGreen),
-                    maxLines = 5,
-                    decorationBox = { inner ->
-                        if (input.isEmpty()) {
-                            Text("Message", color = LiquidGlass.InkFaint, fontSize = 15.sp)
+                if (!barExpanded) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircleBtn(
+                            if (showAttach) Icons.Outlined.Close else Icons.Outlined.Add,
+                            "Attach",
+                        ) { showAttach = !showAttach }
+                        CircleBtn(Icons.Outlined.ScreenShare, "Screen Vision") {
+                            toggleScreenVision()
                         }
-                        inner()
-                    },
-                )
-                if (input.isBlank()) {
-                    CircleBtn(Icons.Outlined.Mic, "Speak to type") {
-                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            VoicePreferences.sttLanguageTag(context)?.let {
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, it)
-                            }
-                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Bolo, main likh rahi hoon")
+                        Text(
+                            if (input.isBlank()) "Ask Iris..." else input,
+                            color = if (input.isBlank()) {
+                                LiquidGlass.InkFaint
+                            } else {
+                                LiquidGlass.Ink
+                            },
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                                .clickable {
+                                    barExpanded = true
+                                    scope.launch {
+                                        runCatching { barFocus.requestFocus() }
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                        )
+                        if (input.isBlank()) {
+                            CircleBtn(Icons.Outlined.Mic, "Speak to type") { dictate() }
+                        } else {
+                            CircleBtn(
+                                Icons.AutoMirrored.Outlined.Send, "Send", filled = true,
+                            ) { sendText() }
                         }
-                        runCatching { dictationLauncher.launch(intent) }.onFailure {
-                            append(ChatMsg(System.nanoTime(), false,
-                                "Boss, is phone par bolkar likhne wala system nahi mila."))
+                        CircleBtn(Icons.Outlined.Close, "Close bar") {
+                            showAttach = false
+                            input = ""
                         }
                     }
                 } else {
-                    CircleBtn(Icons.AutoMirrored.Outlined.Send, "Send", filled = true) {
-                        sendText()
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        BasicTextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .heightIn(min = 44.dp, max = 110.dp)
+                                .focusRequester(barFocus)
+                                .onFocusChanged { if (!it.isFocused) barExpanded = false },
+                            textStyle = TextStyle(color = LiquidGlass.Ink, fontSize = 16.sp),
+                            cursorBrush = SolidColor(LiquidGlass.AccentGreen),
+                            maxLines = 5,
+                            decorationBox = { inner ->
+                                if (input.isEmpty()) {
+                                    Text(
+                                        "Ask Iris",
+                                        color = LiquidGlass.InkFaint, fontSize = 16.sp,
+                                    )
+                                }
+                                inner()
+                            },
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircleBtn(
+                                if (showAttach) Icons.Outlined.Close else Icons.Outlined.Add,
+                                "Attach",
+                            ) { showAttach = !showAttach }
+                            CircleBtn(Icons.Outlined.ScreenShare, "Screen Vision") {
+                                toggleScreenVision()
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (input.isBlank()) {
+                                CircleBtn(Icons.Outlined.Mic, "Speak to type") { dictate() }
+                            } else {
+                                CircleBtn(
+                                    Icons.AutoMirrored.Outlined.Send, "Send", filled = true,
+                                ) { sendText() }
+                            }
+                            CircleBtn(Icons.Outlined.Close, "Collapse") {
+                                focusManager.clearFocus()
+                                barExpanded = false
+                            }
+                        }
                     }
                 }
             }
