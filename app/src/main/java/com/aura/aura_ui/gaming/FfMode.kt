@@ -39,6 +39,9 @@ object FfMode {
         if (value) {
             // Lovely Sweet voice default in FF Mode.
             R2Preferences.setVoiceStyle(context, R2VoiceStyle.LOVELY_SWEET)
+            // Show the FF overlay bar over the game (needs overlay
+            // permission; without it the bar simply cannot appear).
+            com.aura.aura_ui.overlay.FloatingBarService.start(context)
         }
     }
 
