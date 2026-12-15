@@ -141,7 +141,7 @@ private val GEMINI_LIVE_VOICES = listOf(
 /**
  * Voice settings, split by engine: on-device (Moonshine recognition + Piper voices), Gemini Live,
  * and the optional ElevenLabs voice. Spoken replies follow the order shown in
- * [VoiceOutputOrderSection]; the phone's system voice is fallback only.
+ * [VoiceOutputOrderSection]; the phone/device system voice is never used.
  *
  * - Reads/Writes: prefs `aura_voice_settings` keys `selected_voice_id`, `gemini_live_voice`;
  *   `CompanionConfig.liveModel`.
@@ -209,7 +209,7 @@ private fun OnDeviceTab(scheme: MonoScheme) {
     val selected = LocalVoices.byId(selectedId)
     val selectedState by remember(selectedId) { LocalVoiceModels.state(context, selected.model) }.collectAsStateWithLifecycle()
     // This preview is for one specific Piper voice, so it plays that voice directly —
-    // never ElevenLabs and never the system voice. (Reply previews follow the full
+    // never ElevenLabs and never the device voice. (Reply previews follow the full
     // voice order instead; see LanguagePersonaSection.)
     fun play(voice: LocalVoices.Voice) {
         playingId = voice.id
@@ -242,9 +242,10 @@ private fun OnDeviceTab(scheme: MonoScheme) {
             MonoSectionLabel("Voice", scheme)
             if (selectedState != LocalVoiceModels.State.Ready) {
                 Hint(
-                    "Download ${selected.name} for the on-device voice. Until a Piper voice " +
-                        "is downloaded, replies use ElevenLabs if it is switched on below, " +
-                        "otherwise the system voice (fallback only).",
+                    "Download ${selected.name} for the offline voice. Until a Piper voice " +
+                        "is downloaded, replies use ElevenLabs if it is switched on below; " +
+                        "with neither available Iris stays silent — the device voice " +
+                        "is never used.",
                     scheme,
                 )
             }
@@ -260,7 +261,7 @@ private fun OnDeviceTab(scheme: MonoScheme) {
                             haptic(AuraHapticType.LIGHT)
                             prefs.edit().putString(KEY_SELECTED_VOICE, voice.id).apply()
                             selectedId = voice.id
-                            // A voice that is not on the phone yet is fetched, never previewed with the system voice.
+                            // A voice that is not on the phone yet is fetched, never previewed with another voice.
                             if (ready) play(voice) else LocalVoiceModels.startDownload(context, voice.model)
                         },
                         onPlayToggle = { if (voice.id == playingId) stop() else play(voice) },
@@ -583,13 +584,11 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
     var language by remember { mutableStateOf(VoicePreferences.language(context)) }
     var profile by remember { mutableStateOf(VoicePreferences.profile(context)) }
     var speed by remember { mutableStateOf(VoicePreferences.speed(context)) }
-    var pitch by remember { mutableStateOf(VoicePreferences.pitch(context)) }
     var intensity by remember { mutableStateOf(VoicePreferences.personaIntensity(context)) }
     var personaStyle by remember { mutableStateOf(VoicePreferences.personaStyle(context)) }
     var playing by remember { mutableStateOf<VoiceProfile?>(null) }
     // Preview through the same voice order replies use: ElevenLabs (when switched on
-    // with a key), then the profile's Piper voice, and the system voice only as the
-    // last fallback — never as the default preview voice.
+    // with a key), then the profile's Piper voice. No device voice, ever.
     val tts = remember { AuraTTSManager(context) }
     DisposableEffect(Unit) { onDispose { tts.release() } }
 
@@ -606,7 +605,6 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
             elevenLabsVoiceId = ElevenLabsSettings.customVoiceId(context)
                 .ifBlank { p.elevenLabsPresetId },
             rateOverride = (p.rate * VoicePreferences.speed(context)).coerceIn(0.5f, 2.0f),
-            pitchOverride = (p.pitch * VoicePreferences.pitch(context)).coerceIn(0.5f, 2.0f),
             bypassAutoSpeak = true,
         ) {
             if (playing == p) playing = null
@@ -735,7 +733,7 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
         }
         Hint(
             "The mode changes how Iris speaks. Butler, Dark and Dost also shape " +
-                "the system voice's pace and pitch; Gemini Live picks the persona " +
+                "the speaking pace; Gemini Live picks the persona " +
                 "up on the next session. Or say \"Butler mode on karo\".",
             scheme,
         )
@@ -766,7 +764,7 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
             scheme,
         )
 
-        MonoSectionLabel("Speed & pitch", scheme)
+        MonoSectionLabel("Speed", scheme)
         MonoCardGroup(scheme) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SliderRow(
@@ -779,21 +777,11 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
                     speed = v
                     VoicePreferences.setSpeed(context, v)
                 }
-                SliderRow(
-                    label = "Pitch",
-                    valueText = "%.2f×".format(pitch),
-                    value = pitch,
-                    range = VoicePreferences.PITCH_MIN..VoicePreferences.PITCH_MAX,
-                    scheme = scheme,
-                ) { v ->
-                    pitch = v
-                    VoicePreferences.setPitch(context, v)
-                }
             }
         }
         Hint(
-            "Speed applies to every voice. Pitch applies only to the system voice " +
-                "(fallback only); Piper and ElevenLabs keep their own pitch.",
+            "Speed applies to every voice. ElevenLabs and Piper keep their own " +
+                "natural pitch; the device voice is never used.",
             scheme,
         )
     }
@@ -947,7 +935,6 @@ private fun NeuralTtsSection(scheme: MonoScheme) {
     var volume by remember { mutableStateOf(NeuralTtsSettings.volume(context)) }
     var pause by remember { mutableStateOf(NeuralTtsSettings.pauseMs(context).toFloat()) }
     var autoSpeak by remember { mutableStateOf(NeuralTtsSettings.autoSpeak(context)) }
-    var allowSystem by remember { mutableStateOf(NeuralTtsSettings.allowSystemFallback(context)) }
     var historyOn by remember { mutableStateOf(NeuralTtsSettings.historyEnabled(context)) }
     var historyCount by remember { mutableStateOf(TtsHistory.entries(context).size) }
     var dictionary by remember { mutableStateOf(NeuralTtsSettings.dictionaryText(context)) }
@@ -1165,28 +1152,6 @@ private fun NeuralTtsSection(scheme: MonoScheme) {
                 MonoDivider()
                 MonoRow(
                     icon = Icons.Default.RecordVoiceOver,
-                    title = "System voice fallback",
-                    subtitle = if (allowSystem) {
-                        "Phone voice only when no neural voice can speak (Auto/Offline)"
-                    } else {
-                        "Never use the phone's robotic voice; stay silent instead"
-                    },
-                    trailing = {
-                        MonoSwitch(
-                            showStateLabel = true,
-                            checked = allowSystem,
-                            onCheckedChange = { on ->
-                                haptic(AuraHapticType.LIGHT)
-                                allowSystem = on
-                                NeuralTtsSettings.setAllowSystemFallback(context, on)
-                            },
-                            scheme = scheme,
-                        )
-                    },
-                )
-                MonoDivider()
-                MonoRow(
-                    icon = Icons.Default.RecordVoiceOver,
                     title = "Spoken history (metadata only)",
                     subtitle = if (historyOn) {
                         "On · $historyCount entries · engine, voice and time only, never text"
@@ -1263,7 +1228,6 @@ private fun NeuralTtsSection(scheme: MonoScheme) {
                     volume = NeuralTtsSettings.volume(context)
                     pause = NeuralTtsSettings.pauseMs(context).toFloat()
                     autoSpeak = NeuralTtsSettings.autoSpeak(context)
-                    allowSystem = NeuralTtsSettings.allowSystemFallback(context)
                     historyOn = false
                     historyCount = 0
                     dictionary = ""
@@ -1280,7 +1244,8 @@ private fun NeuralTtsSection(scheme: MonoScheme) {
  * The voice output order, plus the optional ElevenLabs voice. Gemini Live keeps its own
  * natural voice for live conversation; everything else AURA says (replies, previews,
  * offline lines, remote SAY) tries ElevenLabs first when switched on, then the on-device
- * Piper voice, and the phone's system voice only when neither can speak.
+ * Piper voice. If neither can speak, Iris stays silent — the device voice
+ * is never used.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1302,8 +1267,8 @@ private fun VoiceOutputOrderSection(scheme: MonoScheme) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OrderLine("1", "Gemini Live", "Live conversation voice", scheme)
                 OrderLine("2", "ElevenLabs", "When switched on below", scheme)
-                OrderLine("3", "Piper", "On-device neural voice (downloaded)", scheme)
-                OrderLine("4", "System voice (fallback only)", "Only if nothing above can speak", scheme)
+                OrderLine("3", "Piper", "Offline neural voice (downloaded)", scheme)
+                OrderLine("—", "No device voice", "Never used. With no voice above, Iris stays silent and replies stay as text", scheme)
             }
         }
 
@@ -1316,7 +1281,7 @@ private fun VoiceOutputOrderSection(scheme: MonoScheme) {
                     subtitle = when {
                         enabled && hasKey -> "On — replies speak with ElevenLabs first"
                         enabled -> "On, but no API key saved yet"
-                        else -> "Off — Piper speaks, system voice is fallback only"
+                        else -> "Off — Piper speaks; with no Piper voice downloaded, Iris stays silent"
                     },
                     trailing = {
                         MonoSwitch(
