@@ -2763,7 +2763,13 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     /** Attach the rim glow (non-interactive, non-obscuring). No-op when already up. */
     private fun showEdgeGlow() {
         edgeGlowWanted = true
-        if (ThemeManager.enableEdgeGlow.value) edgeGlow.show()
+        // v33 dedupe: an active Screen Share session owns the one edge
+        // frame; the automation rim glow waits until it ends.
+        if (ThemeManager.enableEdgeGlow.value &&
+            edgeFrameOwner(ScreenShareSession.active.value) == EdgeFrameOwner.EDGE_LIGHT
+        ) {
+            edgeGlow.show()
+        }
     }
 
     /** Detach the rim glow. */
@@ -2776,9 +2782,22 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private fun observeEdgeGlowSetting() {
         edgeGlowSettingJob?.cancel()
         edgeGlowSettingJob = serviceScope.launch {
-            ThemeManager.enableEdgeGlow.collect { enabled ->
-                if (enabled && edgeGlowWanted) edgeGlow.show() else if (!enabled) edgeGlow.hide()
-            }
+            // v33: also react to Screen Share starting/stopping so the
+            // rim glow and the green share frame never draw together,
+            // and the rim glow returns when the share ends.
+            kotlinx.coroutines.flow.combine(
+                ThemeManager.enableEdgeGlow,
+                ScreenShareSession.active,
+            ) { enabled, shareActive -> enabled to shareActive }
+                .collect { (enabled, shareActive) ->
+                    if (enabled && edgeGlowWanted &&
+                        edgeFrameOwner(shareActive) == EdgeFrameOwner.EDGE_LIGHT
+                    ) {
+                        edgeGlow.show()
+                    } else {
+                        edgeGlow.hide()
+                    }
+                }
         }
     }
 
