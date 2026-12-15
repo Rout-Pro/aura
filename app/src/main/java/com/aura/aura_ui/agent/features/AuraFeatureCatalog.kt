@@ -64,6 +64,18 @@ object AuraFeatureCatalog {
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
+            "visual_hub", "Visual Hub",
+            listOf("visual hub", "tasveer bana kar samjhao", "bana kar samjhao", "drawing samjhao"),
+            "Bolkar ya likhkar poochho kya dekhna hai — main AI tasveer bana kar, bolte hue " +
+                "sentence by sentence samjhati hoon, tasveer saath-saath khulti hai. Rocket blueprint, " +
+                "black hole, fusion reactor, dil, solar system jaise examples ready hain. Tasveer " +
+                "AI-generated hai (Pollinations), samjhane ke liye tumhari brain key chahiye; bina key ke " +
+                "imaandaari se NOT CONFIGURED bolti hoon, nakli samjhaya nahi karti. Pinch zoom, pan, " +
+                "double-tap reset, fullscreen, gallery save, share aur history sab hai.",
+            "Agent tab → Visual Hub, ya bolo \"Visual Hub kholo\".",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
             "butler_mode", "Butler Mode",
             listOf("butler mode", "butler persona", "butler"),
             "Shaant, wafadar ghar ke aide jaisa andaaz — naam Butler, tumhe Sir bolta hai, naapi-tuli baat aur halki dry wit.",
