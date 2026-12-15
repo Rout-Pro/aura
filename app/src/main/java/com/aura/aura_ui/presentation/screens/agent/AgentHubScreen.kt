@@ -263,6 +263,7 @@ fun AgentHubScreen(
     onOpenFileTools: () -> Unit = {},
     onOpenBackgroundJobs: () -> Unit = {},
     onOpenVideoEdit: () -> Unit = {},
+    onOpenVisualHub: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = rememberMonoScheme()
@@ -521,6 +522,13 @@ fun AgentHubScreen(
                 title = "Video Auto-Edit",
                 subtitle = "Pick a video and Iris edits it on this phone",
                 onClick = onOpenVideoEdit,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.AutoAwesome,
+                title = "Visual Hub",
+                subtitle = "Ask out loud — Iris generates a visual and explains it",
+                onClick = onOpenVisualHub,
             )
         }
 
