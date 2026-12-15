@@ -137,6 +137,7 @@ import com.aura.aura_ui.ecosystem.AgentNetworkScreen
 import com.aura.aura_ui.ecosystem.CommandCenterScreen
 import com.aura.aura_ui.ecosystem.CreatorStudioScreen
 import com.aura.aura_ui.ecosystem.ApiKeysHubScreen
+import com.aura.aura_ui.ecosystem.OrbReactionsScreen
 import com.aura.aura_ui.ecosystem.ExploreHubScreen
 import com.aura.aura_ui.ecosystem.VisualHubScreen
 import com.aura.aura_ui.ecosystem.DeviceIntelligenceScreen
@@ -220,6 +221,7 @@ object AuraRoutes {
 
     const val SETTINGS_TAVILY = "settings/tavily"
     const val SETTINGS_API_KEYS = "settings/api_keys"
+    const val SETTINGS_ORB_REACTIONS = "settings/orb_reactions"
     const val SETTINGS_MCP_CENTER = "settings/mcp_center"
     const val SETTINGS_TRUSTED_DEVICES = "settings/trusted_devices"
     const val SETTINGS_RESTRICTED_APPS = "settings/restricted_apps"
@@ -467,6 +469,7 @@ fun AuraAppShell(
                     onOpenGuidedSetup = { navController.navigate(AuraRoutes.SETTINGS_GUIDED_SETUP) },
                     onOpenVoice = { navController.navigate(AuraRoutes.AGENT_VOICE) },
                     onOpenApiKeys = { navController.navigate(AuraRoutes.SETTINGS_API_KEYS) },
+                    onOpenOrbReactions = { navController.navigate(AuraRoutes.SETTINGS_ORB_REACTIONS) },
                     onOpenCharacter = { navController.navigate(AuraRoutes.AGENT_CHARACTER) },
                     onOpenEvalSuite = if (BuildConfig.DEBUG) {
                         { navController.navigate(AuraRoutes.EVAL_SUITE) }
@@ -752,6 +755,9 @@ fun AuraAppShell(
                     onOpenTavilyKey = { navController.navigate(AuraRoutes.SETTINGS_TAVILY) },
                 )
             }
+            composable(AuraRoutes.SETTINGS_ORB_REACTIONS) {
+                OrbReactionsScreen(onBack = { navController.navigateUp() })
+            }
             composable(AuraRoutes.SETTINGS_PRIVACY) {
                 PrivacyPolicyScreen(onNavigateBack = { navController.navigateUp() })
             }
@@ -916,6 +922,7 @@ private val routeTitles = mapOf(
     AuraRoutes.ACTIVITY_RETENTION to "Retention",
     AuraRoutes.SETTINGS_TAVILY to "Search key",
     AuraRoutes.SETTINGS_API_KEYS to "API Keys",
+    AuraRoutes.SETTINGS_ORB_REACTIONS to "Orb Reactions",
     AuraRoutes.SETTINGS_PERMISSIONS to "Permissions",
     AuraRoutes.SETTINGS_EDGE_LIGHT to "Edge Light",
     AuraRoutes.SETTINGS_REMOTE_SMS to "Remote SMS",
