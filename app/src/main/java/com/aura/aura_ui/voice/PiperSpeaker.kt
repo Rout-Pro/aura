@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * - Why Piper: on phone CPUs it synthesizes at roughly 0.1–0.2× real time, so it keeps ahead of
  *   playback even on low-end chips; larger neural voices (82M-param Kokoro) run slower than real time there.
  * - Why `USAGE_MEDIA`: speaker output at media volume, full band. Call audio is quiet, narrowband
- *   and follows the call volume. Must match `AuraTTSManager.applyAudioRouting`.
+ *   and follows the call volume.
  */
 object PiperSpeaker {
     private const val TAG = "PiperSpeaker"
