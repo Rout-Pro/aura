@@ -120,9 +120,11 @@ class FloatingBarService : Service() {
     }
 
     private fun liveState(): PodLiveState {
-        ScreenVisionStore.hydrate(this)
+        // v33: SCREEN state = explicit share session, not the Screen
+        // Vision permission switch (defaults ON, stuck green frame).
         return podLiveState(
-            mode, phase(), VoiceSessionControls.muted, ScreenVisionStore.enabled.value,
+            mode, phase(), VoiceSessionControls.muted,
+            ScreenShareSession.active.value,
         )
     }
 
@@ -188,6 +190,8 @@ class FloatingBarService : Service() {
         handler.removeCallbacks(tick)
         toastHide?.let { handler.removeCallbacks(it) }
         heightAnimator?.cancel()
+        // v33: the share frame never outlives the floating bar.
+        ScreenShareSession.stop(this)
         rootView?.let { view -> runCatching { windowManager?.removeView(view) } }
         rootView = null
         super.onDestroy()
@@ -1257,10 +1261,8 @@ class FloatingBarService : Service() {
     }
 
     private fun startScreenShare() {
-        ScreenVisionStore.hydrate(this)
-        ScreenVisionStore.setEnabled(this, true)
-        if (screenSinceMs == 0L) screenSinceMs = System.currentTimeMillis()
-        val framed = ScreenShareFrame.show(this)
+        val framed = ScreenShareSession.start(this)
+        screenSinceMs = ScreenShareSession.startedAtMs.value
         showToast(
             if (framed) {
                 "Screen Share on — green frame shows Iris can see"
@@ -1271,9 +1273,7 @@ class FloatingBarService : Service() {
     }
 
     private fun stopScreenShare() {
-        ScreenVisionStore.setEnabled(this, false)
-        ScreenShareFrame.hide(this)
-        AnnotateOverlay.hide(this)
+        ScreenShareSession.stop(this)
         annotateOn = false
         screenSinceMs = 0L
     }
