@@ -9,11 +9,13 @@ import org.junit.Test
 class IrisPodTest {
 
     @Test
-    fun `expanded modes are ask tools vision voice only`() {
+    fun `expanded modes are ask tools vision voice screen camera`() {
         assertTrue(podIsExpanded(PodMode.ASK))
         assertTrue(podIsExpanded(PodMode.TOOLS))
         assertTrue(podIsExpanded(PodMode.VISION))
         assertTrue(podIsExpanded(PodMode.VOICE))
+        assertTrue(podIsExpanded(PodMode.SCREEN))
+        assertTrue(podIsExpanded(PodMode.CAMERA))
         assertFalse(podIsExpanded(PodMode.COMPACT))
         assertFalse(podIsExpanded(PodMode.MINIMIZED))
     }
@@ -24,6 +26,8 @@ class IrisPodTest {
         assertEquals(PodMode.COMPACT, podModeOnClose(PodMode.TOOLS))
         assertEquals(PodMode.COMPACT, podModeOnClose(PodMode.VISION))
         assertEquals(PodMode.COMPACT, podModeOnClose(PodMode.VOICE))
+        assertEquals(PodMode.COMPACT, podModeOnClose(PodMode.SCREEN))
+        assertEquals(PodMode.COMPACT, podModeOnClose(PodMode.CAMERA))
         assertEquals(PodMode.MINIMIZED, podModeOnClose(PodMode.COMPACT))
         assertEquals(PodMode.MINIMIZED, podModeOnClose(PodMode.MINIMIZED))
     }
@@ -43,7 +47,7 @@ class IrisPodTest {
             podBarLabel(PodMode.TOOLS, PodVoicePhase.LISTENING, muted = false),
         )
         assertEquals(
-            "Live Vision",
+            "Camera Vision",
             podBarLabel(PodMode.VISION, PodVoicePhase.LISTENING, muted = false),
         )
         assertEquals(
@@ -82,8 +86,12 @@ class IrisPodTest {
             ),
         )
         assertEquals(
-            "Voice paused",
+            "Session Paused",
             podVoiceHeading(PodVoicePhase.LISTENING, muted = true),
+        )
+        assertEquals(
+            "Mic muted • Frosted standby",
+            podVoiceSubtext(PodVoicePhase.LISTENING, muted = true, replyingTo = ""),
         )
     }
 
@@ -102,6 +110,112 @@ class IrisPodTest {
         assertTrue(podChipPrompt(PodChip.EXPLAIN, "").contains("Ask me"))
         assertTrue(podChipPrompt(PodChip.SUMMARIZE, "  ").contains("Ask me"))
         assertEquals("", podChipPrompt(PodChip.VOICE_MODE, "anything"))
+        // v31 Ask chips send real prompts.
+        assertTrue(podChipPrompt(PodChip.DESIGN, "").contains("liquid glass"))
+        assertTrue(podChipPrompt(PodChip.PLASMA, "").contains("plasma"))
+        assertTrue(
+            podChipPrompt(PodChip.SUMMARIZE_DAY, "gym gaya tha")
+                .contains("gym gaya tha"),
+        )
+    }
+
+    @Test
+    fun `live state derives from real mode phase mute and share`() {
+        assertEquals(
+            PodLiveState.IDLE,
+            podLiveState(PodMode.COMPACT, PodVoicePhase.LISTENING, false, false),
+        )
+        assertEquals(
+            PodLiveState.LISTENING,
+            podLiveState(PodMode.VOICE, PodVoicePhase.LISTENING, false, false),
+        )
+        assertEquals(
+            PodLiveState.THINKING,
+            podLiveState(PodMode.VOICE, PodVoicePhase.THINKING, false, false),
+        )
+        assertEquals(
+            PodLiveState.SPEAKING,
+            podLiveState(PodMode.VOICE, PodVoicePhase.SPEAKING, false, false),
+        )
+        assertEquals(
+            PodLiveState.PAUSE,
+            podLiveState(PodMode.VOICE, PodVoicePhase.LISTENING, true, false),
+        )
+        assertEquals(
+            PodLiveState.SCREEN,
+            podLiveState(PodMode.SCREEN, PodVoicePhase.LISTENING, false, true),
+        )
+        assertEquals(
+            PodLiveState.CAMERA,
+            podLiveState(PodMode.CAMERA, PodVoicePhase.LISTENING, false, false),
+        )
+        // Share running behind the compact bar still shows green.
+        assertEquals(
+            PodLiveState.SCREEN,
+            podLiveState(PodMode.COMPACT, PodVoicePhase.LISTENING, false, true),
+        )
+    }
+
+    @Test
+    fun `state colours heights and status match the approved design`() {
+        assertEquals(
+            androidx.compose.ui.graphics.Color(0xFF2F7BFF),
+            PodLiveState.IDLE.color,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(0xFF00D5E8),
+            PodLiveState.LISTENING.color,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(0xFFF43F5E),
+            PodLiveState.CAMERA.color,
+        )
+        assertEquals(7, PodLiveState.entries.size)
+        assertEquals(7, PodLiveState.entries.map { it.color }.distinct().size)
+        assertEquals(62, podHeightDp(PodMode.COMPACT, PodLiveState.IDLE))
+        assertEquals(238, podHeightDp(PodMode.VOICE, PodLiveState.LISTENING))
+        assertEquals(250, podHeightDp(PodMode.VOICE, PodLiveState.THINKING))
+        assertEquals(238, podHeightDp(PodMode.VOICE, PodLiveState.SPEAKING))
+        assertEquals(160, podHeightDp(PodMode.VOICE, PodLiveState.PAUSE))
+        assertEquals(228, podHeightDp(PodMode.SCREEN, PodLiveState.SCREEN))
+        assertEquals(270, podHeightDp(PodMode.TOOLS, PodLiveState.IDLE))
+        assertEquals(270, podHeightDp(PodMode.ASK, PodLiveState.IDLE))
+        assertTrue(podStatusText(PodLiveState.LISTENING).contains("LIVE SONAR"))
+        assertTrue(podStatusText(PodLiveState.THINKING).contains("SYNTHESIZING"))
+        assertTrue(podStatusText(PodLiveState.SPEAKING).contains("ULTRA PRO MAX"))
+        assertTrue(podStatusText(PodLiveState.SCREEN).contains("SONAR FRAME"))
+        assertTrue(podStatusText(PodLiveState.CAMERA).contains("OPTIC VISION"))
+    }
+
+    @Test
+    fun `thinking step typewriter and timer follow real progress`() {
+        assertEquals(0, podThinkingStep(0L, replyReady = false))
+        assertEquals(1, podThinkingStep(2000L, replyReady = false))
+        assertEquals(2, podThinkingStep(2000L, replyReady = true))
+        assertEquals("", podTypewriterText("hello", 0L))
+        assertEquals("hell", podTypewriterText("hello world", 280L))
+        assertEquals("hello", podTypewriterText("hello", 999999L))
+        assertEquals("00:00", podTimerText(0L))
+        assertEquals("01:05", podTimerText(65L))
+        assertEquals("1:01:01", podTimerText(3661L))
+        assertEquals("00:00", podTimerText(-5L))
+    }
+
+    @Test
+    fun `plasma palettes match motion token kit`() {
+        val idle = podPlasma(PodLiveState.IDLE)
+        assertEquals(androidx.compose.ui.graphics.Color(66, 133, 244), idle.c1)
+        assertEquals(0.028f, idle.speed)
+        assertEquals(5.5f, idle.amp)
+        val speaking = podPlasma(PodLiveState.SPEAKING)
+        assertEquals(androidx.compose.ui.graphics.Color(251, 191, 36), speaking.c1)
+        assertEquals(androidx.compose.ui.graphics.Color(244, 114, 182), speaking.c2)
+        assertTrue(speaking.speed > idle.speed)
+        assertTrue(podPlasma(PodLiveState.PAUSE).amp < idle.amp)
+        assertEquals(
+            androidx.compose.ui.graphics.Color(236, 72, 153),
+            podPlasma(PodLiveState.CAMERA).c1,
+        )
     }
 
     @Test
