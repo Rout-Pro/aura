@@ -1663,8 +1663,11 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
         // Exponential colour morph (~0.5s settle), frame-rate independent.
         shownColor = blend(shownColor, stateArgb(liveState), 1f - exp(-dt * 6f))
         invalidate()
-        Choreographer.getInstance().postFrameCallback(this)
+        repostFrame()
     }
+
+    private fun repostFrame() =
+        Choreographer.getInstance().postFrameCallback(frameCallback)
 
     init {
         setWillNotDraw(false)
@@ -1940,8 +1943,11 @@ private class MicRingView(context: Context) : View(context) {
         val k = if (target > smoothedLevel) 16f else 5.5f
         smoothedLevel += (target - smoothedLevel) * (1f - exp(-dt * k))
         invalidate()
-        Choreographer.getInstance().postFrameCallback(this)
+        repostFrame()
     }
+
+    private fun repostFrame() =
+        Choreographer.getInstance().postFrameCallback(frameCallback)
 
     private fun ensureAnimating() {
         if (animating || !active || !isAttachedToWindow || !isShown ||
@@ -2027,8 +2033,11 @@ private class PodWaveView(context: Context) : View(context) {
         val k = if (target > smoothedLevel) 16f else 5.5f
         smoothedLevel += (target - smoothedLevel) * (1f - exp(-dt * k))
         invalidate()
-        Choreographer.getInstance().postFrameCallback(this)
+        repostFrame()
     }
+
+    private fun repostFrame() =
+        Choreographer.getInstance().postFrameCallback(frameCallback)
 
     private fun ensureAnimating() {
         if (animating || !isAttachedToWindow || !isShown ||
@@ -2232,8 +2241,11 @@ private class PodOrbView(context: Context) : View(context) {
         val k = if (target > smoothedLevel) 16f else 5.5f
         smoothedLevel += (target - smoothedLevel) * (1f - exp(-dt * k))
         invalidate()
-        Choreographer.getInstance().postFrameCallback(this)
+        repostFrame()
     }
+
+    private fun repostFrame() =
+        Choreographer.getInstance().postFrameCallback(frameCallback)
 
     private fun ensureAnimating() {
         if (animating || !isAttachedToWindow || !isShown ||
