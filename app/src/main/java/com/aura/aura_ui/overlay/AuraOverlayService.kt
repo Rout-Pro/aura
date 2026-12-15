@@ -336,6 +336,24 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         fun minimize(context: Context) {
             instance?.minimizeOverlay(showExecutingNotification = true)
         }
+
+        /**
+         * Barge-in from the Iris Pod (v30): silence the current spoken
+         * reply and immediately return to listening. Returns false when
+         * no voice session is running, so callers can say so honestly
+         * instead of pretending an interrupt happened.
+         */
+        fun interruptAndListen(): Boolean {
+            val service = instance ?: return false
+            Handler(Looper.getMainLooper()).post {
+                runCatching {
+                    service.interruptTurn(cancelRun = false)
+                    com.aura.aura_ui.services.VoiceSessionControls.setMuted(false)
+                    service.showOverlayAndStartListening()
+                }
+            }
+            return true
+        }
         
         /**
          * Temporarily hide overlay without showing "executing" notification.
