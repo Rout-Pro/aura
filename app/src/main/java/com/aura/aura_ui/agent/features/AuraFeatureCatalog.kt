@@ -76,6 +76,33 @@ object AuraFeatureCatalog {
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
+            "explore", "Explore",
+            listOf(
+                "explore", "your world", "aaj ki picks", "awareness",
+                "visual memories", "guided tour", "tour chalao",
+                "first meeting", "floating bar", "notes aur todo",
+                "think deeper", "player control", "setup guide",
+            ),
+            "Explore mein sab naya ek jagah hai: Your World (aaj ki 3 picks " +
+                "taaza Google News se, tumhari pasand se match karke, source " +
+                "label ke saath; weather NOT CONFIGURED hai, nakli mausam " +
+                "nahi), Awareness (opt-in, default OFF, quiet hours 22:00-07:00, " +
+                "call/DND mein chup, thought bubble mein wajah), Visual " +
+                "Memories (photo + kahani phone par, search/delete confirmation " +
+                "ke saath, face recognition kabhi nahi), Guided Tour + What's " +
+                "New, First Meeting (naam, persona — skip kar sakte ho), Orb " +
+                "looks (bow/star/flower/heart clip + glow tint) aur persona " +
+                "presets Best Friend/Listener/Mentor/Butler + custom persona, " +
+                "Notes & To-do, Player control (play/pause/next/previous media " +
+                "keys se), Working status, Floating bar (draggable, call par " +
+                "hat jati hai), Living wallpaper glow toggle, Think Deeper " +
+                "toggle, voice feedback (record/review/share — chupke se kuch " +
+                "nahi bheja jata) aur API setup guides. Ek hi ongoing chat sab " +
+                "modes mein chalti hai; chat search keyword search hai.",
+            "Agent tab → Explore, ya bolo \"Explore kholo\".",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
             "butler_mode", "Butler Mode",
             listOf("butler mode", "butler persona", "butler"),
             "Shaant, wafadar ghar ke aide jaisa andaaz — naam Butler, tumhe Sir bolta hai, naapi-tuli baat aur halki dry wit.",
