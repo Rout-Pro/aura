@@ -222,6 +222,7 @@ sealed interface CommandStep {
 
 /** Agent-tab screens a voice command can point at but not open directly. */
 enum class InternalScreen(val displayName: String) {
+    VISUAL_HUB("Visual Hub"),
     WORLD_MONITOR("World Monitor"),
     FILE_TOOLS("File Tools"),
     BACKGROUND_JOBS("Background Jobs"),
@@ -844,6 +845,16 @@ object NaturalCommandParser {
      * executor's reply says exactly that.
      */
     private val INTERNAL_SCREEN_PHRASES: Map<String, InternalScreen> = mapOf(
+        "visual hub kholo" to InternalScreen.VISUAL_HUB,
+        "visual hub khol do" to InternalScreen.VISUAL_HUB,
+        "visual hub dikhao" to InternalScreen.VISUAL_HUB,
+        "visual hub open karo" to InternalScreen.VISUAL_HUB,
+        "visual hub" to InternalScreen.VISUAL_HUB,
+        "tasveer bana kar samjhao" to InternalScreen.VISUAL_HUB,
+        "tasveer bana ke samjhao" to InternalScreen.VISUAL_HUB,
+        "drawing bana kar samjhao" to InternalScreen.VISUAL_HUB,
+        "bana kar samjhao" to InternalScreen.VISUAL_HUB,
+        "dikhakar samjhao" to InternalScreen.VISUAL_HUB,
         "world monitor kholo" to InternalScreen.WORLD_MONITOR,
         "world monitor khol do" to InternalScreen.WORLD_MONITOR,
         "world monitor dikhao" to InternalScreen.WORLD_MONITOR,
