@@ -83,6 +83,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -1033,7 +1034,7 @@ private fun AskPod(
                     value = text,
                     onValueChange = { text = it },
                     modifier = Modifier.weight(1f).focusRequester(focus)
-                        .androidx.compose.ui.focus.onFocusChanged {
+                        .onFocusChanged {
                             inputFocused = it.isFocused
                         },
                     textStyle = TextStyle(color = PodInk, fontSize = 15.sp),
