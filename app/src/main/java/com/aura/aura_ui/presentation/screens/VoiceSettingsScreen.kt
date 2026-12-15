@@ -1604,6 +1604,47 @@ private fun VoiceIntensitySection(scheme: MonoScheme) {
                 "(Chat Hub and floating bar). Default is 1.0×.",
             scheme,
         )
+        // v31 Iris Live Quick State Deck preview: same deck as Chat Hub;
+        // SFX toggle is real + persisted, state pills preview the pod
+        // colour here (in Chat Hub they switch the live session).
+        var previewState by remember {
+            mutableStateOf(com.aura.aura_ui.presentation.components.PodLiveState.IDLE)
+        }
+        var sfxOn by remember {
+            mutableStateOf(
+                com.aura.aura_ui.presentation.components.PodSfx.isEnabled(context),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        MonoSectionLabel("Iris Live • Ultra Pro Max", scheme)
+        com.aura.aura_ui.presentation.components.IrisStateDeck(
+            active = previewState,
+            sfxOn = sfxOn,
+            onSfxToggle = { on ->
+                sfxOn = on
+                com.aura.aura_ui.presentation.components.PodSfx.setEnabled(context, on)
+                if (on) {
+                    com.aura.aura_ui.presentation.components.PodSfx.play(
+                        context,
+                        com.aura.aura_ui.presentation.components.PodSfx.Kind.CLICK,
+                    )
+                }
+            },
+            onState = { state ->
+                previewState = state
+                com.aura.aura_ui.presentation.components.PodSfx.play(
+                    context,
+                    com.aura.aura_ui.presentation.components.PodSfx.Kind.STATE,
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Hint(
+            "Preview: tap a state to see its pod colour. In Chat Hub the " +
+                "same deck really starts listening, camera vision, screen " +
+                "share or pause. SFX is the pod's soft click/state sound.",
+            scheme,
+        )
     }
 }
 
