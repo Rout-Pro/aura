@@ -288,9 +288,15 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
     // v31 Iris Live: deck SFX toggle, screen-share session, annotate,
     // spoken-reply text for the typewriter, thinking-step progress.
     var podSfxOn by remember { mutableStateOf(PodSfx.isEnabled(context)) }
-    val screenShareOn by com.aura.aura_ui.data.preferences.ScreenVisionStore
-        .enabled.collectAsState()
-    var screenSinceMs by remember { mutableStateOf(0L) }
+    // v33: the share frame follows the explicit ScreenShareSession, NOT
+    // the Screen Vision permission switch (defaults ON — keying the
+    // frame off it showed a stuck green frame on every Chat entry).
+    val screenShareOn by com.aura.aura_ui.overlay.ScreenShareSession
+        .active.collectAsState()
+    val shareFrameShowing by com.aura.aura_ui.overlay.ScreenShareSession
+        .frameShowing.collectAsState()
+    val screenSinceMs by com.aura.aura_ui.overlay.ScreenShareSession
+        .startedAtMs.collectAsState()
     var screenElapsedSec by remember { mutableStateOf(0L) }
     var annotateOn by remember { mutableStateOf(false) }
     var podReplyText by remember { mutableStateOf("") }
@@ -299,22 +305,17 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         podToast = text
         podToastNonce++
     }
-    LaunchedEffect(Unit) {
-        com.aura.aura_ui.data.preferences.ScreenVisionStore.hydrate(context)
-    }
-    // Screen Share LIVE REC timer: real elapsed since the share started.
-    LaunchedEffect(screenShareOn) {
-        if (screenShareOn) {
-            com.aura.aura_ui.overlay.ScreenShareFrame.show(context)
-            if (screenSinceMs == 0L) screenSinceMs = System.currentTimeMillis()
+    // Screen Share LIVE REC timer: real elapsed since the session
+    // started. This effect never shows/hides the frame — the session
+    // owns it, so entering Chat can no longer summon a stuck frame.
+    LaunchedEffect(screenShareOn, screenSinceMs) {
+        if (screenShareOn && screenSinceMs > 0L) {
             while (true) {
                 screenElapsedSec =
                     (System.currentTimeMillis() - screenSinceMs) / 1000L
                 delay(500)
             }
         } else {
-            com.aura.aura_ui.overlay.ScreenShareFrame.hide(context)
-            screenSinceMs = 0L
             screenElapsedSec = 0L
         }
     }
@@ -520,10 +521,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
     }
 
     fun startScreenShare() {
-        com.aura.aura_ui.data.preferences.ScreenVisionStore.hydrate(context)
-        com.aura.aura_ui.data.preferences.ScreenVisionStore.setEnabled(context, true)
-        if (screenSinceMs == 0L) screenSinceMs = System.currentTimeMillis()
-        val framed = com.aura.aura_ui.overlay.ScreenShareFrame.show(context)
+        val framed = com.aura.aura_ui.overlay.ScreenShareSession.start(context)
         podShowToast(
             if (framed) {
                 "Screen Share on — green frame shows Iris can see"
@@ -534,9 +532,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
     }
 
     fun stopScreenShare() {
-        com.aura.aura_ui.data.preferences.ScreenVisionStore.setEnabled(context, false)
-        com.aura.aura_ui.overlay.ScreenShareFrame.hide(context)
-        com.aura.aura_ui.overlay.AnnotateOverlay.hide(context)
+        com.aura.aura_ui.overlay.ScreenShareSession.stop(context)
         annotateOn = false
         podMode = PodMode.COMPACT
     }
@@ -807,6 +803,10 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
             runCatching { playerRef[0]?.release() }
             runCatching { podTts.stop() }
             runCatching { podTts.release() }
+            // v33: leaving Chat (back / navigation) always clears the
+            // share frame + annotate layer — no glow left behind on
+            // other screens or apps.
+            com.aura.aura_ui.overlay.ScreenShareSession.stop(context)
         }
     }
 
@@ -1097,6 +1097,11 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                     com.aura.aura_ui.data.preferences.ScreenVisionStore.hydrate(context)
                     val now = !com.aura.aura_ui.data.preferences.ScreenVisionStore.enabled.value
                     com.aura.aura_ui.data.preferences.ScreenVisionStore.setEnabled(context, now)
+                    // Vision off ends any share session + frame at once.
+                    if (!now) {
+                        com.aura.aura_ui.overlay.ScreenShareSession.stop(context)
+                        annotateOn = false
+                    }
                     append(ChatMsg(System.nanoTime(), false,
                         if (now) "Screen Vision ON hai, Boss." else "Screen Vision OFF kar diya, Boss."))
                 }
@@ -1339,18 +1344,14 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         }
     }
 
-    // v31 in-app neon-green Screen Share frame (the overlay frame
-    // covers other apps; this covers Chat Hub itself / no-permission).
-    if (screenShareOn) {
+    // v33: ONE green frame only. The overlay frame is the owner; this
+    // single in-app border is only the no-overlay-permission fallback
+    // inside Chat Hub, so the two never stack into a double glow.
+    if (screenShareOn && !shareFrameShowing) {
         Box(
             modifier = Modifier.fillMaxSize()
                 .padding(3.dp)
                 .border(2.5.dp, Color(0xFF22C55E), RoundedCornerShape(26.dp)),
-        )
-        Box(
-            modifier = Modifier.fillMaxSize()
-                .padding(9.dp)
-                .border(7.dp, Color(0x3322C55E), RoundedCornerShape(22.dp)),
         )
     }
     }
