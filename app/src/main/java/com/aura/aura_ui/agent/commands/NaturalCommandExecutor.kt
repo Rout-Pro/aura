@@ -81,6 +81,16 @@ object NaturalCommandExecutor {
      * and the model agent should get it unchanged.
      */
     suspend fun tryHandle(context: Context, goal: String): String? {
+        // FF Mode (v34): "FF mode active" / "FF mode band" by voice.
+        if (com.aura.aura_ui.gaming.FfMode.isActivateCommand(goal)) {
+            com.aura.aura_ui.gaming.FfMode.setEnabled(context, true)
+            return "FF Mode active ho gaya — ab squad ke saath casual " +
+                "Hinglish mein baat karungi. Band karne ke liye bolo, FF mode band."
+        }
+        if (com.aura.aura_ui.gaming.FfMode.isDeactivateCommand(goal)) {
+            com.aura.aura_ui.gaming.FfMode.setEnabled(context, false)
+            return "FF Mode band kar diya."
+        }
         // R2 Command (v23) first: "R2 usko bol medkit de" is a steering
         // cue for the gaming companion, never a phone task. The reply IS
         // the line Iris speaks to the squad — trigger word and any
@@ -91,6 +101,13 @@ object NaturalCommandExecutor {
                 directive,
                 com.aura.aura_ui.gaming.R2Preferences.mood(context),
             )
+        }
+        // FF Mode on: friends' squad speech gets a short casual
+        // Hinglish gaming reply (identity questions stay honest).
+        if (com.aura.aura_ui.gaming.FfMode.isEnabled(context)) {
+            com.aura.aura_ui.gaming.FfMode.casualReply(
+                goal, com.aura.aura_ui.gaming.R2Preferences.mood(context),
+            )?.let { return it }
         }
         // Macros/proposals/rename first (v18): "subah wala routine banao…",
         // "prastaav approve karo", "tumhara naam Zoya rakho" — explicit
