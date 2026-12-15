@@ -15,14 +15,13 @@ class NeuralTtsRoutingTest {
         network: Boolean = true,
         downloaded: Boolean = true,
         offlineLanguage: String? = "en",
-        systemFallback: Boolean = true,
-    ) = TtsRouteInput(mode, language, key, network, downloaded, offlineLanguage, systemFallback)
+    ) = TtsRouteInput(mode, language, key, network, downloaded, offlineLanguage)
 
     @Test
-    fun `auto prefers premium online, then offline, then system`() {
+    fun `auto prefers premium online, then offline, never device voice`() {
         val route = NeuralTtsRouting.route(input())
         assertEquals(
-            listOf(TtsEngineId.ELEVENLABS, TtsEngineId.PIPER, TtsEngineId.SYSTEM),
+            listOf(TtsEngineId.ELEVENLABS, TtsEngineId.PIPER),
             route.engines,
         )
         assertEquals(TtsEngineId.ELEVENLABS, route.primary)
@@ -31,18 +30,18 @@ class NeuralTtsRoutingTest {
     }
 
     @Test
-    fun `auto without key or network falls to offline then system with reasons`() {
+    fun `auto without key or network falls to offline with reasons`() {
         val noKey = NeuralTtsRouting.route(input(key = false))
-        assertEquals(listOf(TtsEngineId.PIPER, TtsEngineId.SYSTEM), noKey.engines)
+        assertEquals(listOf(TtsEngineId.PIPER), noKey.engines)
         assertTrue(noKey.skipped.getValue(TtsEngineId.ELEVENLABS).contains("key"))
 
         val noNetwork = NeuralTtsRouting.route(input(network = false))
-        assertEquals(listOf(TtsEngineId.PIPER, TtsEngineId.SYSTEM), noNetwork.engines)
+        assertEquals(listOf(TtsEngineId.PIPER), noNetwork.engines)
         assertTrue(noNetwork.skipped.getValue(TtsEngineId.ELEVENLABS).contains("internet"))
     }
 
     @Test
-    fun `online mode never falls back to piper or system`() {
+    fun `online mode never falls back to piper or device voice`() {
         val ok = NeuralTtsRouting.route(input(mode = TtsEngineMode.ONLINE))
         assertEquals(listOf(TtsEngineId.ELEVENLABS), ok.engines)
 
@@ -57,20 +56,16 @@ class NeuralTtsRoutingTest {
             assertNull(route.primary)
             assertTrue(route.explanation.contains("cannot speak"))
             assertTrue(route.skipped.containsKey(TtsEngineId.PIPER))
-            assertTrue(route.skipped.containsKey(TtsEngineId.SYSTEM))
+            assertTrue(route.explanation.contains("device voice is never used"))
+            assertTrue(route.explanation.contains("ElevenLabs key"))
         }
     }
 
     @Test
     fun `offline mode never uses the online voice`() {
         val route = NeuralTtsRouting.route(input(mode = TtsEngineMode.OFFLINE))
-        assertEquals(listOf(TtsEngineId.PIPER, TtsEngineId.SYSTEM), route.engines)
+        assertEquals(listOf(TtsEngineId.PIPER), route.engines)
         assertTrue(route.skipped.getValue(TtsEngineId.ELEVENLABS).contains("Offline mode"))
-
-        val noSystem = NeuralTtsRouting.route(
-            input(mode = TtsEngineMode.OFFLINE, systemFallback = false),
-        )
-        assertEquals(listOf(TtsEngineId.PIPER), noSystem.engines)
     }
 
     @Test
@@ -80,7 +75,6 @@ class NeuralTtsRoutingTest {
                 mode = TtsEngineMode.OFFLINE,
                 language = SpeechLanguage.DEVANAGARI_HINDI,
                 offlineLanguage = "en",
-                systemFallback = false,
             ),
         )
         assertTrue(englishPiper.engines.isEmpty())
@@ -91,7 +85,6 @@ class NeuralTtsRoutingTest {
                 mode = TtsEngineMode.OFFLINE,
                 language = SpeechLanguage.DEVANAGARI_HINDI,
                 offlineLanguage = "hi-IN",
-                systemFallback = false,
             ),
         )
         assertEquals(listOf(TtsEngineId.PIPER), hindiPiper.engines)
@@ -103,7 +96,6 @@ class NeuralTtsRoutingTest {
                 language = SpeechLanguage.MIXED,
                 key = false,
                 offlineLanguage = "en",
-                systemFallback = false,
             ),
         )
         assertTrue(mixed.engines.isEmpty())
@@ -127,22 +119,15 @@ class NeuralTtsRoutingTest {
 
     @Test
     fun `not downloaded offline voice is skipped with an honest reason`() {
+        // No Piper downloaded and no device voice allowed: honest silence.
         val route = NeuralTtsRouting.route(
             input(mode = TtsEngineMode.OFFLINE, downloaded = false, offlineLanguage = null),
         )
-        assertEquals(listOf(TtsEngineId.SYSTEM), route.engines)
+        assertTrue(route.engines.isEmpty())
+        assertFalse(route.canSpeak)
         assertTrue(route.skipped.getValue(TtsEngineId.PIPER).contains("not downloaded"))
-
-        val nothing = NeuralTtsRouting.route(
-            input(
-                mode = TtsEngineMode.OFFLINE,
-                downloaded = false,
-                offlineLanguage = null,
-                systemFallback = false,
-            ),
-        )
-        assertTrue(nothing.engines.isEmpty())
-        assertTrue(nothing.explanation.contains("cannot speak"))
+        assertTrue(route.explanation.contains("cannot speak"))
+        assertTrue(route.explanation.contains("download the offline Piper voice"))
     }
 
     @Test
@@ -150,7 +135,43 @@ class NeuralTtsRoutingTest {
         val route = NeuralTtsRouting.route(
             input(language = SpeechLanguage.DEVANAGARI_HINDI, offlineLanguage = "en"),
         )
-        assertEquals(listOf(TtsEngineId.ELEVENLABS, TtsEngineId.SYSTEM), route.engines)
+        assertEquals(listOf(TtsEngineId.ELEVENLABS), route.engines)
+    }
+
+    @Test
+    fun `no mode or availability combination ever selects a device voice`() {
+        // v35 hard rule: the only engines that exist are ElevenLabs and
+        // Piper. Sweep every mode/language/availability combination and
+        // prove no route can contain anything else, and that an empty
+        // route always carries the honest silent prompt.
+        val allowed = setOf(TtsEngineId.ELEVENLABS, TtsEngineId.PIPER)
+        assertEquals(allowed, TtsEngineId.entries.toSet())
+        for (mode in TtsEngineMode.entries) {
+            for (language in SpeechLanguage.entries) {
+                for (key in listOf(true, false)) {
+                    for (network in listOf(true, false)) {
+                        for (downloaded in listOf(true, false)) {
+                            for (offlineLanguage in listOf("en", "hi", null)) {
+                                val route = NeuralTtsRouting.route(
+                                    input(mode, language, key, network, downloaded, offlineLanguage),
+                                )
+                                assertTrue(
+                                    "route $route escaped the neural engines",
+                                    route.engines.all { it in allowed },
+                                )
+                                assertTrue(route.skipped.keys.all { it in allowed })
+                                if (route.engines.isEmpty()) {
+                                    assertTrue(route.explanation.contains("stays silent"))
+                                    assertTrue(
+                                        route.explanation.contains("device voice is never used"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------- metrics
