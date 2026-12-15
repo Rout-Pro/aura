@@ -885,6 +885,15 @@ private fun ShellEdgeLight() {
     val voiceStatus by VoiceStatusRegistry.status.collectAsStateWithLifecycle()
     val edgeAudioLevel = VoiceStatusRegistry.audioLevel.collectAsStateWithLifecycle()
     val automationActive by AutomationPillRegistry.active.collectAsStateWithLifecycle()
+    // v33 dedupe: while a Screen Share session owns the green frame,
+    // the shell Edge Light stays off — exactly one edge glow at a time.
+    val screenShareActive by com.aura.aura_ui.overlay.ScreenShareSession
+        .active.collectAsStateWithLifecycle()
+    if (com.aura.aura_ui.overlay.edgeFrameOwner(screenShareActive) ==
+        com.aura.aura_ui.overlay.EdgeFrameOwner.SCREEN_SHARE
+    ) {
+        return
+    }
     val edgeState = when (voiceStatus) {
         AuraStatus.Listening -> EdgeLightAgentState.LISTENING
         AuraStatus.Thinking -> EdgeLightAgentState.THINKING
