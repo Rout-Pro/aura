@@ -41,6 +41,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -61,6 +64,13 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.ScreenShare
@@ -73,6 +83,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -88,6 +101,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -171,14 +185,65 @@ internal data class ChatMsg(
     val durationMs: Long = 0,
 )
 
+internal data class ChatThread(
+    val id: String,
+    val title: String,
+    val ts: Long,
+    val main: Boolean = false,
+)
+
+/** Title for a side chat from its first user message. */
+internal fun chatThreadTitle(firstUserText: String): String {
+    val clean = firstUserText.trim().replace(Regex("\\s+"), " ")
+    return when {
+        clean.isBlank() -> "New chat"
+        clean.length <= 42 -> clean
+        else -> clean.take(42).trimEnd() + "…"
+    }
+}
+
+/** Drawer search: filter chats by title (blank query = all). */
+internal fun filterChatThreads(
+    threads: List<ChatThread>,
+    query: String,
+): List<ChatThread> {
+    val q = query.trim()
+    if (q.isBlank()) return threads
+    return threads.filter { it.title.contains(q, ignoreCase = true) }
+}
+
+/**
+ * Dashed choice buttons: numbered options Iris offered in her last
+ * reply ("1. ... 2. ..."), else the standard follow-ups.
+ */
+internal fun chatChoiceOptions(lastAssistantText: String?): List<String> {
+    val numbered = lastAssistantText.orEmpty().lines().mapNotNull { line ->
+        Regex("^\\s*(?:\\d+[.)]|[-•])\\s+(.{3,60})$").find(line)
+            ?.groupValues?.get(1)?.trim()
+    }.distinct().take(4)
+    return if (numbered.size >= 2) numbered
+    else listOf("Explain more", "Give an example", "Short mein batao")
+}
+
 internal object ChatHubStore {
     private const val PREFS = "iris_chat_hub"
     private const val KEY = "messages"
+    private const val KEY_THREADS = "threads"
+    private const val KEY_ACTIVE = "active_thread"
+    const val MAIN_ID = "main"
     private const val MAX = 200
 
-    fun load(context: Context): List<ChatMsg> = runCatching {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY, null) ?: return emptyList()
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun keyFor(threadId: String) =
+        if (threadId == MAIN_ID) KEY else "messages_$threadId"
+
+    fun load(context: Context): List<ChatMsg> = loadThread(context, MAIN_ID)
+
+    fun loadThread(context: Context, threadId: String): List<ChatMsg> = runCatching {
+        val raw = prefs(context).getString(keyFor(threadId), null)
+            ?: return emptyList()
         val arr = JSONArray(raw)
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -196,7 +261,10 @@ internal object ChatHubStore {
         }
     }.getOrDefault(emptyList())
 
-    fun save(context: Context, messages: List<ChatMsg>) {
+    fun save(context: Context, messages: List<ChatMsg>) =
+        saveThread(context, MAIN_ID, messages)
+
+    fun saveThread(context: Context, threadId: String, messages: List<ChatMsg>) {
         val arr = JSONArray()
         messages.takeLast(MAX).forEach { m ->
             arr.put(
@@ -206,12 +274,48 @@ internal object ChatHubStore {
                     .put("name", m.name ?: "").put("ts", m.ts).put("dur", m.durationMs),
             )
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, arr.toString()).apply()
+        prefs(context).edit().putString(keyFor(threadId), arr.toString()).apply()
+    }
+
+    /** Main chat first, then side chats newest-first. Migrates v32 data. */
+    fun loadThreads(context: Context): List<ChatThread> {
+        val raw = prefs(context).getString(KEY_THREADS, null)
+        val side = runCatching {
+            val arr = JSONArray(raw ?: "[]")
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id")
+                if (id.isBlank() || id == MAIN_ID) null
+                else ChatThread(id, o.optString("title", "New chat"), o.optLong("ts"))
+            }
+        }.getOrDefault(emptyList())
+        val mainTs = loadThread(context, MAIN_ID).lastOrNull()?.ts ?: 0L
+        return listOf(ChatThread(MAIN_ID, "Main chat", mainTs, main = true)) +
+            side.sortedByDescending { it.ts }
+    }
+
+    fun saveThreads(context: Context, threads: List<ChatThread>) {
+        val arr = JSONArray()
+        threads.filter { !it.main }.forEach { t ->
+            arr.put(JSONObject().put("id", t.id).put("title", t.title).put("ts", t.ts))
+        }
+        prefs(context).edit().putString(KEY_THREADS, arr.toString()).apply()
+    }
+
+    fun activeThread(context: Context): String =
+        prefs(context).getString(KEY_ACTIVE, MAIN_ID) ?: MAIN_ID
+
+    fun setActiveThread(context: Context, threadId: String) {
+        prefs(context).edit().putString(KEY_ACTIVE, threadId).apply()
+    }
+
+    fun deleteThread(context: Context, threadId: String) {
+        if (threadId == MAIN_ID) return
+        prefs(context).edit().remove(keyFor(threadId)).apply()
     }
 
     fun clear(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        prefs(context).edit().clear().apply()
         File(context.filesDir, "chat_hub").deleteRecursively()
     }
 }
@@ -264,10 +368,32 @@ private fun modeLabel(style: PersonaStyle): String = when (style) {
 }
 
 @Composable
-fun IrisChatHubScreen(onBack: () -> Unit) {
+fun IrisChatHubScreen(
+    onBack: () -> Unit,
+    onOpenMemory: () -> Unit = {},
+    onOpenIdeas: () -> Unit = {},
+    onOpenTasks: () -> Unit = {},
+    onOpenApps: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var messages by remember { mutableStateOf(ChatHubStore.load(context)) }
+    // v33 chat page: main chat + side chats, stored on the phone.
+    var threads by remember { mutableStateOf(ChatHubStore.loadThreads(context)) }
+    var activeThreadId by remember {
+        mutableStateOf(
+            ChatHubStore.activeThread(context)
+                .takeIf { id -> threads.any { it.id == id } }
+                ?: ChatHubStore.MAIN_ID,
+        )
+    }
+    var messages by remember {
+        mutableStateOf(ChatHubStore.loadThread(context, activeThreadId))
+    }
+    var drawerOpen by remember { mutableStateOf(false) }
+    var drawerQuery by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<ChatThread?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<ChatThread?>(null) }
     var input by remember { mutableStateOf("") }
     var thinking by remember { mutableStateOf(false) }
     var showAttach by remember { mutableStateOf(false) }
@@ -337,7 +463,20 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
 
     fun persist(next: List<ChatMsg>) {
         messages = next
-        ChatHubStore.save(context, next)
+        ChatHubStore.saveThread(context, activeThreadId, next)
+        val now = next.lastOrNull()?.ts ?: System.currentTimeMillis()
+        threads = threads.map { t ->
+            if (t.id != activeThreadId) t
+            else t.copy(
+                ts = now,
+                title = if (!t.main && (t.title == "New chat" || t.title.isBlank())) {
+                    chatThreadTitle(next.firstOrNull { it.fromUser }?.text.orEmpty())
+                } else {
+                    t.title
+                },
+            )
+        }
+        ChatHubStore.saveThreads(context, threads)
         // Funny chat -> dance reaction, love chat -> heart-eyes
         // close-up reaction in the Orb (v27).
         next.lastOrNull()?.text?.let {
@@ -349,6 +488,29 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         val next = messages + msg
         persist(next)
         return next
+    }
+
+    fun switchThread(threadId: String) {
+        if (threadId == activeThreadId) {
+            drawerOpen = false
+            return
+        }
+        activeThreadId = threadId
+        ChatHubStore.setActiveThread(context, threadId)
+        messages = ChatHubStore.loadThread(context, threadId)
+        input = ""
+        podMode = PodMode.COMPACT
+        drawerOpen = false
+        drawerQuery = ""
+    }
+
+    fun newSideChat() {
+        val id = "side_${System.currentTimeMillis()}"
+        val thread = ChatThread(id, "New chat", System.currentTimeMillis())
+        threads = listOf(threads.first()) + listOf(thread) +
+            threads.drop(1)
+        ChatHubStore.saveThreads(context, threads)
+        switchThread(id)
     }
 
     fun historyOf(list: List<ChatMsg>): List<BrainChatTurn> = list
@@ -841,38 +1003,28 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
             showSearch && searchQuery.isNotBlank() -> HubOrbState.SEARCHING
             else -> HubOrbState.IDLE
         }
+        // v33 chat page header: hamburger (drawer) left, Iris avatar +
+        // name pill top centre, new side chat right. Back gesture /
+        // drawer Home returns to Home.
         Box(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
-            Row(
+            CircleBtn(
+                Icons.Outlined.Menu, "Open chats menu",
                 modifier = Modifier.align(Alignment.CenterStart),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                CircleBtn(
-                    Icons.AutoMirrored.Outlined.ArrowBack, "Back to Home",
-                ) { onBack() }
-                CircleBtn(
-                    if (showSearch) Icons.Outlined.Close else Icons.Outlined.Search,
-                    "Search in chat",
-                ) {
-                    showSearch = !showSearch
-                    if (!showSearch) searchQuery = ""
-                }
-            }
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
+            ) { drawerOpen = true }
+            Row(
+                modifier = Modifier.align(Alignment.Center)
+                    .liquidGlass(RoundedCornerShape(999.dp), strong = true)
+                    .padding(start = 6.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 Box(contentAlignment = Alignment.BottomEnd) {
-                    // Half-peeking character (v27): the cat-hat chibi
-                    // inside the Orb, her upper half rising out of the
-                    // frosted circle, as marked. State shows in the
-                    // ring around her and the badge below.
-                    ChatCharacterOrb(state = hubState, reactionKind = reactionKind)
-                    // Small state badge: mic / thinking / speaker /
-                    // computer / search / wave — the real current state.
+                    ChatCharacterOrb(state = hubState, reactionKind = reactionKind, compact = true)
                     Box(
-                        Modifier.size(22.dp).clip(CircleShape)
+                        Modifier.size(18.dp).clip(CircleShape)
                             .background(Color(0xFF141A2A))
                             .border(1.dp, Color(0x47FFFFFF), CircleShape),
                         contentAlignment = Alignment.Center,
@@ -888,25 +1040,33 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                             },
                             contentDescription = hubState.label,
                             tint = LiquidGlass.Ink,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier.size(11.dp),
                         )
                     }
                 }
-                Text(
-                    com.aura.aura_ui.presentation.components.reactionLabel(reactionKind)
-                        ?: if (hubState == HubOrbState.IDLE) {
-                            "IRIS · ${modeLabel(style)}"
-                        } else {
-                            hubState.label
-                        },
-                    color = LiquidGlass.InkFaint, fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                )
+                Column {
+                    Text(
+                        "Iris",
+                        color = LiquidGlass.Ink, fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        com.aura.aura_ui.presentation.components
+                            .reactionLabel(reactionKind)
+                            ?: if (hubState == HubOrbState.IDLE) {
+                                modeLabel(style)
+                            } else {
+                                hubState.label
+                            },
+                        color = LiquidGlass.InkFaint, fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
             CircleBtn(
-                Icons.Outlined.Groups, "Profile",
+                Icons.Outlined.EditNote, "New side chat",
                 modifier = Modifier.align(Alignment.CenterEnd),
-            ) { showProfile = true }
+            ) { newSideChat() }
         }
 
         // v32: Quick State Deck removed (Gyan: "Pehle jaisa krdena,
@@ -1339,9 +1499,44 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                     }.onFailure { podShowToast("Permission dialog nahi khula") }
                 },
                 modifier = Modifier.fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 18.dp),
+                    .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 8.dp),
             )
         }
+
+        // v33 dashed choice buttons: options Iris offered in her last
+        // reply, or standard follow-ups. Tap sends it as your message.
+        if (messages.isNotEmpty() && !thinking && !recording &&
+            podMode == PodMode.COMPACT
+        ) {
+            val options = chatChoiceOptions(
+                messages.lastOrNull { !it.fromUser }?.text,
+            )
+            LazyRow(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(options) { option ->
+                    DashedOptionButton(option) { sendPodText(option) }
+                }
+            }
+        }
+
+        // v33 bottom icon row: every icon opens a real Iris feature.
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ChatPageIcon(Icons.Outlined.ChatBubbleOutline, "Chat", selected = true) {}
+            ChatPageIcon(Icons.Outlined.Psychology, "Memory") { onOpenMemory() }
+            ChatPageIcon(Icons.Outlined.Lightbulb, "Ideas") { onOpenIdeas() }
+            ChatPageIcon(Icons.Outlined.TaskAlt, "Tasks") { onOpenTasks() }
+            ChatPageIcon(Icons.Outlined.GridView, "Apps") { onOpenApps() }
+            ChatPageIcon(Icons.Outlined.Menu, "Chats menu") { drawerOpen = true }
+        }
+        Spacer(Modifier.height(8.dp))
     }
 
     // v33: ONE green frame only. The overlay frame is the owner; this
@@ -1355,6 +1550,205 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         )
     }
     }
+
+    // ── v33 chats drawer ─────────────────────────────────────────────
+    if (drawerOpen) {
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.fillMaxSize().background(Color(0x9903070F))
+                    .clickable { drawerOpen = false },
+            )
+            Column(
+                modifier = Modifier.fillMaxHeight().fillMaxWidth(0.84f)
+                    .background(Color(0xF20B0E16))
+                    .border(1.dp, Color(0x2EFFFFFF))
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    AuraLogoAvatar(size = 36.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text("Iris", color = LiquidGlass.Ink, fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold)
+                        Text(modeLabel(style), color = LiquidGlass.InkFaint,
+                            fontSize = 12.sp)
+                    }
+                    CircleBtn(Icons.Outlined.Close, "Close menu") {
+                        drawerOpen = false
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .frostedGlass(RoundedCornerShape(999.dp))
+                        .padding(horizontal = 14.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Search, contentDescription = null,
+                        tint = LiquidGlass.InkFaint, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    BasicTextField(
+                        value = drawerQuery,
+                        onValueChange = { drawerQuery = it },
+                        modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                        textStyle = TextStyle(color = LiquidGlass.Ink, fontSize = 14.sp),
+                        cursorBrush = SolidColor(LiquidGlass.AccentGreen),
+                        singleLine = true,
+                        decorationBox = { inner ->
+                            if (drawerQuery.isEmpty()) {
+                                Text("Search chats", color = LiquidGlass.InkFaint,
+                                    fontSize = 14.sp)
+                            }
+                            inner()
+                        },
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                val visibleThreads = filterChatThreads(threads, drawerQuery)
+                val mainThread = visibleThreads.firstOrNull { it.main }
+                if (mainThread != null) {
+                    ChatThreadRow(
+                        thread = mainThread,
+                        selected = activeThreadId == mainThread.id,
+                        onClick = { switchThread(mainThread.id) },
+                        onRename = null,
+                        onDelete = null,
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Side chats", color = LiquidGlass.InkFaint,
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CircleBtn(Icons.Outlined.Add, "New side chat") { newSideChat() }
+                }
+                Spacer(Modifier.height(6.dp))
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(visibleThreads.filter { !it.main }, key = { it.id }) { thread ->
+                        ChatThreadRow(
+                            thread = thread,
+                            selected = activeThreadId == thread.id,
+                            onClick = { switchThread(thread.id) },
+                            onRename = {
+                                renameTarget = thread
+                                renameText = thread.title
+                            },
+                            onDelete = { deleteTarget = thread },
+                        )
+                    }
+                    if (visibleThreads.none { !it.main }) {
+                        item {
+                            Text(
+                                if (drawerQuery.isBlank()) {
+                                    "No side chats yet — tap + to start one."
+                                } else {
+                                    "No chats match your search."
+                                },
+                                color = LiquidGlass.InkFaint, fontSize = 13.sp,
+                                modifier = Modifier.padding(vertical = 10.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .liquidGlass(RoundedCornerShape(18.dp), strong = true)
+                        .clickable { drawerOpen = false; onBack() }
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = null, tint = LiquidGlass.Ink,
+                        modifier = Modifier.size(19.dp))
+                    Text("Back to Home", color = LiquidGlass.Ink, fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .liquidGlass(RoundedCornerShape(18.dp), strong = true)
+                        .clickable { drawerOpen = false; showProfile = true }
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Outlined.Groups, contentDescription = null,
+                        tint = LiquidGlass.Ink, modifier = Modifier.size(19.dp))
+                    Text("Profile", color = LiquidGlass.Ink, fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Rename chat") },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    label = { Text("Chat name") },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = renameText.trim()
+                    if (name.isNotBlank()) {
+                        threads = threads.map {
+                            if (it.id == target.id) it.copy(title = name) else it
+                        }
+                        ChatHubStore.saveThreads(context, threads)
+                    }
+                    renameTarget = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete this chat?") },
+            text = { Text("\"${target.title}\" and its messages will be deleted from this phone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    ChatHubStore.deleteThread(context, target.id)
+                    threads = threads.filter { it.id != target.id }
+                    ChatHubStore.saveThreads(context, threads)
+                    if (activeThreadId == target.id) {
+                        activeThreadId = ChatHubStore.MAIN_ID
+                        ChatHubStore.setActiveThread(context, ChatHubStore.MAIN_ID)
+                        messages = ChatHubStore.loadThread(
+                            context, ChatHubStore.MAIN_ID,
+                        )
+                    }
+                    deleteTarget = null
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+            },
+        )
+    }
+
 
     if (showProfile) {
         AlertDialog(
@@ -1396,6 +1790,8 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                     showClear = false
                     ChatHubStore.clear(context)
                     messages = emptyList()
+                    threads = ChatHubStore.loadThreads(context)
+                    activeThreadId = ChatHubStore.MAIN_ID
                 }) { Text("Clear") }
             },
             dismissButton = {
@@ -1418,7 +1814,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
  * and label under the Orb.
  */
 @Composable
-private fun ChatCharacterOrb(state: HubOrbState, reactionKind: com.aura.aura_ui.presentation.components.ReactionKind) {
+private fun ChatCharacterOrb(state: HubOrbState, reactionKind: com.aura.aura_ui.presentation.components.ReactionKind, compact: Boolean = false) {
     val funny = reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.FUNNY
     val cool = reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.COOL
     val love = reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.LOVE
@@ -1452,20 +1848,24 @@ private fun ChatCharacterOrb(state: HubOrbState, reactionKind: com.aura.aura_ui.
         HubOrbState.SEARCHING -> Color(0xFF3FD9F2)
         HubOrbState.IDLE -> Color(0x66FFFFFF)
     }
+    val faceSize = if (compact) 38.dp else 62.dp
+    val orbW = if (compact) 46.dp else 76.dp
+    val orbH = if (compact) 40.dp else 66.dp
     Box(
-        Modifier.size(width = 76.dp, height = 66.dp),
+        Modifier.size(width = orbW, height = orbH),
         contentAlignment = Alignment.TopCenter,
     ) {
         // Frosted circle she peeks out of.
         Box(
-            Modifier.align(Alignment.BottomCenter).size(54.dp)
+            Modifier.align(Alignment.BottomCenter)
+                .size(if (compact) 33.dp else 54.dp)
                 .frostedGlass(CircleShape),
         )
         // State ring / rings / dots / bars around her (Canvas behind
         // the photo, so nothing ever draws over her face).
         androidx.compose.foundation.Canvas(
             modifier = Modifier.align(Alignment.TopCenter)
-                .size(width = 76.dp, height = 66.dp),
+                .size(width = orbW, height = orbH),
         ) {
             val cx = size.width / 2f
             val cy = size.height * 0.47f
@@ -1579,7 +1979,7 @@ private fun ChatCharacterOrb(state: HubOrbState, reactionKind: com.aura.aura_ui.
             // v29: assigned photo/video, STATIC (no bob/tilt) in the Orb.
             com.aura.aura_ui.presentation.components.ReactionMediaView(
                 assignment = assignedMedia,
-                size = 62.dp,
+                size = faceSize,
                 modifier = Modifier.align(Alignment.TopCenter)
                     .border(1.dp, Color(0x47FFFFFF), CircleShape),
             )
@@ -1587,7 +1987,7 @@ private fun ChatCharacterOrb(state: HubOrbState, reactionKind: com.aura.aura_ui.
             // v27 + v28 reaction faces — one dispatch, both Orbs.
             androidx.compose.foundation.Canvas(
                 modifier = Modifier.align(Alignment.TopCenter)
-                    .size(62.dp)
+                    .size(faceSize)
                     .graphicsLayer {
                         translationY = bobDp * density
                         rotationZ = tiltDeg
@@ -1608,7 +2008,7 @@ private fun ChatCharacterOrb(state: HubOrbState, reactionKind: com.aura.aura_ui.
             // quality vector lines, smooth on the hub clock.
             androidx.compose.foundation.Canvas(
                 modifier = Modifier.align(Alignment.TopCenter)
-                    .size(62.dp)
+                    .size(faceSize)
                     .graphicsLayer {
                         translationY = bobDp * density
                         rotationZ = tiltDeg
@@ -1639,7 +2039,7 @@ private fun ChatCharacterOrb(state: HubOrbState, reactionKind: com.aura.aura_ui.
                 contentDescription = "Iris character",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.align(Alignment.TopCenter)
-                    .size(62.dp)
+                    .size(faceSize)
                     .graphicsLayer {
                         translationY = bobDp * density
                         rotationZ = tiltDeg
@@ -1682,6 +2082,127 @@ private fun CircleBtn(
             tint = if (filled) Color(0xFF06280F) else LiquidGlass.Ink,
             modifier = Modifier.size(20.dp),
         )
+    }
+}
+
+
+/** Dashed-outline choice button (v33 chat page). */
+@Composable
+private fun DashedOptionButton(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0x14FFFFFF))
+            .drawBehind {
+                drawRoundRect(
+                    color = Color(0x8CFFFFFF),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                        size.height / 2f,
+                    ),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 1.2.dp.toPx(),
+                        pathEffect = androidx.compose.ui.graphics.PathEffect
+                            .dashPathEffect(floatArrayOf(10f, 8f)),
+                    ),
+                )
+            }
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Text(label, color = LiquidGlass.Ink, fontSize = 13.sp,
+            fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+@Composable
+private fun ChatPageIcon(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clip(RoundedCornerShape(16.dp))
+            .then(
+                if (selected) Modifier.background(Color(0x24FFFFFF))
+                else Modifier,
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Icon(
+            icon, contentDescription = label,
+            tint = if (selected) LiquidGlass.Ink else LiquidGlass.InkFaint,
+            modifier = Modifier.size(21.dp),
+        )
+        Text(
+            label,
+            color = if (selected) LiquidGlass.Ink else LiquidGlass.InkFaint,
+            fontSize = 10.sp, fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+private fun ChatThreadRow(
+    thread: ChatThread,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onRename: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .then(
+                if (selected) Modifier.background(Color(0x24FFFFFF))
+                else Modifier,
+            )
+            .clickable { onClick() }
+            .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                thread.title, color = LiquidGlass.Ink, fontSize = 14.sp,
+                fontWeight = if (selected) FontWeight.SemiBold
+                else FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (thread.ts > 0L) {
+                Text(
+                    SimpleDateFormat("d MMM, h:mm a", Locale.getDefault())
+                        .format(Date(thread.ts)),
+                    color = LiquidGlass.InkFaint, fontSize = 11.sp,
+                )
+            }
+        }
+        if (onRename != null || onDelete != null) {
+            Box {
+                CircleBtn(Icons.Outlined.MoreVert, "Chat options") {
+                    menuOpen = true
+                }
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                ) {
+                    if (onRename != null) {
+                        DropdownMenuItem(
+                            text = { Text("Rename") },
+                            onClick = { menuOpen = false; onRename() },
+                        )
+                    }
+                    if (onDelete != null) {
+                        DropdownMenuItem(
+                            text = { Text("Delete") },
+                            onClick = { menuOpen = false; onDelete() },
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
