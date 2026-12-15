@@ -7,9 +7,9 @@ import android.content.Context
  *
  * - Contract: every setter writes immediately; [AuraTTSManager] reads per
  *   utterance, so a change applies to the next sentence with no restart.
- * - Defaults preserve the pre-v21 behaviour: AUTO routing (ElevenLabs when
- *   switched on, then Piper, system voice last), natural style, full volume,
- *   auto-speak on. Nothing here silently changes the selected voice.
+ * - Defaults: AUTO routing (ElevenLabs when switched on, then Piper),
+ *   natural style, full volume, auto-speak on. The phone/device system
+ *   voice is never used (v35); there is no setting that can enable it.
  * - The pronunciation dictionary is the user's own word → spoken-form map,
  *   stored as plain lines "word=spoken form"; it never leaves the phone.
  */
@@ -77,17 +77,9 @@ object NeuralTtsSettings {
         prefs(context).edit().putBoolean(KEY_AUTO_SPEAK, enabled).apply()
     }
 
-    /**
-     * Whether AUTO mode may end at the phone's system voice when no neural
-     * voice can speak. Default on (pre-v21 behaviour); turning it off means
-     * honest silence plus a status note instead of the robotic voice.
-     */
-    fun allowSystemFallback(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_ALLOW_SYSTEM, true)
-
-    fun setAllowSystemFallback(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_ALLOW_SYSTEM, enabled).apply()
-    }
+    // v35: no allowSystemFallback setting exists any more. The old
+    // KEY_ALLOW_SYSTEM preference is ignored if present (and cleared on
+    // reset); Iris never speaks in the device system voice.
 
     /** Opt-in spoken-history metadata (engine/voice/time only, never text or audio). */
     fun historyEnabled(context: Context): Boolean =
