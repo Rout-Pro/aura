@@ -449,6 +449,11 @@ object NaturalCommandExecutor {
             InternalScreen.VISUAL_HUB ->
                 "Wahan bolkar ya likhkar poochho kya dekhna hai — main tasveer " +
                     "bana kar bolte hue samjhaungi, rocket blueprint ho ya black hole."
+            InternalScreen.EXPLORE ->
+                "Wahan Your World ki aaj ki 3 picks, Awareness, Visual " +
+                    "Memories, Guided Tour, First Meeting, looks aur " +
+                    "personas, notes aur to-do, player control, floating " +
+                    "bar aur setup guides sab milenge."
             InternalScreen.WORLD_MONITOR ->
                 "Wahan duniya ki khabrein nakshay par dikhti hain — jis " +
                     "khabar mein jagah ka naam nahi, woh alag list mein " +
