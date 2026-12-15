@@ -446,6 +446,9 @@ object NaturalCommandExecutor {
      */
     private fun openInternalScreen(context: Context, screen: InternalScreen): StepOutcome {
         val detail = when (screen) {
+            InternalScreen.VISUAL_HUB ->
+                "Wahan bolkar ya likhkar poochho kya dekhna hai — main tasveer " +
+                    "bana kar bolte hue samjhaungi, rocket blueprint ho ya black hole."
             InternalScreen.WORLD_MONITOR ->
                 "Wahan duniya ki khabrein nakshay par dikhti hain — jis " +
                     "khabar mein jagah ka naam nahi, woh alag list mein " +
