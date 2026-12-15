@@ -15,7 +15,7 @@ enum class SettingsSearchTarget {
     CALL_CONTROL, REMOTE_SMS, WEB_SEARCH, NOTES, INTELLIGENCE,
     ASSISTANT_NAME, ROUTINES, GUIDED_SETUP, RESTRICTED_APPS, PRIVACY,
     IN_PAGE_ACCESS, IN_PAGE_PREFERENCES, IN_PAGE_PRIVACY, IN_PAGE_BACKUP,
-    IN_PAGE_ABOUT, API_KEYS,
+    IN_PAGE_ABOUT, API_KEYS, ORB_REACTIONS,
 }
 
 data class SettingsSearchEntry(
@@ -39,6 +39,14 @@ object SettingsSearchIndex {
                 "deepgram", "cloudflare", "sarvam", "key daalna", "key dalna",
                 "key kahan daalu", "api key kahan", "custom endpoint"),
             SettingsSearchTarget.API_KEYS,
+        ),
+        SettingsSearchEntry(
+            "orb_reactions", "Orb Reactions",
+            "Apni photo/video har reaction mein lagao, background hata kar",
+            listOf("reaction", "reactions", "orb reaction", "photo lagao", "video lagao",
+                "background remove", "background hatao", "funny photo", "love photo",
+                "shy photo", "dance video", "apni photo"),
+            SettingsSearchTarget.ORB_REACTIONS,
         ),
         SettingsSearchEntry(
             "brain", "Brain — model provider",
