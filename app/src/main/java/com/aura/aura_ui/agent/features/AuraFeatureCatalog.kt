@@ -64,6 +64,22 @@ object AuraFeatureCatalog {
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
+            "api_keys", "API Keys",
+            listOf("api key", "api keys", "model key", "moddel key", "key daalna",
+                "key kahan daalu", "api key kahan daalu", "brain key", "gemini key",
+                "groq key", "elevenlabs key", "tavily key"),
+            "Saari model aur service keys ek hi jagah: Gemini, Groq, OpenRouter, Mistral, " +
+                "OpenAI, Anthropic, DeepSeek, Cerebras, xAI, Together, Moonshot, Qwen, Z.ai, " +
+                "custom endpoint, ElevenLabs voice aur Tavily search. Har row par asal " +
+                "KEY SAVED ya NOT CONFIGURED status dikhta hai, tap karte hi wahi provider " +
+                "khul jata hai jahan key daalni hai. Keys phone par encrypted rehti hain, " +
+                "masked dikhti hain, kabhi chat mein mat bhejo. Deepgram, Cloudflare aur " +
+                "Sarvam abhi supported nahi hain — hub mein imaandaari se likha hai.",
+            "Settings → API Keys, ya Settings search mein \"api key\" / \"model\" likho, " +
+                "ya bolo \"API key kahan daalu\".",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
             "visual_hub", "Visual Hub",
             listOf("visual hub", "tasveer bana kar samjhao", "bana kar samjhao", "drawing samjhao"),
             "Bolkar ya likhkar poochho kya dekhna hai — main AI tasveer bana kar, bolte hue " +
