@@ -14,18 +14,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 // ============================================================================
-// ROMANTIC NI-NI SOUND (v28) — a soft, cute, ORIGINAL synthesized
-// "ni ni~" (two vocal-like notes generated programmatically, bundled
-// as res/raw/iris_ni_ni.ogg). It is NOT a clip from any show and not
-// a voice-actor imitation. When a romantic reaction (Love, Rose,
+// ROMANTIC NI-NI SOUND (v28) — the user's own recorded "ni ni~"
+// sound (he confirmed: "Ye mera apna record kiya sound hai"),
+// loudness-normalised and bundled as res/raw/iris_ni_ni.ogg.
+// Not a clip from any show. When a romantic reaction (Love, Rose,
 // Romantic calm, Romantic teasing) finishes, the sound plays once at
 // the end — tasteful volume, offline, never overlapping speech: it
 // is scheduled for the reaction's end, skipped during calls and
 // while muted (R2 BIG MUTE), and takes transient audio focus.
 // Settings toggle: "Romantic Ni-Ni Sound", default ON.
-// PLACEHOLDER ASSET: option 1 "soft-sweet" original synthesis.
-// The user will send his own sound file; swapping it in is a
-// one-file change — replace res/raw/iris_ni_ni.ogg only.
+// Swapping the sound later is a one-file change — replace
+// res/raw/iris_ni_ni.ogg only.
 // ============================================================================
 
 object RomanticNiNiSound {
