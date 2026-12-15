@@ -26,6 +26,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset as GeoOffset
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -175,6 +193,107 @@ fun Modifier.frostedGlass(shape: Shape = LiquidGlass.ShapePill): Modifier = this
         }
     }
     .border(1.dp, Color(0x47FFFFFF), shape)
+
+
+/**
+ * v32 dock material — Look 5 "Tinted Glow" (Gyan's pick from the 5-look
+ * preview, 2026-12-15): translucent blue-grey tinted glass
+ * (linear 155deg rgba(168,188,226,.26) -> rgba(120,140,180,.16)),
+ * 1px border rgba(255,255,255,.42), specular top edge 1.5px white .75,
+ * inner bottom white .10, soft glow rgba(150,180,240,.28).
+ *
+ * Real backdrop blur, bounded to the dock island only: the shell records
+ * the NavHost content into [backdrop] (display list; the content itself
+ * still draws directly and opaquely — no translucent full-screen layer,
+ * which is what ghosted in v24) and each island draws that layer back
+ * clipped to its pill, offset to its own position, with a 22dp blur +
+ * 165% saturation RenderEffect (preview values). Only the pill-sized
+ * clip is composited. Android < 12 has no RenderEffect: there the tint
+ * deepens into a frosted material instead of sharp see-through text.
+ */
+@Composable
+fun Modifier.dockTintedGlass(
+    shape: Shape,
+    backdrop: GraphicsLayer?,
+    backdropOrigin: () -> GeoOffset,
+): Modifier {
+    var islandPos by remember { mutableStateOf(GeoOffset.Zero) }
+    val canBlur = android.os.Build.VERSION.SDK_INT >= 31 && backdrop != null
+    return this
+        .onGloballyPositioned { islandPos = it.positionInRoot() }
+        .shadow(
+            elevation = 18.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = Color(0x4796B4F0),
+            spotColor = Color(0x4796B4F0),
+        )
+        .clip(shape)
+        .drawWithCache {
+            val tintBrush = Brush.linearGradient(
+                colors = if (canBlur) {
+                    listOf(
+                        Color(168, 188, 226).copy(alpha = 0.26f),
+                        Color(120, 140, 180).copy(alpha = 0.16f),
+                    )
+                } else {
+                    // Pre-Android-12 fallback: deeper frosted tint so
+                    // content behind never reads as sharp text.
+                    listOf(
+                        Color(90, 108, 150).copy(alpha = 0.72f),
+                        Color(52, 66, 102).copy(alpha = 0.66f),
+                    )
+                },
+                start = GeoOffset(0f, 0f),
+                end = GeoOffset(size.width, size.height),
+            )
+            val bottomSheen = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.10f)),
+                startY = size.height * 0.55f,
+                endY = size.height,
+            )
+            val pillPath = Path().apply {
+                addRoundRect(
+                    RoundRect(
+                        left = 0f, top = 0f,
+                        right = size.width, bottom = size.height,
+                        cornerRadius = CornerRadius(size.height / 2f),
+                    ),
+                )
+            }
+            onDrawBehind {
+                if (canBlur && backdrop != null) {
+                    if (backdrop.renderEffect == null) {
+                        val radius = 22.dp.toPx()
+                        backdrop.renderEffect =
+                            BlurEffect(radius, radius, TileMode.Clamp)
+                        backdrop.colorFilter = ColorFilter.colorMatrix(
+                            ColorMatrix().apply { setToSaturation(1.65f) },
+                        )
+                    }
+                    val origin = backdropOrigin()
+                    clipPath(pillPath) {
+                        translate(
+                            left = origin.x - islandPos.x,
+                            top = origin.y - islandPos.y,
+                        ) {
+                            drawLayer(backdrop)
+                        }
+                    }
+                }
+                drawRect(brush = tintBrush)
+                drawRect(brush = bottomSheen)
+                // Specular top edge (chamakti kinari): 1.5px white .75.
+                drawLine(
+                    color = Color.White.copy(alpha = 0.75f),
+                    start = GeoOffset(size.height / 2f, 0.75.dp.toPx()),
+                    end = GeoOffset(size.width - size.height / 2f, 0.75.dp.toPx()),
+                    strokeWidth = 1.5.dp.toPx(),
+                )
+            }
+        }
+        .border(1.dp, Color.White.copy(alpha = 0.42f), shape)
+}
 
 /**
  * Floating dock geometry — one place only. v23 final design (user's
