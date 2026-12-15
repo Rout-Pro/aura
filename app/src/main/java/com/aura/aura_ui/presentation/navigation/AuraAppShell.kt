@@ -427,6 +427,10 @@ fun AuraAppShell(
             composable(AuraRoutes.CHAT_HUB) {
                 com.aura.aura_ui.presentation.screens.home.IrisChatHubScreen(
                     onBack = { navController.navigateUp() },
+                    onOpenMemory = { navController.navigate(AuraRoutes.AGENT_MEMORY) },
+                    onOpenIdeas = { navController.navigate(AuraRoutes.AGENT_CREATOR_STUDIO) },
+                    onOpenTasks = { navController.navigate(AuraRoutes.AGENT_BACKGROUND_JOBS) },
+                    onOpenApps = { onSelectTab(AuraRoutes.HOME) },
                 )
             }
             composable(AuraRoutes.AGENT) {
@@ -1271,14 +1275,14 @@ private fun CapsuleTabItem(
             .background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.26f * highlightAlpha),
-                        Color.White.copy(alpha = 0.13f * highlightAlpha),
+                        Color.White.copy(alpha = 0.38f * highlightAlpha),
+                        Color.White.copy(alpha = 0.20f * highlightAlpha),
                     ),
                 ),
             )
             .border(
                 1.dp,
-                Color.White.copy(alpha = 0.24f * highlightAlpha),
+                Color.White.copy(alpha = 0.40f * highlightAlpha),
                 CircleShape,
             )
             .clickable(
@@ -1308,7 +1312,7 @@ private fun CapsuleTabItem(
             Text(
                 text = tab.label,
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 13.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 ),
                 color = tint,
