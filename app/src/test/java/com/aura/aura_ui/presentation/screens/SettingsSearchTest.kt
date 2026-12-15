@@ -38,6 +38,35 @@ class SettingsSearchTest {
         )
     }
 
+    // v29 must-pass: model/API key queries surface the API Keys hub.
+    @Test
+    fun `api key queries find api keys hub`() {
+        val queries = listOf(
+            "api key", "key", "model", "moddel", "brain", "provider",
+            "gemini", "groq", "openrouter", "mistral", "elevenlabs",
+            "tavily", "deepgram", "key daalna", "model key", "dimag",
+        )
+        for (q in queries) {
+            val results = SettingsSearchIndex.search(q)
+            assertTrue(
+                "query '$q' must surface API Keys, got $results",
+                results.any { it.target == SettingsSearchTarget.API_KEYS },
+            )
+        }
+    }
+
+    @Test
+    fun `api key top result is api keys hub`() {
+        assertEquals(
+            SettingsSearchTarget.API_KEYS,
+            SettingsSearchIndex.search("api key").first().target,
+        )
+        assertEquals(
+            SettingsSearchTarget.API_KEYS,
+            SettingsSearchIndex.search("moddel").first().target,
+        )
+    }
+
     @Test
     fun `empty query shows nothing`() {
         assertTrue(SettingsSearchIndex.search("").isEmpty())
