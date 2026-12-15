@@ -6,12 +6,15 @@ import java.util.Locale
  * Pure routing policy for Iris v21 neural TTS: given the user's mode, the language of the
  * text and what is actually available right now, decide the ordered list of engines to try.
  *
- * Rules that never bend:
- * - ONLINE mode never falls back to Piper or the system voice. If the online voice cannot
+ * Rules that never bend (v35):
+ * - The phone/device system TTS voice is NEVER used, in any mode. There is
+ *   no system engine in [TtsEngineId], so no route can contain it; when no
+ *   neural voice can speak, Iris stays silent and [TtsRoute.explanation]
+ *   tells the user to add an ElevenLabs key or download the Piper voice.
+ * - ONLINE mode never falls back to Piper. If the online voice cannot
  *   speak (no key, no network), the route is empty and [TtsRoute.explanation] says why.
  * - OFFLINE mode never uses the online voice.
- * - AUTO tries the premium online voice first, then the offline voice, then the system
- *   voice (only when the user allowed system fallback).
+ * - AUTO tries the premium online voice first, then the offline voice.
  * - Devanagari Hindi (including [SpeechLanguage.MIXED], which contains Devanagari) is never
  *   sent to an English Piper voice; it needs a Hindi Piper voice. Roman Hinglish goes to an
  *   English Piper voice, which reads Latin script intelligibly, not to a Hindi model that
@@ -33,8 +36,6 @@ data class TtsRouteInput(
      * offline voice is selected/downloaded. BCP-47 tags ("en-US", "hi-IN") are accepted.
      */
     val offlineLanguage: String?,
-    /** User allows the Android system voice as a last resort. */
-    val allowSystemFallback: Boolean,
 ) {
     /** Online voice can actually be attempted right now. */
     val onlineAvailable: Boolean get() = hasElevenLabsKey && networkOnline
@@ -66,9 +67,8 @@ object NeuralTtsRouting {
 
     /**
      * Can an offline Piper voice trained for [offlineLanguage] pronounce [language]?
-     * ElevenLabs multilingual and the system voice are not checked here: the online model
-     * covers Hindi/Hinglish/English, and system voice language support depends on the
-     * device, which routing cannot know.
+     * ElevenLabs multilingual is not checked here: the online model covers
+     * Hindi/Hinglish/English.
      */
     fun offlineLanguageMatches(language: SpeechLanguage, offlineLanguage: String?): Boolean {
         val offline = offlineLanguage?.substringBefore('-')?.lowercase() ?: return false
@@ -106,16 +106,6 @@ object NeuralTtsRouting {
             }
         }
 
-        fun skipSystem() {
-            skipped[TtsEngineId.SYSTEM] = when {
-                input.mode == TtsEngineMode.ONLINE ->
-                    "Online mode never falls back to the system voice."
-                !input.allowSystemFallback ->
-                    "System voice fallback is turned off."
-                else -> "System voice not needed."
-            }
-        }
-
         val engines = mutableListOf<TtsEngineId>()
         when (input.mode) {
             TtsEngineMode.ONLINE -> {
@@ -125,7 +115,6 @@ object NeuralTtsRouting {
                     skipOnline()
                 }
                 skipPiper()
-                skipSystem()
             }
             TtsEngineMode.OFFLINE -> {
                 skipOnline()
@@ -134,16 +123,10 @@ object NeuralTtsRouting {
                 } else {
                     skipPiper()
                 }
-                if (input.allowSystemFallback) {
-                    engines += TtsEngineId.SYSTEM
-                } else {
-                    skipSystem()
-                }
             }
             TtsEngineMode.AUTO -> {
                 if (input.onlineAvailable) engines += TtsEngineId.ELEVENLABS else skipOnline()
                 if (input.offlineAvailable) engines += TtsEngineId.PIPER else skipPiper()
-                if (input.allowSystemFallback) engines += TtsEngineId.SYSTEM else skipSystem()
             }
         }
 
@@ -161,7 +144,10 @@ object NeuralTtsRouting {
     ): String {
         if (engines.isEmpty()) {
             val reasons = skipped.values.joinToString(" ")
-            return "Iris cannot speak in ${input.mode.label} mode right now. $reasons"
+            return "Iris cannot speak in ${input.mode.label} mode right now. $reasons " +
+                "Add your ElevenLabs key in Settings \u2192 Voice, or download the " +
+                "offline Piper voice there. Iris stays silent until then \u2014 " +
+                "the device voice is never used."
         }
         val chain = engines.joinToString(", then ") { it.label }
         return when (input.mode) {
