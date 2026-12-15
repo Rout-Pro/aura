@@ -102,6 +102,11 @@ class FloatingBarService : Service() {
     private var recTimer: TextView? = null
     private var annotateBtn: TextView? = null
     private var params: WindowManager.LayoutParams? = null
+    // v34 FF overlay bar (landscape over game, bottom-left).
+    private var ffRoot: LinearLayout? = null
+    private var ffInput: EditText? = null
+    private var ffMinimized: Boolean = false
+    private var ffTts: com.aura.aura_ui.audio.AuraTTSManager? = null
     private var mode: PodMode = PodMode.COMPACT
     private var replyingTo: String = ""
     private var barWidthPx: Int = 0
@@ -134,6 +139,14 @@ class FloatingBarService : Service() {
             val inCall = audio?.mode == AudioManager.MODE_IN_CALL ||
                 audio?.mode == AudioManager.MODE_IN_COMMUNICATION
             rootView?.visibility = if (inCall) View.GONE else View.VISIBLE
+            // FF bar shows only while FF Mode is active.
+            ffRoot?.visibility = if (!inCall &&
+                com.aura.aura_ui.gaming.FfMode.enabled.value
+            ) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
             val caption = VoiceStatusRegistry.caption.value
             captionView?.apply {
                 text = caption
@@ -193,6 +206,10 @@ class FloatingBarService : Service() {
         // v33: the share frame never outlives the floating bar.
         ScreenShareSession.stop(this)
         rootView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        ffRoot?.let { view -> runCatching { windowManager?.removeView(view) } }
+        ffRoot = null
+        runCatching { ffTts?.stop() }
+        runCatching { ffTts?.release() }
         rootView = null
         super.onDestroy()
     }
@@ -486,8 +503,155 @@ class FloatingBarService : Service() {
 
         wm.addView(root, layoutParams)
         rootView = root
+        runCatching { showFfBar(wm) }
         handler.post(tick)
     }
+
+    /**
+     * v34 FF overlay bar — exactly as Gyan's video: Free Fire lobby
+     * landscape, dark pill bottom-left over the game, X left,
+     * "Ask anything" text field, Iris logo circle right. Tap field
+     * -> keyboard; send/enter/logo speaks the typed line immediately
+     * in Iris's Lovely Sweet voice and clears. X minimises to the
+     * logo circle; tap logo reopens. Shown only while FF Mode is
+     * active ("FF mode active" shows, "FF mode band" hides).
+     * Honest limit: Android cannot inject TTS into the game's mic;
+     * voice plays on the speaker (game mic picks it up if speaker
+     * is on) — labelled in R2 Companion settings.
+     */
+    private fun showFfBar(wm: WindowManager) {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(28).toFloat()
+                setColor(Color.argb(235, 28, 28, 34))
+                setStroke(1, Color.argb(70, 255, 255, 255))
+            }
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            elevation = dp(8).toFloat()
+        }
+        val closeBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_close)
+            setColorFilter(Color.WHITE)
+            background = circleBg(Color.argb(40, 255, 255, 255))
+            contentDescription = "Minimise FF bar"
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+        }
+        val input = EditText(this).apply {
+            hint = "Ask anything"
+            setHintTextColor(Color.rgb(154, 154, 163))
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            background = null
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                marginStart = dp(6)
+                marginEnd = dp(6)
+            }
+        }
+        ffInput = input
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.iris_orb_character)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = circleBg(Color.rgb(20, 20, 28))
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setOval(0, 0, view.width, view.height)
+                }
+            }
+            contentDescription = "Send to Iris"
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+        }
+        fun speakTyped() {
+            val line = input.text.toString().trim()
+            if (line.isEmpty()) return
+            input.setText("")
+            // Identity questions still get the honest answer.
+            val spoken = if (
+                com.aura.aura_ui.gaming.R2Core.isIdentityQuestion(line)
+            ) {
+                com.aura.aura_ui.gaming.R2Core.identityAnswer(
+                    com.aura.aura_ui.gaming.R2Preferences.mood(this),
+                )
+            } else {
+                line // his exact typed line, spoken at once
+            }
+            val identity = com.aura.aura_ui.voice.neural.NeuralVoiceCatalog
+                .byId(com.aura.aura_ui.gaming.R2VoiceStyle.LOVELY_SWEET.identityId)
+            val tts = ffTts ?: com.aura.aura_ui.audio.AuraTTSManager(this)
+                .also { ffTts = it }
+            VoiceStatusRegistry.set(AuraStatus.Speaking)
+            tts.speak(
+                text = spoken,
+                voiceId = identity?.offline ?: "hi-IN-PriyamvadaNeural",
+                elevenLabsVoiceId = identity?.online,
+                bypassAutoSpeak = true,
+                onComplete = { VoiceStatusRegistry.set(AuraStatus.Idle) },
+            )
+        }
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND ||
+                actionId == EditorInfo.IME_ACTION_DONE
+            ) {
+                speakTyped()
+                true
+            } else {
+                false
+            }
+        }
+        logo.setOnClickListener {
+            if (ffMinimized) {
+                ffMinimized = false
+                closeBtn.visibility = View.VISIBLE
+                input.visibility = View.VISIBLE
+                ffRoot?.layoutParams = ffParams(dp(340))
+                ffRoot?.let { runCatching { wm.updateViewLayout(it, it.layoutParams) } }
+            } else {
+                speakTyped()
+            }
+        }
+        closeBtn.setOnClickListener {
+            // X minimises to just the Iris logo circle.
+            ffMinimized = true
+            closeBtn.visibility = View.GONE
+            input.visibility = View.GONE
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE)
+                as? InputMethodManager
+            imm?.hideSoftInputFromWindow(input.windowToken, 0)
+            ffRoot?.layoutParams = ffParams(dp(56))
+            ffRoot?.let { runCatching { wm.updateViewLayout(it, it.layoutParams) } }
+        }
+        bar.addView(closeBtn)
+        bar.addView(input)
+        bar.addView(logo)
+        ffRoot = bar
+        bar.visibility = if (com.aura.aura_ui.gaming.FfMode.enabled.value) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+        wm.addView(bar, ffParams(dp(340)))
+    }
+
+    private fun ffParams(widthPx: Int): WindowManager.LayoutParams =
+        WindowManager.LayoutParams(
+            widthPx,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.START
+            x = dp(16)
+            y = dp(16)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
+        }
 
     private fun setMode(next: PodMode) {
         val wasExpanded = podIsExpanded(mode)
