@@ -432,7 +432,9 @@ fun R2CompanionScreen(onBack: () -> Unit) {
                         "Bolo \"FF mode active\" — doston ki baat ka casual " +
                             "Hinglish gaming jawab, aur neeche text bar mein " +
                             "jo likhoge wahi line turant bolegi. \"FF mode " +
-                            "band\" se band.",
+                            "band\" se band. Note: awaaz speaker par bajegi — Android " +
+                            "game ke mic mein seedha awaaz nahi bhej sakta; " +
+                            "speaker on rakho to game mic pakad lega.",
                         fontSize = 11.sp, color = LiquidGlass.InkDim,
                     )
                 }
