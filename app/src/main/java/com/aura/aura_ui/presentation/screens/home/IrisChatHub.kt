@@ -284,7 +284,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         .map { BrainChatTurn(if (it.fromUser) "user" else "assistant", it.text) }
 
     // v28 Think Deeper (Explore toggle): longer step-by-step reasoning.
-    private fun thinkDeeperInstruction(): String {
+    fun thinkDeeperInstruction(): String {
         val on = runCatching {
             context.getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
                 .getBoolean("think_deeper", false)
@@ -299,7 +299,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
     }
 
     // v28 custom persona (Explore): style only; safety/honesty rules stay.
-    private fun customPersonaInstruction(): String {
+    fun customPersonaInstruction(): String {
         val prefs = runCatching {
             context.getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
         }.getOrNull() ?: return ""
