@@ -563,7 +563,12 @@ fun IrisChatHubScreen(
             "send photos, files and voice notes here, and open the video editor from here. " +
             "If the user uses abusive or foul language, stay completely calm, never " +
             "abuse back, and gently ask them to speak respectfully while still helping." +
-            thinkDeeperInstruction() + customPersonaInstruction()
+            thinkDeeperInstruction() + customPersonaInstruction() +
+            if (com.aura.aura_ui.gaming.FfMode.isEnabled(context)) {
+                com.aura.aura_ui.gaming.FfMode.styleInstruction()
+            } else {
+                ""
+            }
 
     fun noBrainReply(): String = when (style) {
         PersonaStyle.GF ->
