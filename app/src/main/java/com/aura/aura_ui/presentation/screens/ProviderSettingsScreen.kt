@@ -84,6 +84,7 @@ private const val TAG = "ProviderSettings"
 @Composable
 fun ProviderSettingsScreen(
     onNavigateBack: () -> Unit,
+    initialEndpointId: String? = null,
     onOpenTrustedDevices: () -> Unit = {},
     onOpenRestrictedApps: () -> Unit = {},
     onOpenActivityLog: () -> Unit = {},
@@ -100,7 +101,8 @@ fun ProviderSettingsScreen(
 
     var allEndpoints by remember { mutableStateOf(customStore.allEndpoints()) }
     var endpoint by remember {
-        val id = keyStore.getSelectedEndpointId()
+        // v29 API Keys hub preselects the tapped provider.
+        val id = initialEndpointId ?: keyStore.getSelectedEndpointId()
         mutableStateOf(allEndpoints.firstOrNull { it.id == id } ?: allEndpoints.first())
     }
     var keyText by remember { mutableStateOf(keyStore.getKey(endpoint.id).orEmpty()) }
