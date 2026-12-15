@@ -609,8 +609,14 @@ fun IrisChatHubScreen(
         val text = input.trim()
         if (text.isEmpty() || thinking) return
         input = ""
-        val next = append(ChatMsg(System.nanoTime(), true, text))
-        askBrain(text, base = next)
+        append(ChatMsg(System.nanoTime(), true, text))
+        // v34: "naughty suna do" plays his slot audio, no brain needed.
+        if (com.aura.aura_ui.voice.NaughtySoundSlots.isNaughtyCommand(text)) {
+            append(ChatMsg(System.nanoTime(), false,
+                com.aura.aura_ui.voice.NaughtySoundSlots.handleCommand()))
+            return
+        }
+        askBrain(text, base = messages)
     }
 
     // v30 pod send: real brain chat, then the reply is spoken for real
@@ -649,6 +655,11 @@ fun IrisChatHubScreen(
         if (clean.isEmpty() || thinking) return
         podReplyingTo = clean
         val next = append(ChatMsg(System.nanoTime(), true, clean))
+        if (com.aura.aura_ui.voice.NaughtySoundSlots.isNaughtyCommand(clean)) {
+            append(ChatMsg(System.nanoTime(), false,
+                com.aura.aura_ui.voice.NaughtySoundSlots.handleCommand()))
+            return
+        }
         askBrain(clean, base = next) { reply -> speakPodReply(reply) }
     }
 
