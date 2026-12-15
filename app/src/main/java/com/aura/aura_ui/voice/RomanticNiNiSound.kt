@@ -23,6 +23,9 @@ import kotlinx.coroutines.flow.asStateFlow
 // is scheduled for the reaction's end, skipped during calls and
 // while muted (R2 BIG MUTE), and takes transient audio focus.
 // Settings toggle: "Romantic Ni-Ni Sound", default ON.
+// PLACEHOLDER ASSET: option 1 "soft-sweet" original synthesis.
+// The user will send his own sound file; swapping it in is a
+// one-file change — replace res/raw/iris_ni_ni.ogg only.
 // ============================================================================
 
 object RomanticNiNiSound {
