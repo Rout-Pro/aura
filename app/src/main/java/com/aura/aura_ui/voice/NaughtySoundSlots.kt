@@ -158,7 +158,7 @@ object NaughtySoundSlots {
         PlayResult.NO_AUDIO ->
             "Abhi koi naughty audio lagayi nahi hai — Settings → Orb " +
                 "Reactions → Naughty Sound Slots mein apni audio file " +
-                "lagao, phir "naughty suna do" bolna."
+                "lagao, phir naughty suna do bolna."
         PlayResult.DISABLED ->
             "Naughty Sound Slots band hain — Settings → Orb Reactions " +
                 "mein on kar do."
