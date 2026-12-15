@@ -47,6 +47,11 @@ object FeatureCommands {
         // be claimed as a persona or a theme change.
         com.aura.aura_ui.presence.persona.PersonaVoiceCommands.tryHandle(app, goal)
             ?.let { return it }
+        // v34: "naughty suna do" plays his assigned slot audio.
+        if (com.aura.aura_ui.voice.NaughtySoundSlots.isNaughtyCommand(goal)) {
+            status("Playing naughty sound")
+            return com.aura.aura_ui.voice.NaughtySoundSlots.handleCommand()
+        }
         // v29: "API key kahan daalu" / "api keys kholo" opens the hub.
         if (isApiKeysCommand(goal)) {
             status("Opening API Keys")
