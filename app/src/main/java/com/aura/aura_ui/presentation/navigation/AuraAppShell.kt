@@ -1136,8 +1136,9 @@ private fun CapsuleTabs(
     val flexSpec = if (reducedMotion) {
         androidx.compose.animation.core.snap()
     } else {
-        // ~0.42s soft cubic-like spring, gentle settle, no bounce clip.
-        spring<Float>(dampingRatio = 0.86f, stiffness = 175f)
+        // v31 fluid: sliding liquid-glass indicator stretch + spring
+        // overshoot on tab switch (layout/design unchanged).
+        spring<Float>(dampingRatio = 0.72f, stiffness = 210f)
     }
     val flexes = bottomTabs.map { tab ->
         val flex by animateFloatAsState(
