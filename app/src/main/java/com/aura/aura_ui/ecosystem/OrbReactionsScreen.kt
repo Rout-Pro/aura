@@ -123,6 +123,34 @@ fun OrbReactionsScreen(onBack: () -> Unit) {
         }
     }
 
+    var naughtySlotNames by remember { mutableStateOf<List<String?>>(emptyList()) }
+    var pendingNaughtySlot by remember { mutableStateOf<Int?>(null) }
+    val naughtyEnabled by com.aura.aura_ui.voice.NaughtySoundSlots.enabled
+        .collectAsState()
+    fun refreshNaughtySlots() {
+        naughtySlotNames =
+            (0 until com.aura.aura_ui.voice.NaughtySoundSlots.SLOT_COUNT)
+                .map { com.aura.aura_ui.voice.NaughtySoundSlots.slotName(context, it) }
+    }
+    LaunchedEffect(Unit) { refreshNaughtySlots() }
+    val naughtyPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val slot = pendingNaughtySlot
+        pendingNaughtySlot = null
+        if (uri == null || slot == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                com.aura.aura_ui.voice.NaughtySoundSlots.assign(context, slot, uri)
+            }
+            status = result.fold(
+                onSuccess = { "Naughty Slot ${slot + 1} mein audio lag gaya: $it" },
+                onFailure = { "Nahi laga: ${it.message ?: "file ki dikkat"}" },
+            )
+            refreshNaughtySlots()
+        }
+    }
+
     val kinds = ReactionKind.entries.filter { it != ReactionKind.NONE }
 
     EcoScreen(
@@ -225,6 +253,71 @@ fun OrbReactionsScreen(onBack: () -> Unit) {
                                             .remove(context, slot)
                                         status = "Slot ${slot + 1} khaali kar diya."
                                         refreshSlots()
+                                    }
+                                }
+                            }
+                        }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        item {
+            EcoCard {
+                Column {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        EcoTitle("Naughty Sound Slots")
+                        Switch(
+                            checked = naughtyEnabled,
+                            onCheckedChange = { v ->
+                                com.aura.aura_ui.voice.NaughtySoundSlots
+                                    .setEnabled(context, v)
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    EcoBody(
+                        "\"Naughty suna do\" bolne ya likhne par yahan " +
+                            "lagayi hui audio bajegi — pehle Slot 1, phir " +
+                            "dobara bolne par Slot 2, phir 3... aise hi " +
+                            "order mein. Apni audio file phone se lagao; " +
+                            "files sirf isi phone par rehti hain, Backup " +
+                            "mein shamil nahi hain, aur app uninstall " +
+                            "karne se mit jayengi. Silent mode, call ya " +
+                            "BIG MUTE mein awaaz nahi bajegi.",
+                    )
+                    (0 until com.aura.aura_ui.voice.NaughtySoundSlots.SLOT_COUNT)
+                        .forEach { slot ->
+                            Spacer(Modifier.height(10.dp))
+                            EcoTitle("Slot ${slot + 1}")
+                            EcoBody(
+                                naughtySlotNames.getOrNull(slot)
+                                    ?: "Khaali hai — audio lagao",
+                                dim = true,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                EcoButton("Assign Audio") {
+                                    pendingNaughtySlot = slot
+                                    naughtyPicker.launch(arrayOf("audio/*"))
+                                }
+                                if (naughtySlotNames.getOrNull(slot) != null) {
+                                    EcoButton("Test") {
+                                        val played = com.aura.aura_ui.voice
+                                            .NaughtySoundSlots.test(context, slot)
+                                        if (!played) {
+                                            status = "Awaaz nahi baji — silent " +
+                                                "mode, call ya BIG MUTE check karo."
+                                        }
+                                    }
+                                    EcoButton("Remove") {
+                                        com.aura.aura_ui.voice.NaughtySoundSlots
+                                            .remove(context, slot)
+                                        status = "Naughty Slot ${slot + 1} khaali kar diya."
+                                        refreshNaughtySlots()
                                     }
                                 }
                             }
