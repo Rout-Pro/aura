@@ -483,7 +483,7 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Favorite,
                 title = "Romantic Ni-Ni Sound",
-                subtitle = "A soft original \"ni ni~\" sound at the end of romantic reactions.",
+                subtitle = "A soft \"ni ni~\" sound at the end of romantic reactions.",
                 trailing = {
                     val niNiEnabled by com.aura.aura_ui.voice.RomanticNiNiSound.enabled
                         .collectAsStateWithLifecycle()
