@@ -496,7 +496,23 @@ fun IrisOrbCharacter(
 
         // ── Normal: approved character girl. Funny chat: the dancing
         // morphing chibi reaction takes her place for a few seconds. ──
-        if (faceReaction) {
+        // v29 Reaction Media: Gyan's assigned photo/video wins over the
+        // Canvas reaction, shown STATIC inside the globe (photo na hile).
+        val assignedMedia = remember(reactionKind) {
+            if (reactionKind == ReactionKind.NONE) {
+                null
+            } else {
+                ReactionMediaStore.get(orbContext, reactionKind)
+            }
+        }
+        if (assignedMedia != null) {
+            Box(
+                modifier = Modifier.size(size),
+                contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) {
+                ReactionMediaView(assignment = assignedMedia, size = size * 0.84f)
+            }
+        } else if (faceReaction) {
             // v27 + v28 reaction faces (love, cool, shock, annoyed,
             // rose, shy, cry and the 21 v28 moods) — one dispatch.
             Canvas(
