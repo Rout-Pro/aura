@@ -344,6 +344,13 @@
                 android:value="voice_assistant_live_activity" />
         </service>
         
+        <!-- Floating bar (v28): draggable frosted bar over other apps,
+             started only from Explore after overlay permission. -->
+        <service
+            android:name=".overlay.FloatingBarService"
+            android:enabled="true"
+            android:exported="false" />
+
         <!-- Quick Settings tile ("Aura — Baat karo"): tap starts a voice
              session, tap again while active ends it. ACTIVE_TILE so the
              system binds us for state updates when the panel opens. -->
