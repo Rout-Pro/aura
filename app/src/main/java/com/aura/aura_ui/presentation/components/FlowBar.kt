@@ -65,14 +65,16 @@ internal fun flowColors(state: FlowBarState): Pair<Color, Color> = when (state) 
  * grows with the real voice [level] (0..1). Pure and unit-tested.
  */
 internal fun flowAmplitudePx(state: FlowBarState, level: Float, heightPx: Float): Float {
+    // Ditto to the approved preview: a thin luminous wave hugging the
+    // bottom inner edge, swelling only with real voice level.
     val base = when (state) {
-        FlowBarState.IDLE -> 0.10f
-        FlowBarState.THINKING -> 0.14f
-        FlowBarState.ACTING -> 0.16f
-        FlowBarState.LISTENING, FlowBarState.SPEAKING -> 0.16f
+        FlowBarState.IDLE -> 0.07f
+        FlowBarState.THINKING -> 0.10f
+        FlowBarState.ACTING -> 0.11f
+        FlowBarState.LISTENING, FlowBarState.SPEAKING -> 0.11f
     }
-    val voice = level.coerceIn(0f, 1f) * 0.34f
-    return heightPx * (base + voice).coerceAtMost(0.55f)
+    val voice = level.coerceIn(0f, 1f) * 0.26f
+    return heightPx * (base + voice).coerceAtMost(0.42f)
 }
 
 /** Brightness of the crest line: calm at idle, alive with voice. */
