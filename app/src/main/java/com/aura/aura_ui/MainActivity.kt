@@ -689,6 +689,24 @@ class MainActivity : FragmentActivity() {
                 showSettingsUI()
                 true
             }
+            "chat_hub" -> {
+                showingSettings = true
+                com.aura.aura_ui.overlay.AuraOverlayService.temporarilyHide(this)
+                showAppShell(
+                    startDestination = AuraRoutes.HOME,
+                    deepRoute = AuraRoutes.CHAT_HUB,
+                )
+                true
+            }
+            "api_keys" -> {
+                showingSettings = true
+                com.aura.aura_ui.overlay.AuraOverlayService.temporarilyHide(this)
+                showAppShell(
+                    startDestination = AuraRoutes.SETTINGS,
+                    deepRoute = AuraRoutes.SETTINGS_API_KEYS,
+                )
+                true
+            }
             "remote_sms" -> {
                 Log.d(TAG, "Remote SMS shortcut")
                 showingSettings = true
