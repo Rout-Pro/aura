@@ -180,6 +180,7 @@
             android:theme="@style/Theme.Aura.Splash"
             android:excludeFromRecents="false"
             android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
             android:showWhenLocked="true"
             android:turnScreenOn="true">
             <intent-filter>
