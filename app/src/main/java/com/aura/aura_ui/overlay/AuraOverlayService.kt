@@ -568,7 +568,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var sttActive = false
 
     // Voice output. The agent's final answer is spoken via AuraTTSManager's voice order:
-    // ElevenLabs (opt-in), then on-device Piper, system voice only as last fallback.
+    // ElevenLabs (opt-in), then offline Piper. Device voice is never used (v35).
     // Explicit Lazy so cleanup can release the engine only if it was ever started.
     private val ttsManagerLazy = lazy { AuraTTSManager(applicationContext) }
     private val ttsManager get() = ttsManagerLazy.value
