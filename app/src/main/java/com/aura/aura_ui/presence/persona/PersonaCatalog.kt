@@ -8,7 +8,7 @@ import com.aura.aura_ui.agent.conversation.PersonaStyle
  * from here so a persona's name, accent and voice feel can never disagree
  * between surfaces. Pure data (ARGB as Long) so it unit-tests without Android.
  *
- * [voiceRateFactor] / [voicePitchFactor] shape the system TTS voice only
+ * [voiceRateFactor] shapes neural speaking pace; [voicePitchFactor] is legacy
  * (the fallback engine); Gemini Live and ElevenLabs keep the voice the user
  * picked in Settings → Voice. [suggestedVoiceProfile] is a hint shown in
  * Settings, never applied behind the user's back.
