@@ -47,6 +47,28 @@ object FeatureCommands {
         // be claimed as a persona or a theme change.
         com.aura.aura_ui.presence.persona.PersonaVoiceCommands.tryHandle(app, goal)
             ?.let { return it }
+        // v29: "API key kahan daalu" / "api keys kholo" opens the hub.
+        if (isApiKeysCommand(goal)) {
+            status("Opening API Keys")
+            val opened = runCatching {
+                app.startActivity(
+                    android.content.Intent(app, com.aura.aura_ui.MainActivity::class.java)
+                        .addFlags(
+                            android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                                android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                        )
+                        .putExtra("shortcut", "api_keys"),
+                )
+                true
+            }.getOrDefault(false)
+            return if (opened) {
+                "API Keys khol diya, Boss — jo provider chahiye uspar tap karo, " +
+                    "key daalne ki jagah wahi khulegi. Key kabhi chat mein mat bhejna."
+            } else {
+                "Boss, API Keys yahan hai: Settings → API Keys. Wahan har provider " +
+                    "par tap karke key daal sakte ho."
+            }
+        }
         return when (val query = FeatureQueryParser.parse(goal)) {
             FeatureQuery.None -> null
             FeatureQuery.ListAll -> {
@@ -449,6 +471,20 @@ object FeatureCommands {
         } else {
             ""
         }
+
+    /** Pure matcher for the API Keys voice command; unit-tested. */
+    internal fun isApiKeysCommand(goal: String): Boolean {
+        val g = goal.lowercase()
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if ("api key" in g || "api keys" in g || "model key" in g || "moddel key" in g) {
+            return listOf(
+                "kahan", "kholo", "khol", "daalu", "dalna", "daalna", "open", "dikhao",
+            ).any { it in g } || g == "api key" || g == "api keys"
+        }
+        return g in listOf("key kahan daalu", "keys kholo", "key kholo")
+    }
 
     /**
      * Called when AURA comes back to the foreground (MainActivity ON_RESUME,
