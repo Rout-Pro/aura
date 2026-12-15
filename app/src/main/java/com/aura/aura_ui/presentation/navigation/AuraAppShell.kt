@@ -136,6 +136,7 @@ import com.aura.aura_ui.intelligence.IntelligenceDashboardScreen
 import com.aura.aura_ui.ecosystem.AgentNetworkScreen
 import com.aura.aura_ui.ecosystem.CommandCenterScreen
 import com.aura.aura_ui.ecosystem.CreatorStudioScreen
+import com.aura.aura_ui.ecosystem.ExploreHubScreen
 import com.aura.aura_ui.ecosystem.VisualHubScreen
 import com.aura.aura_ui.ecosystem.DeviceIntelligenceScreen
 import com.aura.aura_ui.marketplace.MarketplaceScreen
@@ -194,6 +195,7 @@ object AuraRoutes {
     const val AGENT_KNOWLEDGE_HUB = "agent/knowledge_hub"
     const val AGENT_CREATOR_STUDIO = "agent/creator_studio"
     const val AGENT_VISUAL_HUB = "agent/visual_hub"
+    const val AGENT_EXPLORE = "agent/explore"
     const val AGENT_WEB_RESEARCH = "agent/web_research"
     const val AGENT_MODEL_MANAGER = "agent/model_manager"
     const val AGENT_WORKFLOW_BUILDER = "agent/workflow_builder"
@@ -433,6 +435,7 @@ fun AuraAppShell(
                     },
                     onOpenVideoEdit = { VideoEditActivity.open(shellContext) },
                     onOpenVisualHub = { navController.navigate(AuraRoutes.AGENT_VISUAL_HUB) },
+                    onOpenExplore = { navController.navigate(AuraRoutes.AGENT_EXPLORE) },
                 )
             }
             composable(AuraRoutes.ACTIVITY) {
@@ -609,6 +612,12 @@ fun AuraAppShell(
             }
             composable(AuraRoutes.AGENT_VISUAL_HUB) {
                 VisualHubScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_EXPLORE) {
+                ExploreHubScreen(
+                    onBack = { navController.navigateUp() },
+                    onOpenChat = { navController.navigate(AuraRoutes.CHAT_HUB) },
+                )
             }
             composable(AuraRoutes.AGENT_WEB_RESEARCH) {
                 WebResearchScreen(
