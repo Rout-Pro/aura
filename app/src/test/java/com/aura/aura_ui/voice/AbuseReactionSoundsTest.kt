@@ -37,3 +37,14 @@ class AbuseReactionSoundsTest {
         assertNull(AbuseReactionSounds.nextSlot(emptyList(), 0, 0L, 0L))
     }
 }
+
+class NaughtySoundSlotsTest {
+    @org.junit.Test
+    fun `naughty command detector`() {
+        org.junit.Assert.assertTrue(NaughtySoundSlots.isNaughtyCommand("naughty suna do"))
+        org.junit.Assert.assertTrue(NaughtySoundSlots.isNaughtyCommand("Naughty wala chalao"))
+        org.junit.Assert.assertTrue(NaughtySoundSlots.isNaughtyCommand("naughty sunao"))
+        org.junit.Assert.assertFalse(NaughtySoundSlots.isNaughtyCommand("naughty girl"))
+        org.junit.Assert.assertFalse(NaughtySoundSlots.isNaughtyCommand("gaana suna do"))
+    }
+}
