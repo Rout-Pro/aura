@@ -15,7 +15,7 @@ enum class SettingsSearchTarget {
     CALL_CONTROL, REMOTE_SMS, WEB_SEARCH, NOTES, INTELLIGENCE,
     ASSISTANT_NAME, ROUTINES, GUIDED_SETUP, RESTRICTED_APPS, PRIVACY,
     IN_PAGE_ACCESS, IN_PAGE_PREFERENCES, IN_PAGE_PRIVACY, IN_PAGE_BACKUP,
-    IN_PAGE_ABOUT,
+    IN_PAGE_ABOUT, API_KEYS,
 }
 
 data class SettingsSearchEntry(
@@ -29,6 +29,24 @@ data class SettingsSearchEntry(
 object SettingsSearchIndex {
 
     val entries: List<SettingsSearchEntry> = listOf(
+        SettingsSearchEntry(
+            "api_keys", "API Keys",
+            "Model keys yahan daalo — Gemini, Groq, OpenRouter, ElevenLabs, Tavily, sab ek jagah",
+            listOf("api key", "api keys", "key", "keys", "model", "moddel", "model key",
+                "brain", "dimag", "provider", "gemini", "groq", "openrouter", "mistral",
+                "openai", "anthropic", "claude", "deepseek", "cerebras", "xai", "grok",
+                "together", "moonshot", "kimi", "qwen", "zai", "elevenlabs", "tavily",
+                "deepgram", "cloudflare", "sarvam", "key daalna", "key dalna",
+                "key kahan daalu", "api key kahan", "custom endpoint"),
+            SettingsSearchTarget.API_KEYS,
+        ),
+        SettingsSearchEntry(
+            "brain", "Brain — model provider",
+            "Model chuno aur uski API key daalo",
+            listOf("brain", "dimag", "model", "moddel", "provider", "gemini key",
+                "groq key", "model key"),
+            SettingsSearchTarget.API_KEYS,
+        ),
         SettingsSearchEntry(
             "permissions", "Check Permissions",
             "Microphone, accessibility, overlay — what is ON or OFF",
