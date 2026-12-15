@@ -110,7 +110,13 @@ import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
 import com.aura.aura_ui.presentation.components.ambientGlow
 import com.aura.aura_ui.presentation.components.DockGeometry
-import com.aura.aura_ui.presentation.components.frostedGlass
+import com.aura.aura_ui.presentation.components.dockTintedGlass
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import com.aura.aura_ui.presentation.components.rememberTapGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -338,6 +344,13 @@ fun AuraAppShell(
                     navController.navigate(route) { launchSingleTop = true }
                 }
             }
+    // v32 dock backdrop: NavHost content is recorded into this layer
+    // (display list only) so the dock islands can draw it back blurred
+    // inside their pill clip (Look 5 tinted glass). Content itself
+    // draws directly/opaque — no translucent full-screen layer (v24
+    // ghosting). Recording pauses on Chat Hub, where the dock hides.
+    val dockBackdrop = rememberGraphicsLayer()
+    var navOrigin by remember { mutableStateOf(Offset.Zero) }
     Box(Modifier.fillMaxSize().ambientGlow()) {
     // Floating dock (preview v2): the capsule OVERLAYS the content instead
     // of reserving a Scaffold bottom bar, so screens scroll behind its
@@ -375,7 +388,14 @@ fun AuraAppShell(
             startDestination = startDestination,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .onGloballyPositioned { navOrigin = it.positionInRoot() }
+                .drawWithContent {
+                    if (currentRoute != AuraRoutes.CHAT_HUB) {
+                        dockBackdrop.record { this@drawWithContent.drawContent() }
+                    }
+                    drawContent()
+                },
             // Instant swap, no fade (v16): the old 140ms fadeIn started the
             // incoming screen at alpha 0 over the near-black ambient
             // backdrop, so every tab switch flashed through a dim/black
@@ -839,6 +859,8 @@ fun AuraAppShell(
             scheme = scheme,
             onSelect = onSelectTab,
             onBack = onCapsuleBack,
+            backdrop = dockBackdrop,
+            backdropOrigin = { navOrigin },
         )
     }
     }
@@ -958,9 +980,9 @@ private fun titleFor(route: String?): String =
  * left pill shrinks. Spring ~0.42s, label slides/fades in, and widths
  * are normalised by DockGeometry so nothing ever clips.
  *
- * Material: honest frosted glass (near-opaque base + inset highlight +
- * hairline border + drop shadow), not a live backdrop blur — blur
- * would re-rasterise scrolling content and bring back lag/ghosting.
+ * Material (v32, Look 5 Tinted Glow — Gyan's pick): translucent
+ * tinted glass with real backdrop blur bounded to each island's pill
+ * clip; design/shape/icons/labels unchanged, no gradient blob.
  * On subpages the left island morphs into ‹ back · title and the right
  * island stays as the Settings shortcut.
  */
@@ -971,6 +993,8 @@ private fun MonoBottomBar(
     scheme: MonoScheme,
     onSelect: (String) -> Unit,
     onBack: () -> Unit,
+    backdrop: GraphicsLayer? = null,
+    backdropOrigin: () -> Offset = { Offset.Zero },
 ) {
     val capsule = com.aura.aura_ui.ui.theme.Capsule.scheme()
     val isTabLevel = currentRoute == null || bottomTabs.any { it.route == currentRoute }
@@ -991,13 +1015,15 @@ private fun MonoBottomBar(
             label = "dockMode",
         ) { tabLevel ->
             if (tabLevel) {
-                CapsuleTabs(currentRoute = currentRoute, capsule = capsule, onSelect = onSelect)
+                CapsuleTabs(currentRoute = currentRoute, capsule = capsule, onSelect = onSelect, backdrop = backdrop, backdropOrigin = backdropOrigin)
             } else {
                 CapsuleContext(
                     title = titleFor(currentRoute),
                     capsule = capsule,
                     onBack = onBack,
                     onOpenSettings = { onSelect(AuraRoutes.SETTINGS) },
+                    backdrop = backdrop,
+                    backdropOrigin = backdropOrigin,
                 )
             }
         }
@@ -1008,15 +1034,17 @@ private fun MonoBottomBar(
 @Composable
 private fun DockIsland(
     modifier: Modifier = Modifier,
+    backdrop: GraphicsLayer? = null,
+    backdropOrigin: () -> Offset = { Offset.Zero },
     content: @Composable () -> Unit,
 ) {
     Surface(
         shape = CircleShape,
         color = Color.Transparent,
-        shadowElevation = 18.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .height(DockGeometry.Height)
-            .frostedGlass(CircleShape),
+            .dockTintedGlass(CircleShape, backdrop, backdropOrigin),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Box(
@@ -1034,6 +1062,8 @@ private fun CapsuleContext(
     capsule: com.aura.aura_ui.ui.theme.CapsuleScheme,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    backdrop: GraphicsLayer? = null,
+    backdropOrigin: () -> Offset = { Offset.Zero },
 ) {
     val haptic = rememberHapticFeedback()
     // Two fast taps used to pop two screens (navigateUp twice before the
@@ -1046,7 +1076,7 @@ private fun CapsuleContext(
             .spacedBy(DockGeometry.IslandGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DockIsland(modifier = Modifier.weight(1f)) {
+        DockIsland(modifier = Modifier.weight(1f), backdrop = backdrop, backdropOrigin = backdropOrigin) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1090,7 +1120,7 @@ private fun CapsuleContext(
                 )
             }
         }
-        DockIsland(modifier = Modifier.width(DockGeometry.Height)) {
+        DockIsland(modifier = Modifier.width(DockGeometry.Height), backdrop = backdrop, backdropOrigin = backdropOrigin) {
             val settingsInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
@@ -1131,6 +1161,8 @@ private fun CapsuleTabs(
     currentRoute: String?,
     capsule: com.aura.aura_ui.ui.theme.CapsuleScheme,
     onSelect: (String) -> Unit,
+    backdrop: GraphicsLayer? = null,
+    backdropOrigin: () -> Offset = { Offset.Zero },
 ) {
     val reducedMotion = rememberReducedMotion()
     val flexSpec = if (reducedMotion) {
@@ -1161,7 +1193,7 @@ private fun CapsuleTabs(
                 .spacedBy(DockGeometry.IslandGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DockIsland(modifier = Modifier.width(leftWidth.dp)) {
+            DockIsland(modifier = Modifier.width(leftWidth.dp), backdrop = backdrop, backdropOrigin = backdropOrigin) {
                 Row(modifier = Modifier.fillMaxWidth()) {
                     bottomTabs.take(3).forEachIndexed { index, tab ->
                         CapsuleTabItem(
@@ -1176,7 +1208,7 @@ private fun CapsuleTabs(
                     }
                 }
             }
-            DockIsland(modifier = Modifier.width(rightWidth.dp)) {
+            DockIsland(modifier = Modifier.width(rightWidth.dp), backdrop = backdrop, backdropOrigin = backdropOrigin) {
                 val tab = bottomTabs[3]
                 CapsuleTabItem(
                     tab = tab,
