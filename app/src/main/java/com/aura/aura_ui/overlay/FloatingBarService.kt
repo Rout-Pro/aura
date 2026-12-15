@@ -126,7 +126,8 @@ class FloatingBarService : Service() {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windowManager = wm
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val screenW = resources.displayMetrics.widthPixels
+        val screenW = com.aura.aura_ui.accessibility.ScreenGeometry.realSizePx(this).first
+            .takeIf { it > 0 } ?: dp(360)
         val barW = (screenW * 0.92f).toInt()
 
         val root = LinearLayout(this).apply {
