@@ -22,7 +22,9 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.view.Choreographer
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -62,14 +64,21 @@ import com.aura.aura_ui.services.VoiceStatusRegistry
 import com.aura.aura_ui.voice.RomanticNiNiSound
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 
 // ============================================================================
-// FLOATING BAR (v31 Iris Live pod) — the approved floating-pod design over
-// other apps, drawn originally with Views/Canvas (same state logic as the
-// Chat Hub Compose pod): compact dark pill (+ · video · "Ask Iris..." ·
-// 48dp state-tint mic · X, ~92% width, 64dp) with liquid plasma ribbons
-// along the bottom, springing up into the seven state faces — Listening
+// FLOATING BAR (v35 Plasma Core) — Look 6 from Gyan's 10-look preview
+// (2026-12-16: "Plasma core acha hai. Bas uske andar jo animation hai
+// ushe ache tarah kro. Or usme jo Mic button hai acha icon Krna. Or
+// ultra Polished"): deep green-black #0D1F18 pill, mint #D9FFEC text,
+// emerald #10B981 mic, border rgba(52,255,170,.35), drifting plasma
+// core glow + fluid liquid ribbons inside, drawn originally with
+// Views/Canvas (same state logic as the Chat Hub Compose pod):
+// compact pill (+ · video · "Ask Iris..." · 44dp state-tint mic with
+// a proper vector icon · X, ~92% width, 60dp bar row) springing up
+// into the seven state faces — Listening
 // (cyan sonar), Thinking (magenta), Speaking (amber), Pause (frosted),
 // Screen Share (green, LIVE REC timer, annotate drawing, neon frame),
 // Camera Vision (pink; preview itself opens in Camera Vision — an
@@ -97,6 +106,7 @@ class FloatingBarService : Service() {
     private var plusBtn: ImageButton? = null
     private var videoBtn: ImageButton? = null
     private var micBtn: ImageButton? = null
+    private var micRing: MicRingView? = null
     private var micSlash: View? = null
     private var inputField: EditText? = null
     private var recTimer: TextView? = null
@@ -169,8 +179,14 @@ class FloatingBarService : Service() {
             barLabel?.text = podBarLabel(mode, phase(), muted)
             micSlash?.visibility = if (muted) View.VISIBLE else View.GONE
             micBtn?.background = circleBg(
-                if (muted) Color.rgb(77, 85, 102) else stateColor(state),
+                if (muted) Color.rgb(71, 85, 79) else stateColor(state),
+                Color.argb(120, 217, 255, 236),
             )
+            micRing?.apply {
+                ringColor = stateColor(state)
+                level = VoiceStatusRegistry.audioLevel.value
+                active = mode == PodMode.VOICE && !muted
+            }
             // Voice face follows the real session: rebuild when it changes.
             if (mode == PodMode.VOICE) {
                 val face = "${phase()}-$muted"
@@ -217,7 +233,8 @@ class FloatingBarService : Service() {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun stateColor(state: PodLiveState): Int = when (state) {
-        PodLiveState.IDLE -> Color.rgb(47, 123, 255)
+        // Plasma Core idle is emerald (preview orb #10B981), not blue.
+        PodLiveState.IDLE -> Color.rgb(16, 185, 129)
         PodLiveState.LISTENING -> Color.rgb(0, 213, 232)
         PodLiveState.THINKING -> Color.rgb(217, 70, 239)
         PodLiveState.SPEAKING -> Color.rgb(245, 158, 11)
@@ -226,10 +243,12 @@ class FloatingBarService : Service() {
         PodLiveState.CAMERA -> Color.rgb(244, 63, 94)
     }
 
-    private fun circleBg(color: Int): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(color)
-    }
+    private fun circleBg(color: Int, stroke: Int = Color.TRANSPARENT): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+            if (stroke != Color.TRANSPARENT) setStroke(dp(1), stroke)
+        }
 
     private fun pillBg(color: Int, stroke: Int = Color.argb(61, 255, 255, 255)): GradientDrawable =
         GradientDrawable().apply {
@@ -242,38 +261,69 @@ class FloatingBarService : Service() {
     private fun tileBg(tint: Int): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(16).toFloat()
-        setColor(Color.rgb(20, 27, 46))
+        setColor(Color.rgb(17, 36, 28))
         setStroke(dp(1), Color.argb(90, Color.red(tint), Color.green(tint), Color.blue(tint)))
     }
 
     private fun iconButton(
         iconRes: Int,
         desc: String,
-        sizeDp: Int = 42,
+        sizeDp: Int = 40,
+        iconDp: Int = 20,
+        tint: Boolean = true,
         onTap: () -> Unit,
     ): ImageButton =
         ImageButton(this).apply {
             setImageResource(iconRes)
             contentDescription = desc
             setBackgroundColor(Color.TRANSPARENT)
-            val pad = dp((sizeDp - 21) / 2)
+            if (tint) setColorFilter(Color.rgb(217, 255, 236))
+            // Borderless ripple over the plasma, clipped to the button.
+            val ripple = android.util.TypedValue()
+            if (theme.resolveAttribute(
+                    android.R.attr.selectableItemBackgroundBorderless, ripple, true,
+                )
+            ) {
+                foreground = getDrawable(ripple.resourceId)
+            }
+            val pad = dp((sizeDp - iconDp) / 2)
             setPadding(pad, pad, pad, pad)
             layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+            // Tactile press: quick scale-down + haptic tick, spring back.
+            // Returning false keeps the click (and drag) working as before.
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        view.animate().scaleX(0.90f).scaleY(0.90f)
+                            .setDuration(90L).start()
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                        view.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(160L)
+                            .setInterpolator(OvershootInterpolator(2.2f)).start()
+                }
+                false
+            }
             setOnClickListener { onTap() }
         }
 
     private fun refreshActiveIcons() {
+        fun activeBg(color: Int) = circleBg(
+            Color.argb(64, Color.red(color), Color.green(color), Color.blue(color)),
+            Color.argb(150, Color.red(color), Color.green(color), Color.blue(color)),
+        )
         plusBtn?.background =
-            if (mode == PodMode.TOOLS) circleBg(stateColor(liveState())) else null
+            if (mode == PodMode.TOOLS) activeBg(stateColor(liveState())) else null
         videoBtn?.background =
-            if (mode == PodMode.CAMERA) circleBg(stateColor(PodLiveState.CAMERA)) else null
+            if (mode == PodMode.CAMERA) activeBg(stateColor(PodLiveState.CAMERA)) else null
     }
 
     private fun showToast(text: String) {
         toastText?.text = text
         toastView?.apply {
             background = pillBg(
-                Color.argb(230, 13, 19, 34),
+                Color.argb(235, 13, 31, 24),
                 Color.argb(165, Color.red(stateColor(liveState())),
                     Color.green(stateColor(liveState())), Color.blue(stateColor(liveState()))),
             )
@@ -306,7 +356,7 @@ class FloatingBarService : Service() {
         toastView = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = pillBg(Color.argb(230, 13, 19, 34))
+            background = pillBg(Color.argb(235, 13, 31, 24))
             setPadding(dp(15), dp(9), dp(15), dp(9))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
@@ -320,7 +370,7 @@ class FloatingBarService : Service() {
             layoutParams = LinearLayout.LayoutParams(dp(15), dp(15))
         })
         toastText = TextView(this).apply {
-            setTextColor(Color.rgb(244, 246, 255))
+            setTextColor(Color.rgb(233, 255, 244))
             textSize = 12.5f
             maxLines = 1
             setPadding(dp(6), 0, 0, 0)
@@ -354,7 +404,7 @@ class FloatingBarService : Service() {
 
         val pod = FlowPillView(this)
         podView = pod
-        pod.layoutParams = LinearLayout.LayoutParams(barWidthPx, dp(64))
+        pod.layoutParams = LinearLayout.LayoutParams(barWidthPx, dp(62))
 
         val podColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -372,13 +422,15 @@ class FloatingBarService : Service() {
         }
         podColumn.addView(contentBox)
 
-        // Persistent bottom bar: + · video · "Ask Iris..." · mic · X
+        // Persistent bottom bar: + · video · "Ask Iris..." · mic · X.
+        // Plasma Core spacing (preview: 56px bar, 6px padding/gaps):
+        // 60dp row inside the 62dp compact pill, nothing oversized.
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), 0, dp(10), 0)
+            setPadding(dp(8), 0, dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(64),
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(60),
             )
         }
         plusBtn = iconButton(R.drawable.ic_add, "Add tools") {
@@ -391,10 +443,13 @@ class FloatingBarService : Service() {
         bar.addView(videoBtn)
         barLabel = TextView(this).apply {
             text = "Ask Iris..."
-            setTextColor(DIM)
+            setTextColor(Color.rgb(217, 255, 236))
             textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            letterSpacing = 0.01f
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(8), dp(12), dp(6), dp(12))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
@@ -409,11 +464,20 @@ class FloatingBarService : Service() {
             }
         }
         bar.addView(barLabel)
-        // Mic: 48dp state-tint circle with red mute slash overlay.
+        // Mic: 44dp emerald/state circle (preview orb size) with the new
+        // vector mic icon, a level-reactive listening ring behind it and
+        // the red mute slash overlay. 48dp wrap keeps the touch target.
         val micWrap = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
         }
-        micBtn = iconButton(R.drawable.ic_mic, "Live Voice", sizeDp = 48) {
+        micRing = MicRingView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(48), dp(48))
+        }
+        micWrap.addView(micRing)
+        micBtn = iconButton(
+            R.drawable.ic_mic_plasma, "Live Voice",
+            sizeDp = 44, iconDp = 23, tint = false,
+        ) {
             if (mode == PodMode.VOICE) {
                 setMode(PodMode.COMPACT)
             } else {
@@ -422,7 +486,12 @@ class FloatingBarService : Service() {
                 AuraOverlayService.showAndListen(this@FloatingBarService, "floating_pod")
             }
         }
-        micBtn?.layoutParams = FrameLayout.LayoutParams(dp(48), dp(48))
+        micBtn?.background = circleBg(
+            Color.rgb(16, 185, 129), Color.argb(120, 217, 255, 236),
+        )
+        micBtn?.layoutParams = FrameLayout.LayoutParams(
+            dp(44), dp(44), Gravity.CENTER,
+        )
         micWrap.addView(micBtn)
         micSlash = View(this).apply {
             background = GradientDrawable().apply {
@@ -591,6 +660,18 @@ class FloatingBarService : Service() {
                 voiceId = identity?.offline ?: "hi-IN-PriyamvadaNeural",
                 elevenLabsVoiceId = identity?.online,
                 bypassAutoSpeak = true,
+                onOutcome = { wasSpoken, _ ->
+                    if (!wasSpoken) {
+                        // No neural voice available: stay silent (device
+                        // voice is never used), put the typed line back
+                        // as text and say how to get a voice.
+                        if (input.text.isNullOrBlank()) input.setText(line)
+                        showToast(
+                            "Voice unavailable — add your ElevenLabs key " +
+                                "or download the Piper voice in Settings → Voice",
+                        )
+                    }
+                },
                 onComplete = { VoiceStatusRegistry.set(AuraStatus.Idle) },
             )
         }
@@ -669,7 +750,10 @@ class FloatingBarService : Service() {
         contentBox?.visibility = if (expanded) View.VISIBLE else View.GONE
         if (expanded) buildContent(next)
         refreshActiveIcons()
-        barLabel?.setTextColor(if (next == PodMode.COMPACT) DIM else Color.rgb(244, 246, 255))
+        barLabel?.setTextColor(
+            if (next == PodMode.COMPACT) Color.rgb(217, 255, 236)
+            else Color.rgb(233, 255, 244),
+        )
 
         // Spring the pod height between compact and the state face.
         podView?.let { pod ->
@@ -741,7 +825,7 @@ class FloatingBarService : Service() {
                     if (state == active) {
                         Color.argb(56, Color.red(color), Color.green(color), Color.blue(color))
                     } else {
-                        Color.rgb(20, 26, 44)
+                        Color.rgb(18, 38, 30)
                     },
                     if (state == active) color else Color.argb(46, 255, 255, 255),
                 )
@@ -844,7 +928,7 @@ class FloatingBarService : Service() {
         val status = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = pillBg(Color.argb(204, 10, 15, 30), color)
+            background = pillBg(Color.argb(210, 9, 26, 19), color)
             setPadding(dp(13), dp(5), dp(13), dp(5))
         }
         status.addView(View(this).apply {
@@ -887,7 +971,7 @@ class FloatingBarService : Service() {
         }
         col.addView(TextView(this).apply {
             text = "Ask Iris"
-            setTextColor(Color.rgb(244, 246, 255))
+            setTextColor(Color.rgb(233, 255, 244))
             textSize = 17f
             setTypeface(null, Typeface.BOLD)
         })
@@ -907,7 +991,7 @@ class FloatingBarService : Service() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(14).toFloat()
-                setColor(Color.rgb(17, 24, 48))
+                setColor(Color.rgb(15, 34, 26))
                 setStroke(dp(1), Color.argb(51, 255, 255, 255))
             }
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -947,9 +1031,9 @@ class FloatingBarService : Service() {
         fun chip(label: String, action: () -> Unit) {
             chips.addView(TextView(this).apply {
                 text = label
-                setTextColor(Color.rgb(244, 246, 255))
+                setTextColor(Color.rgb(233, 255, 244))
                 textSize = 13f
-                background = pillBg(Color.rgb(24, 32, 58))
+                background = pillBg(Color.rgb(20, 42, 33))
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -993,7 +1077,7 @@ class FloatingBarService : Service() {
         })
         col.addView(TextView(this).apply {
             text = label
-            setTextColor(Color.rgb(244, 246, 255))
+            setTextColor(Color.rgb(233, 255, 244))
             textSize = 11.5f
             gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, 0)
@@ -1153,7 +1237,7 @@ class FloatingBarService : Service() {
                     0L
                 },
             )
-            setTextColor(Color.rgb(244, 246, 255))
+            setTextColor(Color.rgb(233, 255, 244))
             textSize = 14f
             typeface = Typeface.MONOSPACE
             setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
@@ -1177,7 +1261,7 @@ class FloatingBarService : Service() {
         }
         annotateBtn = pillButton(
             if (annotateOn) "Annotating…" else "Annotate",
-            Color.rgb(24, 32, 58), stateColor(PodLiveState.SCREEN),
+            Color.rgb(20, 42, 33), stateColor(PodLiveState.SCREEN),
         ) { toggleAnnotate() }
         row.addView(annotateBtn)
         row.addView(pillButton(
@@ -1243,7 +1327,7 @@ class FloatingBarService : Service() {
                 }
                 texts.addView(TextView(this).apply {
                     text = "Session Paused"
-                    setTextColor(Color.rgb(244, 246, 255))
+                    setTextColor(Color.rgb(233, 255, 244))
                     textSize = 16f
                     setTypeface(null, Typeface.BOLD)
                 })
@@ -1283,7 +1367,7 @@ class FloatingBarService : Service() {
                             if (i == 1) {
                                 Color.argb(89, 217, 70, 239)
                             } else {
-                                Color.rgb(24, 32, 58)
+                                Color.rgb(20, 42, 33)
                             },
                             if (i <= 1) {
                                 stateColor(PodLiveState.THINKING)
@@ -1320,7 +1404,7 @@ class FloatingBarService : Service() {
                     } else {
                         "Iris is speaking..."
                     }
-                    setTextColor(Color.rgb(244, 246, 255))
+                    setTextColor(Color.rgb(233, 255, 244))
                     textSize = 13f
                     gravity = Gravity.CENTER
                     maxLines = 2
@@ -1335,7 +1419,7 @@ class FloatingBarService : Service() {
                     Color.rgb(253, 230, 138), Color.rgb(42, 21, 3),
                 ) { interrupt() })
                 row.addView(pillButton(
-                    "Pause", Color.rgb(24, 32, 58),
+                    "Pause", Color.rgb(20, 42, 33),
                     stateColor(PodLiveState.SPEAKING),
                 ) {
                     VoiceSessionControls.setMuted(true)
@@ -1348,7 +1432,7 @@ class FloatingBarService : Service() {
                 col.addView(PodWaveView(this).apply {
                     podPhase = PodVoicePhase.LISTENING
                     fromColor = stateColor(PodLiveState.LISTENING)
-                    toColor = stateColor(PodLiveState.IDLE)
+                    toColor = stateColor(PodLiveState.IDLE) // emerald
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, dp(54),
                     )
@@ -1365,7 +1449,7 @@ class FloatingBarService : Service() {
                     setPadding(0, dp(10), 0, 0)
                 }
                 row.addView(pillButton(
-                    "Pause", Color.rgb(24, 32, 58),
+                    "Pause", Color.rgb(20, 42, 33),
                     stateColor(PodLiveState.LISTENING),
                 ) {
                     VoiceSessionControls.setMuted(true)
@@ -1487,7 +1571,7 @@ class FloatingBarService : Service() {
         private const val PREFS = "aura_settings"
         private const val KEY_Y = "floating_bar_y"
         const val KEY_ENABLED = "floating_bar_enabled"
-        private val DIM = Color.rgb(154, 163, 184)
+        private val DIM = Color.rgb(168, 199, 186) // muted mint on Plasma Core
 
         fun start(context: Context) {
             if (!Settings.canDrawOverlays(context)) return
@@ -1505,52 +1589,147 @@ class FloatingBarService : Service() {
 }
 
 /**
- * The pod surface: near-black navy glass, state-tinted border, layered
- * liquid-plasma sine ribbons along the bottom (white-hot core → state
- * colour → transparent), same math as the Chat Hub Compose pod.
- * Quantized ~30fps invalidate loop only while attached.
+ * The Plasma Core surface (Look 6): deep green-black #0D1F18, mint text
+ * zone, emerald border, a slow drifting plasma-core glow and three
+ * fluid liquid ribbons along the bottom (state colour morphing between
+ * idle emerald / listening cyan / thinking magenta / speaking amber /
+ * pause grey / screen green / camera pink).
+ *
+ * v35 animation rework ("uske andar jo animation hai ushe ache tarah
+ * kro"): vsync-driven via Choreographer (60fps target), phase advanced
+ * by real elapsed time so a dropped frame never jumps or stalls the
+ * liquid, amplitude follows the REAL voice level with attack/release
+ * smoothing, ribbons are quadratic-smoothed curves (no faceted
+ * segments, no dots/particles), colour cross-fades exponentially.
+ * Battery-light: the frame loop stops entirely when the bar is
+ * detached, hidden, minimized or the root is gone (calls), and resumes
+ * on the next visible tick. Paints/paths/point buffers are reused.
  */
 private class FlowPillView(context: Context) : FrameLayout(context) {
     var podMode: PodMode = PodMode.COMPACT
+        set(value) { field = value; ensureAnimating() }
     var podPhase: PodVoicePhase = PodVoicePhase.LISTENING
     var liveState: PodLiveState = PodLiveState.IDLE
+        set(value) { field = value; ensureAnimating() }
     var level: Float = 0f
+        set(value) { field = value; ensureAnimating() }
     var glowIntensity: Float = 1f
 
     private val density = resources.displayMetrics.density
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val crestPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
     }
     private val path = Path()
+    private val clipPath = Path()
+    private val points = FloatArray(2 * 97)
     private var phase = 0f
-    private var lastFrameMs = 0L
+    private var smoothedLevel = 0f
+    private var shownColor: Int = Color.rgb(16, 185, 129)
+    private var animating = false
+    private var lastFrameNs = 0L
 
-    // Colour cross-fade (~0.5s) between state colours.
-    private var shownColor: Int = Color.rgb(47, 123, 255)
-    private var fromColor: Int = shownColor
-    private var colorStartMs: Long = 0L
+    private val frameCallback = Choreographer.FrameCallback { frameNs ->
+        if (!isShown || windowVisibility != View.VISIBLE) {
+            animating = false
+            lastFrameNs = 0L
+            return@FrameCallback
+        }
+        val dt = if (lastFrameNs == 0L) {
+            1f / 60f
+        } else {
+            ((frameNs - lastFrameNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        }
+        lastFrameNs = frameNs
+        // Liquid speed per state (rad/s): calm idle, lively voice.
+        val speed = when (liveState) {
+            PodLiveState.IDLE -> 1.05f
+            PodLiveState.LISTENING -> 1.85f
+            PodLiveState.THINKING -> 1.45f
+            PodLiveState.SPEAKING -> 2.05f
+            PodLiveState.PAUSE -> 0.32f
+            PodLiveState.SCREEN -> 1.30f
+            PodLiveState.CAMERA -> 1.60f
+        }
+        phase = (phase + speed * dt) % (2f * PI.toFloat())
+        // Real amplitude, smoothed: fast attack, gentle release.
+        val targetLevel = level.coerceIn(0f, 1f)
+        val k = if (targetLevel > smoothedLevel) 16f else 5.5f
+        smoothedLevel += (targetLevel - smoothedLevel) * (1f - exp(-dt * k))
+        // Exponential colour morph (~0.5s settle), frame-rate independent.
+        shownColor = blend(shownColor, stateArgb(liveState), 1f - exp(-dt * 6f))
+        invalidate()
+        Choreographer.getInstance().postFrameCallback(this)
+    }
 
     init {
         setWillNotDraw(false)
     }
 
+    private fun ensureAnimating() {
+        if (animating || !isAttachedToWindow || !isShown ||
+            windowVisibility != View.VISIBLE
+        ) {
+            return
+        }
+        animating = true
+        lastFrameNs = 0L
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    private fun stopAnimating() {
+        if (!animating) return
+        animating = false
+        lastFrameNs = 0L
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        ensureAnimating()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopAnimating()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == View.VISIBLE) ensureAnimating() else stopAnimating()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility == View.VISIBLE) ensureAnimating()
+    }
+
     private fun stateArgb(state: PodLiveState): Int = when (state) {
-        PodLiveState.IDLE -> Color.rgb(47, 123, 255)
+        PodLiveState.IDLE -> Color.rgb(16, 185, 129) // Plasma Core emerald
         PodLiveState.LISTENING -> Color.rgb(0, 213, 232)
         PodLiveState.THINKING -> Color.rgb(217, 70, 239)
         PodLiveState.SPEAKING -> Color.rgb(245, 158, 11)
-        PodLiveState.PAUSE -> Color.rgb(229, 231, 235)
-        PodLiveState.SCREEN -> Color.rgb(34, 197, 94)
+        PodLiveState.PAUSE -> Color.rgb(203, 213, 225)
+        PodLiveState.SCREEN -> Color.rgb(52, 211, 153)
         PodLiveState.CAMERA -> Color.rgb(244, 63, 94)
     }
 
-    private fun blend(a: Int, b: Int, t: Float): Int = Color.rgb(
-        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
-        (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
-        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt(),
+    private fun blend(a: Int, b: Int, t: Float): Int {
+        val f = t.coerceIn(0f, 1f)
+        return Color.rgb(
+            (Color.red(a) + (Color.red(b) - Color.red(a)) * f).toInt(),
+            (Color.green(a) + (Color.green(b) - Color.green(a)) * f).toInt(),
+            (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f).toInt(),
+        )
+    }
+
+    private fun argb(alpha: Float, color: Int): Int = Color.argb(
+        (alpha.coerceIn(0f, 255f)).toInt(),
+        Color.red(color), Color.green(color), Color.blue(color),
     )
 
     override fun onDraw(canvas: Canvas) {
@@ -1560,101 +1739,130 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
         if (w <= 0f || h <= 0f) return
         val expanded = podIsExpanded(podMode)
         val radius = if (expanded) 32f * density else h / 2f
+        val strength = podGlowStrength(expanded, smoothedLevel, glowIntensity)
+        val a = strength.coerceAtMost(1f)
 
-        val target = stateArgb(liveState)
-        val now = System.currentTimeMillis()
-        if (target != shownColor && colorStartMs == 0L) {
-            fromColor = shownColor
-            colorStartMs = now
-        }
-        if (colorStartMs > 0L) {
-            val t = ((now - colorStartMs) / 1200f).coerceIn(0f, 1f)
-            shownColor = blend(fromColor, target, t)
-            if (t >= 1f) colorStartMs = 0L
-        }
-
+        // Plasma Core body: #0D1F18 with a whisper of vertical depth.
         fillPaint.shader = LinearGradient(
             0f, 0f, 0f, h,
             intArrayOf(
-                Color.argb(242, 12, 19, 34),
-                Color.argb(242, 8, 13, 26),
-                Color.argb(242, 5, 8, 18),
+                Color.argb(248, 18, 42, 32),
+                Color.argb(248, 13, 31, 24),
+                Color.argb(248, 8, 22, 17),
             ),
             null, Shader.TileMode.CLAMP,
         )
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fillPaint)
 
-        val strength = podGlowStrength(expanded, level, glowIntensity)
-        val a = strength.coerceAtMost(1f)
-        val band = ((if (expanded) 78f else 56f) * density).coerceAtMost(h)
-        val ampBase = band * (0.42f + 0.38f * a) *
-            (0.75f + 0.45f * level.coerceIn(0f, 1f))
-        val steps = 56
-
         canvas.save()
-        path.reset()
-        path.addRoundRect(RectF(0f, 0f, w, h), radius, radius, Path.Direction.CW)
-        canvas.clipPath(path)
+        clipPath.reset()
+        clipPath.addRoundRect(RectF(0f, 0f, w, h), radius, radius, Path.Direction.CW)
+        canvas.clipPath(clipPath)
+
+        // Drifting plasma core (preview ::before: 120px radial #34D399,
+        // slow translate + scale, alternate) — here a smooth sinusoidal
+        // drift that swells gently with the real voice level.
+        val drift = 0.5f + 0.5f * sin(phase * 0.42f)
+        val coreX = w * (0.16f + 0.30f * drift)
+        val coreY = h * 0.10f
+        val coreR = 64f * density *
+            (0.92f + 0.14f * sin(phase * 0.42f + 1.2f) + 0.22f * smoothedLevel)
+        glowPaint.shader = RadialGradient(
+            coreX, coreY, coreR,
+            intArrayOf(
+                argb(105f * a, shownColor),
+                argb(46f * a, shownColor),
+                Color.TRANSPARENT,
+            ),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(coreX, coreY, coreR, glowPaint)
+        // Counter-drifting secondary glow, right side, quieter.
+        val core2X = w * (0.86f - 0.20f * drift)
+        val core2R = 52f * density * (0.95f + 0.10f * cos(phase * 0.36f))
+        glowPaint.shader = RadialGradient(
+            core2X, h * 0.92f, core2R,
+            intArrayOf(argb(58f * a, shownColor), Color.TRANSPARENT),
+            null, Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(core2X, h * 0.92f, core2R, glowPaint)
+        // Inset bottom glow (preview inset box-shadow).
+        glowPaint.shader = LinearGradient(
+            0f, h * 0.45f, 0f, h,
+            intArrayOf(Color.TRANSPARENT, argb(52f * a, shownColor)),
+            null, Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, h * 0.45f, w, h, glowPaint)
+
+        // Fluid liquid ribbons along the bottom.
+        val band = ((if (expanded) 84f else 52f) * density).coerceAtMost(h)
+        val ampBase = band * (0.34f + 0.30f * a) *
+            (0.72f + 0.55f * smoothedLevel)
+        val steps = (w / (9f * density)).toInt().coerceIn(40, 96)
 
         fun ribbon(ampScale: Float, phaseMul: Float, phaseOff: Float, alpha: Float) {
             val amp = ampBase * ampScale
-            val baseY = h - band * 0.32f
-            fun waveY(t: Float): Float {
-                val pool = sin(t * PI).toFloat().coerceAtLeast(0f)
-                val wave = sin(t * 2f * PI.toFloat() * 1.3f - phase * phaseMul + phaseOff) *
-                    0.62f + sin(
-                    t * 2f * PI.toFloat() * 2.6f - phase * phaseMul * 1.6f + phaseOff * 1.7f,
-                ) * 0.38f
-                return baseY - amp * (0.35f + 0.65f * pool) * (0.55f + 0.45f * wave)
-            }
-            path.reset()
-            path.moveTo(0f, h)
+            val baseY = h - band * 0.30f
             for (i in 0..steps) {
                 val t = i.toFloat() / steps
-                path.lineTo(w * t, waveY(t))
+                val pool = sin(t * PI).toFloat().coerceAtLeast(0f)
+                val envelope = 0.30f + 0.70f * pool * pool
+                val wave =
+                    sin(t * 2f * PI.toFloat() * 1.15f - phase * phaseMul + phaseOff) * 0.58f +
+                        sin(t * 2f * PI.toFloat() * 2.30f - phase * phaseMul * 1.55f +
+                            phaseOff * 1.7f) * 0.30f +
+                        sin(t * 2f * PI.toFloat() * 3.70f - phase * phaseMul * 2.20f +
+                            phaseOff * 0.6f) * 0.12f
+                points[i * 2] = w * t
+                points[i * 2 + 1] = baseY - amp * envelope * (0.55f + 0.45f * wave)
             }
-            path.lineTo(w, h)
-            path.close()
-            val mid = blend(shownColor, Color.WHITE, 0.45f)
+            // Smooth liquid curve: quadratic through segment midpoints.
+            fun smoothPath(closeToBottom: Boolean) {
+                path.reset()
+                if (closeToBottom) path.moveTo(0f, h)
+                path.moveTo(points[0], points[1])
+                for (i in 1 until steps) {
+                    val midX = (points[i * 2] + points[(i + 1) * 2]) / 2f
+                    val midY = (points[i * 2 + 1] + points[(i + 1) * 2 + 1]) / 2f
+                    path.quadTo(points[i * 2], points[i * 2 + 1], midX, midY)
+                }
+                path.lineTo(points[steps * 2], points[steps * 2 + 1])
+                if (closeToBottom) {
+                    path.lineTo(w, h)
+                    path.close()
+                }
+            }
+            val mid = blend(shownColor, Color.rgb(217, 255, 236), 0.42f)
+            smoothPath(closeToBottom = true)
             wavePaint.shader = LinearGradient(
                 0f, baseY - amp, 0f, h,
                 intArrayOf(
-                    Color.argb((8 * alpha).toInt(), Color.red(shownColor),
-                        Color.green(shownColor), Color.blue(shownColor)),
-                    Color.argb((140 * alpha).toInt(), Color.red(shownColor),
-                        Color.green(shownColor), Color.blue(shownColor)),
-                    Color.argb((235 * alpha).toInt(), Color.red(mid),
-                        Color.green(mid), Color.blue(mid)),
-                    Color.argb((250 * alpha).toInt(), 255, 255, 255),
+                    argb(10f * alpha, shownColor),
+                    argb(120f * alpha, shownColor),
+                    argb(205f * alpha, mid),
+                    argb(225f * alpha, Color.rgb(217, 255, 236)),
                 ),
-                null, Shader.TileMode.CLAMP,
+                floatArrayOf(0f, 0.45f, 0.82f, 1f), Shader.TileMode.CLAMP,
             )
             canvas.drawPath(path, wavePaint)
-            path.reset()
-            for (i in 0..steps) {
-                val t = i.toFloat() / steps
-                if (i == 0) path.moveTo(w * t, waveY(t)) else path.lineTo(w * t, waveY(t))
-            }
-            val crest = blend(shownColor, Color.WHITE, 0.6f)
-            crestPaint.color = Color.argb(
-                (190 * alpha).toInt(), Color.red(crest), Color.green(crest), Color.blue(crest),
-            )
-            crestPaint.strokeWidth = 2f
+            // Bright crest line riding the liquid surface.
+            smoothPath(closeToBottom = false)
+            crestPaint.shader = null
+            crestPaint.color = argb(175f * alpha, blend(shownColor, Color.WHITE, 0.55f))
+            crestPaint.strokeWidth = 1.4f * density
             canvas.drawPath(path, crestPaint)
         }
-        ribbon(1.25f, 0.55f, 1.9f, 0.38f * a)
-        ribbon(1.0f, 0.85f, 0.7f, 0.62f * a)
-        ribbon(0.72f, 1.25f, 0f, 0.95f * a)
-        // (Palette triples + exact wave formula live in the Chat Hub
-        // Compose pod; overlay uses the same state colour morph.)
+        ribbon(1.28f, 0.52f, 1.9f, 0.34f * a)
+        ribbon(1.00f, 0.82f, 0.7f, 0.58f * a)
+        ribbon(0.70f, 1.22f, 0f, 0.92f * a)
 
         if (liveState == PodLiveState.SPEAKING) {
             wavePaint.shader = LinearGradient(
                 0f, 0f, w, 0f,
                 intArrayOf(
-                    Color.argb((41 * a).toInt(), 253, 230, 138),
-                    Color.argb((46 * a).toInt(), 249, 115, 22),
-                    Color.argb((41 * a).toInt(), 236, 72, 153),
+                    Color.argb((34 * a).toInt(), 253, 230, 138),
+                    Color.argb((40 * a).toInt(), 249, 115, 22),
+                    Color.argb((34 * a).toInt(), 236, 72, 153),
                 ),
                 null, Shader.TileMode.CLAMP,
             )
@@ -1662,26 +1870,132 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
         }
         if (liveState == PodLiveState.PAUSE) {
             wavePaint.shader = null
-            wavePaint.color = Color.argb(46, 255, 255, 255)
+            wavePaint.color = Color.argb(30, 255, 255, 255)
             canvas.drawRect(0f, 0f, w, h, wavePaint)
         }
         canvas.restore()
 
-        // State-tinted border on top.
-        crestPaint.shader = null
-        crestPaint.color = Color.argb(
-            140, Color.red(shownColor), Color.green(shownColor), Color.blue(shownColor),
+        // Specular glass edge: soft white sheen along the top rim.
+        crestPaint.shader = LinearGradient(
+            0f, 0f, 0f, h * 0.42f,
+            intArrayOf(Color.argb(84, 255, 255, 255), Color.TRANSPARENT),
+            null, Shader.TileMode.CLAMP,
         )
-        crestPaint.strokeWidth = 1.2f * density
+        crestPaint.strokeWidth = 1f * density
+        val inset = 0.8f * density
         canvas.drawRoundRect(
-            0.6f, 0.6f, w - 0.6f, h - 0.6f, radius, radius, crestPaint,
+            inset, inset, w - inset, h - inset,
+            radius - inset, radius - inset, crestPaint,
         )
+        // Plasma border (preview rgba(52,255,170,.35) at idle, state
+        // colour while live), brighter as the voice level rises.
+        crestPaint.shader = null
+        crestPaint.color = argb(96f + 84f * a, shownColor)
+        crestPaint.strokeWidth = 1f * density
+        canvas.drawRoundRect(
+            0.5f * density, 0.5f * density,
+            w - 0.5f * density, h - 0.5f * density,
+            radius, radius, crestPaint,
+        )
+    }
+}
 
-        if (now - lastFrameMs >= 33L) {
-            lastFrameMs = now
-            phase = (phase + 0.065f) % (2f * PI.toFloat())
+/**
+ * Listening ring behind the mic button: two soft expanding rings whose
+ * reach follows the real voice level. Animates only while a voice
+ * session is live and the bar is shown; otherwise a faint static ring.
+ */
+private class MicRingView(context: Context) : View(context) {
+    var active: Boolean = false
+        set(value) {
+            val changed = field != value
+            field = value
+            // Ensure even when unchanged: resumes after a call hid the bar.
+            if (value) ensureAnimating()
+            else if (changed) { stopAnimating(); invalidate() }
         }
-        postInvalidateDelayed(33L)
+    var ringColor: Int = Color.rgb(0, 213, 232)
+    var level: Float = 0f
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private var phase = 0f
+    private var smoothedLevel = 0f
+    private var animating = false
+    private var lastFrameNs = 0L
+
+    private val frameCallback = Choreographer.FrameCallback { frameNs ->
+        if (!active || !isShown || windowVisibility != View.VISIBLE) {
+            animating = false
+            lastFrameNs = 0L
+            return@FrameCallback
+        }
+        val dt = if (lastFrameNs == 0L) 1f / 60f
+        else ((frameNs - lastFrameNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        lastFrameNs = frameNs
+        phase = (phase + dt * 0.85f) % 1f
+        val target = level.coerceIn(0f, 1f)
+        val k = if (target > smoothedLevel) 16f else 5.5f
+        smoothedLevel += (target - smoothedLevel) * (1f - exp(-dt * k))
+        invalidate()
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun ensureAnimating() {
+        if (animating || !active || !isAttachedToWindow || !isShown ||
+            windowVisibility != View.VISIBLE
+        ) {
+            return
+        }
+        animating = true
+        lastFrameNs = 0L
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    private fun stopAnimating() {
+        if (!animating) return
+        animating = false
+        lastFrameNs = 0L
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        ensureAnimating()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopAnimating()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height / 2f
+        val density = resources.displayMetrics.density
+        val baseR = 22.5f * density
+        if (!active) {
+            paint.color = Color.argb(46, 217, 255, 236)
+            paint.strokeWidth = 1f * density
+            canvas.drawCircle(cx, cy, baseR, paint)
+            return
+        }
+        for (i in 0..1) {
+            val t = (phase + i * 0.5f) % 1f
+            val reach = (2.5f + 5f * smoothedLevel) * density
+            val r = baseR - reach + reach * 2f * t
+            val alpha = ((1f - t) * (90f + 110f * smoothedLevel)).toInt()
+                .coerceIn(0, 255)
+            paint.color = Color.argb(
+                alpha, Color.red(ringColor), Color.green(ringColor),
+                Color.blue(ringColor),
+            )
+            paint.strokeWidth = (1.6f - 0.7f * t) * density
+            canvas.drawCircle(cx, cy, r.coerceAtMost(width / 2f - density), paint)
+        }
     }
 }
 
@@ -1690,11 +2004,55 @@ private class PodWaveView(context: Context) : View(context) {
     var podPhase: PodVoicePhase = PodVoicePhase.LISTENING
     var fromColor: Int = Color.rgb(0, 213, 232)
     var midColor: Int? = null
-    var toColor: Int = Color.rgb(47, 123, 255)
+    var toColor: Int = Color.rgb(16, 185, 129)
     var bars: Int = 17
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var tick = 0f
-    private var lastFrameMs = 0L
+    private var smoothedLevel = 0f
+    private var animating = false
+    private var lastFrameNs = 0L
+
+    // Vsync/dt loop (v35): smooth at 60fps, stops off-screen.
+    private val frameCallback = Choreographer.FrameCallback { frameNs ->
+        if (!isShown || windowVisibility != View.VISIBLE) {
+            animating = false
+            lastFrameNs = 0L
+            return@FrameCallback
+        }
+        val dt = if (lastFrameNs == 0L) 1f / 60f
+        else ((frameNs - lastFrameNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        lastFrameNs = frameNs
+        tick = (tick + dt * 4.8f) % (2f * PI.toFloat())
+        val target = VoiceStatusRegistry.audioLevel.value.coerceIn(0f, 1f)
+        val k = if (target > smoothedLevel) 16f else 5.5f
+        smoothedLevel += (target - smoothedLevel) * (1f - exp(-dt * k))
+        invalidate()
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun ensureAnimating() {
+        if (animating || !isAttachedToWindow || !isShown ||
+            windowVisibility != View.VISIBLE
+        ) {
+            return
+        }
+        animating = true
+        lastFrameNs = 0L
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        ensureAnimating()
+    }
+
+    override fun onDetachedFromWindow() {
+        if (animating) {
+            animating = false
+            Choreographer.getInstance().removeFrameCallback(frameCallback)
+        }
+        super.onDetachedFromWindow()
+    }
 
     private fun blend(a: Int, b: Int, t: Float): Int = Color.rgb(
         (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
@@ -1702,12 +2060,17 @@ private class PodWaveView(context: Context) : View(context) {
         (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt(),
     )
 
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility == View.VISIBLE) ensureAnimating()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val level = VoiceStatusRegistry.audioLevel.value
+        val level = smoothedLevel
         val gap = w / bars
         val barW = (gap * 0.46f).coerceAtMost(7f * resources.displayMetrics.density)
         for (i in 0 until bars) {
@@ -1729,12 +2092,6 @@ private class PodWaveView(context: Context) : View(context) {
             )
             canvas.drawRoundRect(x, y, x + barW, y + barH, barW / 2f, barW / 2f, paint)
         }
-        val now = System.currentTimeMillis()
-        if (now - lastFrameMs >= 33L) {
-            lastFrameMs = now
-            tick = (tick + 0.16f) % (2f * PI.toFloat())
-        }
-        postInvalidateDelayed(33L)
     }
 }
 
@@ -1846,57 +2203,127 @@ private class PodScanView(context: Context) : View(context) {
     }
 }
 
-/** Minimized restore orb: 64dp blue gradient, pink/cyan halo, Iris mark. */
+/**
+ * Minimized restore orb, Plasma Core style: emerald core with a
+ * drifting plasma glow, specular highlight and the Iris eye mark.
+ * Vsync/dt animation, level-reactive, stops when hidden/detached.
+ */
 private class PodOrbView(context: Context) : View(context) {
     var level: Float = 0f
+        set(value) { field = value; ensureAnimating() }
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var pulse = 0f
-    private var lastFrameMs = 0L
+    private var phase = 0f
+    private var smoothedLevel = 0f
+    private var animating = false
+    private var lastFrameNs = 0L
+
+    private val frameCallback = Choreographer.FrameCallback { frameNs ->
+        if (!isShown || windowVisibility != View.VISIBLE) {
+            animating = false
+            lastFrameNs = 0L
+            return@FrameCallback
+        }
+        val dt = if (lastFrameNs == 0L) 1f / 60f
+        else ((frameNs - lastFrameNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        lastFrameNs = frameNs
+        phase = (phase + dt * 1.15f) % (2f * PI.toFloat())
+        val target = level.coerceIn(0f, 1f)
+        val k = if (target > smoothedLevel) 16f else 5.5f
+        smoothedLevel += (target - smoothedLevel) * (1f - exp(-dt * k))
+        invalidate()
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private fun ensureAnimating() {
+        if (animating || !isAttachedToWindow || !isShown ||
+            windowVisibility != View.VISIBLE
+        ) {
+            return
+        }
+        animating = true
+        lastFrameNs = 0L
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    private fun stopAnimating() {
+        if (!animating) return
+        animating = false
+        lastFrameNs = 0L
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        ensureAnimating()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopAnimating()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility == View.VISIBLE) ensureAnimating()
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val c = w / 2f
-        val r = w / 2f - 2f
-        // Pink/cyan halo.
-        val a = (0.35f + 0.4f * sin(pulse) + level.coerceIn(0f, 1f) * 0.4f)
+        val density = resources.displayMetrics.density
+        val cx = w / 2f
+        val cy = h / 2f
+        val r = w / 2f - 2f * density
+        val breathe = 0.5f + 0.5f * sin(phase)
+        // Outer emerald halo, swelling with the real voice level.
+        val haloA = (0.30f + 0.25f * breathe + 0.45f * smoothedLevel)
             .coerceIn(0.1f, 1f)
         paint.style = Paint.Style.FILL
         paint.shader = RadialGradient(
-            c, h / 2f, r,
+            cx, cy, r,
             intArrayOf(
-                Color.argb((120 * a).toInt(), 236, 72, 153),
-                Color.argb((80 * a).toInt(), 0, 213, 232),
+                Color.argb((130 * haloA).toInt(), 52, 211, 153),
+                Color.argb((60 * haloA).toInt(), 16, 185, 129),
                 Color.TRANSPARENT,
             ),
             null, Shader.TileMode.CLAMP,
         )
-        canvas.drawCircle(c, h / 2f, r, paint)
+        canvas.drawCircle(cx, cy, r, paint)
+        // Emerald core (#10B981 family) with drifting light.
+        val lightX = cx + r * 0.28f * sin(phase * 0.7f)
         paint.shader = RadialGradient(
-            c, h * 0.38f, r * 0.84f,
+            lightX, cy - r * 0.34f, r * 0.92f,
             intArrayOf(
-                Color.rgb(125, 211, 252),
-                Color.rgb(47, 123, 255),
-                Color.rgb(11, 30, 75),
+                Color.rgb(110, 231, 183),
+                Color.rgb(16, 185, 129),
+                Color.rgb(6, 78, 59),
             ),
-            null, Shader.TileMode.CLAMP,
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
         )
-        canvas.drawCircle(c, h / 2f, r * 0.84f, paint)
+        canvas.drawCircle(cx, cy, r * 0.84f, paint)
         paint.shader = null
-        // Iris eye mark: ring + pupil.
+        // Specular highlight.
+        paint.color = Color.argb(70, 255, 255, 255)
+        canvas.drawOval(
+            RectF(
+                cx - r * 0.52f, cy - r * 0.72f,
+                cx - r * 0.08f, cy - r * 0.42f,
+            ),
+            paint,
+        )
+        // Mint rim.
         paint.style = Paint.Style.STROKE
+        paint.color = Color.argb(120, 217, 255, 236)
+        paint.strokeWidth = 1f * density
+        canvas.drawCircle(cx, cy, r * 0.84f, paint)
+        // Iris eye mark: ring + pupil.
         paint.color = Color.WHITE
-        paint.strokeWidth = 2.6f
-        canvas.drawCircle(c, h / 2f, r * 0.36f, paint)
+        paint.strokeWidth = 2.6f * density / 2f + 1.3f
+        canvas.drawCircle(cx, cy, r * 0.36f, paint)
         paint.style = Paint.Style.FILL
-        canvas.drawCircle(c, h / 2f, r * 0.13f, paint)
-        val now = System.currentTimeMillis()
-        if (now - lastFrameMs >= 50L) {
-            lastFrameMs = now
-            pulse = (pulse + 0.12f) % (2f * PI.toFloat())
-        }
-        postInvalidateDelayed(50L)
+        canvas.drawCircle(cx, cy, r * 0.13f, paint)
     }
 }
