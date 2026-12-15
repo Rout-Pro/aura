@@ -48,6 +48,7 @@ class AuraApplication : Application() {
         runCatching { com.aura.aura_ui.data.preferences.DiagnosticsStore.hydrate(this) }
         runCatching { com.aura.aura_ui.voice.RomanticNiNiSound.hydrate(this) }
         runCatching { com.aura.aura_ui.voice.AbuseReactionSounds.hydrate(this) }
+        runCatching { com.aura.aura_ui.voice.NaughtySoundSlots.hydrate(this) }
         // v18: assistant name before first frame, so the wordmark/greeting
         // never flash "Iris" on a renamed install.
         runCatching { com.aura.aura_ui.personal.AssistantIdentity.hydrate(this) }
