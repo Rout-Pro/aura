@@ -777,7 +777,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                     .frostedGlass(RoundedCornerShape(24.dp))
                     .padding(vertical = 6.dp),
             ) {
-                AttachRow(Icons.Outlined.PhotoCamera, "Camera") {
+                AttachRow(Icons.Outlined.PhotoCamera, "Camera", "Take a photo for Iris") {
                     showAttach = false
                     val file = File(chatDir(context), "photo_${System.currentTimeMillis()}.jpg")
                     cameraFile = file
@@ -791,7 +791,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                             "Boss, camera khul nahi paya — Photo library se photo bhej do."))
                     }
                 }
-                AttachRow(Icons.Outlined.ScreenShare, "Screen Vision on/off") {
+                AttachRow(Icons.Outlined.ScreenShare, "Screen share", "Let Iris see your screen") {
                     showAttach = false
                     com.aura.aura_ui.data.preferences.ScreenVisionStore.hydrate(context)
                     val now = !com.aura.aura_ui.data.preferences.ScreenVisionStore.enabled.value
@@ -799,16 +799,16 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                     append(ChatMsg(System.nanoTime(), false,
                         if (now) "Screen Vision ON hai, Boss." else "Screen Vision OFF kar diya, Boss."))
                 }
-                AttachRow(Icons.Outlined.PhotoLibrary, "Photos") {
+                AttachRow(Icons.Outlined.PhotoLibrary, "Photos", "Send a photo from gallery") {
                     showAttach = false; photoLauncher.launch("image/*")
                 }
-                AttachRow(Icons.Outlined.FolderOpen, "Files") {
+                AttachRow(Icons.Outlined.FolderOpen, "Files", "Send a file or document") {
                     showAttach = false; fileLauncher.launch(arrayOf("*/*"))
                 }
-                AttachRow(Icons.Outlined.Mic, "Voice note") {
+                AttachRow(Icons.Outlined.Mic, "Voice note", "Record and send your voice") {
                     showAttach = false; startRecording()
                 }
-                AttachRow(Icons.Outlined.Movie, "Video edit") {
+                AttachRow(Icons.Outlined.Movie, "Video edit", "Auto-edit a video in 9:16") {
                     showAttach = false; videoLauncher.launch(arrayOf("video/*"))
                 }
             }
@@ -1209,7 +1209,24 @@ private fun ChatCharacterOrb(state: HubOrbState, reactionKind: com.aura.aura_ui.
                 }
             }
         }
-        if (reactionKind != com.aura.aura_ui.presentation.components.ReactionKind.NONE && !funny) {
+        val mediaContext = LocalContext.current
+        val assignedMedia = androidx.compose.runtime.remember(reactionKind) {
+            if (reactionKind == com.aura.aura_ui.presentation.components.ReactionKind.NONE) {
+                null
+            } else {
+                com.aura.aura_ui.presentation.components.ReactionMediaStore
+                    .get(mediaContext, reactionKind)
+            }
+        }
+        if (assignedMedia != null) {
+            // v29: assigned photo/video, STATIC (no bob/tilt) in the Orb.
+            com.aura.aura_ui.presentation.components.ReactionMediaView(
+                assignment = assignedMedia,
+                size = 62.dp,
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .border(1.dp, Color(0x47FFFFFF), CircleShape),
+            )
+        } else if (reactionKind != com.aura.aura_ui.presentation.components.ReactionKind.NONE && !funny) {
             // v27 + v28 reaction faces — one dispatch, both Orbs.
             androidx.compose.foundation.Canvas(
                 modifier = Modifier.align(Alignment.TopCenter)
@@ -1312,16 +1329,33 @@ private fun CircleBtn(
 }
 
 @Composable
-private fun AttachRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun AttachRow(
+    icon: ImageVector,
+    label: String,
+    subtitle: String = "",
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable { onClick() }
-            .padding(horizontal = 18.dp, vertical = 13.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = label, tint = LiquidGlass.Ink,
-            modifier = Modifier.size(22.dp))
+        Box(
+            Modifier.size(40.dp).clip(CircleShape)
+                .background(Color(0xFF1E222E)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = label, tint = LiquidGlass.Ink,
+                modifier = Modifier.size(20.dp))
+        }
         Spacer(Modifier.width(14.dp))
-        Text(label, color = LiquidGlass.Ink, fontSize = 15.sp)
+        Column {
+            Text(label, color = LiquidGlass.Ink, fontSize = 15.sp,
+                fontWeight = FontWeight.Medium)
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, color = LiquidGlass.InkFaint, fontSize = 12.sp)
+            }
+        }
     }
 }
 
