@@ -152,6 +152,7 @@ fun MonoSettingsScreen(
     onOpenGuidedSetup: () -> Unit = {},
     onOpenVoice: () -> Unit = {},
     onOpenApiKeys: () -> Unit = {},
+    onOpenOrbReactions: () -> Unit = {},
     onOpenCharacter: () -> Unit = {},
     /**
      * Debug builds only. Null in release, which is what keeps the eval cockpit out of a shipped
@@ -237,6 +238,7 @@ fun MonoSettingsScreen(
             SettingsSearchTarget.REMOTE_SMS -> onOpenRemoteSms()
             SettingsSearchTarget.WEB_SEARCH -> onOpenTavilyKey()
             SettingsSearchTarget.API_KEYS -> onOpenApiKeys()
+            SettingsSearchTarget.ORB_REACTIONS -> onOpenOrbReactions()
             SettingsSearchTarget.NOTES -> onOpenNotes()
             SettingsSearchTarget.INTELLIGENCE -> onOpenIntelligence()
             SettingsSearchTarget.ASSISTANT_NAME -> onOpenAssistantName()
@@ -320,6 +322,13 @@ fun MonoSettingsScreen(
                 title = "API Keys — model keys yahan daalo",
                 subtitle = "Gemini, Groq, OpenRouter, ElevenLabs, Tavily — sab keys ek jagah, tap karke daalo.",
                 onClick = onOpenApiKeys,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Favorite,
+                title = "Orb Reactions — apni photo/video lagao",
+                subtitle = "Har reaction mein apni photo (background hata kar) ya video, Orb ke andar.",
+                onClick = onOpenOrbReactions,
             )
         }
 
