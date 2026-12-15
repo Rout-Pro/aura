@@ -119,9 +119,13 @@ import com.aura.aura_ui.presentation.components.drawOrbReactionFace
 import com.aura.aura_ui.presentation.components.IrisOrbCharacter
 import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.services.VoiceStatusRegistry
-import com.aura.aura_ui.presentation.components.FlowBarState
 import com.aura.aura_ui.presentation.components.FlowCaption
-import com.aura.aura_ui.presentation.components.FlowingGlowPill
+import com.aura.aura_ui.presentation.components.IrisPod
+import com.aura.aura_ui.presentation.components.PodGlowPrefs
+import com.aura.aura_ui.presentation.components.PodMode
+import com.aura.aura_ui.presentation.components.PodTool
+import com.aura.aura_ui.presentation.components.PodVoicePhase
+import com.aura.aura_ui.presentation.components.podIsExpanded
 import com.aura.aura_ui.presentation.components.LiquidGlass
 import com.aura.aura_ui.presentation.components.frostedGlass
 import com.aura.aura_ui.presentation.components.liquidGlass
@@ -265,10 +269,20 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showProfile by remember { mutableStateOf(false) }
-    // v29 Flow Bar: collapsed pill <-> expanded input card.
-    var barExpanded by remember { mutableStateOf(false) }
-    val barFocus = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
+    // v30 Iris Pod: compact pill <-> Ask/Tools/Vision/Voice card <-> orb.
+    var podMode by remember { mutableStateOf(PodMode.COMPACT) }
+    var podSpeaking by remember { mutableStateOf(false) }
+    var podReplyingTo by remember { mutableStateOf("") }
+    var podToast by remember { mutableStateOf("") }
+    var podToastNonce by remember { mutableIntStateOf(0) }
+    var podSpeakGen by remember { mutableIntStateOf(0) }
+    val podTts = remember { com.aura.aura_ui.audio.AuraTTSManager(context) }
+    val voiceControls by com.aura.aura_ui.services.VoiceSessionControls.state.collectAsState()
+    val glowIntensity = remember { PodGlowPrefs.get(context) }
+    fun podShowToast(text: String) {
+        podToast = text
+        podToastNonce++
+    }
     val liveCaption by VoiceStatusRegistry.caption.collectAsState()
     val voiceStatus by VoiceStatusRegistry.status.collectAsState()
     val voiceLevel = VoiceStatusRegistry.audioLevel.collectAsState()
@@ -356,7 +370,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                 "files you send stay saved in this chat."
     }
 
-    fun askBrain(userText: String, imagePath: String? = null, base: List<ChatMsg>) {
+    fun askBrain(userText: String, imagePath: String? = null, base: List<ChatMsg>, onReply: ((String) -> Unit)? = null) {
         thinking = true
         scope.launch {
             val brain = withContext(Dispatchers.IO) { BrainChat.resolve(context) }
@@ -381,6 +395,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
             }
             thinking = false
             persist(messages + ChatMsg(System.nanoTime(), false, reply))
+            onReply?.invoke(reply)
         }
     }
 
@@ -390,6 +405,44 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         input = ""
         val next = append(ChatMsg(System.nanoTime(), true, text))
         askBrain(text, base = next)
+    }
+
+    // v30 pod send: real brain chat, then the reply is spoken for real
+    // (AuraTTSManager chain) while the pod shows Speaking; interrupt stops it.
+    fun speakPodReply(reply: String) {
+        val gen = ++podSpeakGen
+        podSpeaking = true
+        val voiceId = context
+            .getSharedPreferences("aura_voice_settings", Context.MODE_PRIVATE)
+            .getString("selected_voice_id", null) ?: "en-US-AriaNeural"
+        runCatching {
+            podTts.speak(
+                reply.take(900), voiceId, bypassAutoSpeak = true,
+                onOutcome = { spoken, _ ->
+                    if (!spoken && gen == podSpeakGen) {
+                        podSpeaking = false
+                        if (podMode == PodMode.VOICE) podMode = PodMode.COMPACT
+                    }
+                },
+                onComplete = {
+                    if (gen == podSpeakGen) {
+                        podSpeaking = false
+                        if (podMode == PodMode.VOICE) podMode = PodMode.COMPACT
+                    }
+                },
+            )
+        }.onFailure {
+            podSpeaking = false
+            if (podMode == PodMode.VOICE) podMode = PodMode.COMPACT
+        }
+    }
+
+    fun sendPodText(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty() || thinking) return
+        podReplyingTo = clean
+        val next = append(ChatMsg(System.nanoTime(), true, clean))
+        askBrain(clean, base = next) { reply -> speakPodReply(reply) }
     }
 
     fun sendImage(file: File, caption: String) {
@@ -487,7 +540,22 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         val spoken = result.data
             ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!spoken.isNullOrBlank()) {
-            input = if (input.isBlank()) spoken else "$input $spoken"
+            podMode = PodMode.VOICE
+            sendPodText(spoken)
+        }
+    }
+
+    fun launchCamera() {
+        val file = File(chatDir(context), "photo_${System.currentTimeMillis()}.jpg")
+        cameraFile = file
+        runCatching {
+            val uri = FileProvider.getUriForFile(
+                context, "${context.packageName}.fileprovider", file,
+            )
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            append(ChatMsg(System.nanoTime(), false,
+                "Boss, camera khul nahi paya — Photo library se photo bhej do."))
         }
     }
 
@@ -547,6 +615,39 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
             if (recordSeconds >= 300) stopRecording(send = true)
         }
     }
+    // v30: overlay pod tool tiles that need an in-app picker hand off here
+    // via a one-shot preference; consumed once, stale requests ignored.
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
+        val tool = prefs.getString("pod_pending_tool", null)
+        val ts = prefs.getLong("pod_pending_tool_ts", 0L)
+        if (tool != null) {
+            prefs.edit().remove("pod_pending_tool").remove("pod_pending_tool_ts").apply()
+            if (System.currentTimeMillis() - ts < 5 * 60 * 1000L) {
+                delay(450)
+                when (tool) {
+                    "gallery" -> runCatching { photoLauncher.launch("image/*") }
+                    "files" -> runCatching { fileLauncher.launch(arrayOf("*/*")) }
+                    "voice_note" -> startRecording()
+                    "video_edit" -> runCatching { videoLauncher.launch(arrayOf("video/*")) }
+                    "camera" -> launchCamera()
+                }
+            }
+        }
+    }
+    // Voice pod returns to compact when the real session has gone idle.
+    LaunchedEffect(podMode, voiceStatus, thinking, podSpeaking) {
+        if (podMode == PodMode.VOICE && !thinking && !podSpeaking &&
+            voiceStatus == AuraStatus.Idle
+        ) {
+            delay(7000)
+            if (podMode == PodMode.VOICE && !thinking && !podSpeaking &&
+                VoiceStatusRegistry.status.value == AuraStatus.Idle
+            ) {
+                podMode = PodMode.COMPACT
+            }
+        }
+    }
     LaunchedEffect(messages.size, thinking) {
         val target = messages.size + if (thinking) 1 else 0
         if (target > 0) listState.animateScrollToItem(target - 1)
@@ -555,6 +656,8 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         onDispose {
             runCatching { recorderRef[0]?.release() }
             runCatching { playerRef[0]?.release() }
+            runCatching { podTts.stop() }
+            runCatching { podTts.release() }
         }
     }
 
@@ -703,9 +806,12 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         }
 
         // ── Messages ─────────────────────────────────────────────────────
+        // v30: expanded pod dims the chat behind it (frosted scrim);
+        // tapping outside the pod collapses it back to the compact pill.
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth()
+            modifier = Modifier.fillMaxSize()
                 .padding(horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -769,6 +875,14 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
             }
             item { Spacer(Modifier.height(6.dp)) }
         }
+        if (podIsExpanded(podMode)) {
+            Box(
+                modifier = Modifier.fillMaxSize()
+                    .background(Color(0x8C05070F))
+                    .clickable { podMode = PodMode.COMPACT },
+            )
+        }
+        }
 
         // ── Attach menu ──────────────────────────────────────────────────
         if (showAttach) {
@@ -780,17 +894,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
             ) {
                 AttachRow(Icons.Outlined.PhotoCamera, "Camera", "Take a photo for Iris") {
                     showAttach = false
-                    val file = File(chatDir(context), "photo_${System.currentTimeMillis()}.jpg")
-                    cameraFile = file
-                    runCatching {
-                        val uri = FileProvider.getUriForFile(
-                            context, "${context.packageName}.fileprovider", file,
-                        )
-                        cameraLauncher.launch(uri)
-                    }.onFailure {
-                        append(ChatMsg(System.nanoTime(), false,
-                            "Boss, camera khul nahi paya — Photo library se photo bhej do."))
-                    }
+                    launchCamera()
                 }
                 AttachRow(Icons.Outlined.ScreenShare, "Screen share", "Let Iris see your screen") {
                     showAttach = false
@@ -841,18 +945,19 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                 }
             }
         } else {
-            // ── v29 Flow Bar ─────────────────────────────────────────
-            // Dark pill, luminous light flowing along the bottom inner
-            // edge (blue-cyan speaking, green-cyan listening, violet-
-            // pink thinking), amplitude from the REAL voice level.
-            // Tap "Ask Iris..." -> springs into the taller input card.
-            val flowState = when {
-                voiceStatus == AuraStatus.Listening -> FlowBarState.LISTENING
-                thinking || voiceStatus == AuraStatus.Thinking -> FlowBarState.THINKING
-                voiceStatus == AuraStatus.Speaking -> FlowBarState.SPEAKING
-                voiceStatus == AuraStatus.Acting ||
-                    voiceStatus == AuraStatus.Verifying -> FlowBarState.ACTING
-                else -> FlowBarState.IDLE
+            // ── v30 Iris Pod ─────────────────────────────────────────
+            // Compact pill (+ · video · Ask Iris... · mic · X) with the
+            // blue-white plasma glow, springing into Ask / Tools / Live
+            // Vision / Live Voice cards above the persistent bottom bar.
+            // Every control does real work: brain chat + spoken reply,
+            // camera vision, pickers, screen vision, overlay voice session.
+            val podPhase = when {
+                podSpeaking || voiceStatus == AuraStatus.Speaking ->
+                    PodVoicePhase.SPEAKING
+                thinking || voiceStatus == AuraStatus.Thinking ||
+                    voiceStatus == AuraStatus.Acting ||
+                    voiceStatus == AuraStatus.Verifying -> PodVoicePhase.THINKING
+                else -> PodVoicePhase.LISTENING
             }
             val caption = when {
                 liveCaption.isNotBlank() -> liveCaption
@@ -865,6 +970,10 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                 com.aura.aura_ui.data.preferences.ScreenVisionStore.hydrate(context)
                 val now = !com.aura.aura_ui.data.preferences.ScreenVisionStore.enabled.value
                 com.aura.aura_ui.data.preferences.ScreenVisionStore.setEnabled(context, now)
+                podShowToast(
+                    if (now) "Screen Vision on — banking/password screens stay private"
+                    else "Screen Vision off",
+                )
                 append(ChatMsg(System.nanoTime(), false,
                     if (now) {
                         "Screen Vision ON hai, Boss — zaroorat padne par main screen " +
@@ -873,130 +982,108 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                         "Screen Vision OFF kar diya, Boss — ab main screen ki photo nahi lungi."
                     }))
             }
-            fun dictate() {
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    VoicePreferences.sttLanguageTag(context)?.let {
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, it)
-                    }
-                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Bolo, main likh rahi hoon")
-                }
-                runCatching { dictationLauncher.launch(intent) }.onFailure {
-                    append(ChatMsg(System.nanoTime(), false,
-                        "Boss, is phone par bolkar likhne wala system nahi mila."))
-                }
-            }
-            FlowingGlowPill(
-                state = flowState,
-                level = voiceLevel.value,
-                expanded = barExpanded,
-                modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .animateContentSize(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
-                    ),
-            ) {
-                if (!barExpanded) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircleBtn(
-                            if (showAttach) Icons.Outlined.Close else Icons.Outlined.Add,
-                            "Attach",
-                        ) { showAttach = !showAttach }
-                        CircleBtn(Icons.Outlined.ScreenShare, "Screen Vision") {
-                            toggleScreenVision()
-                        }
-                        Text(
-                            if (input.isBlank()) "Ask Iris..." else input,
-                            color = if (input.isBlank()) {
-                                LiquidGlass.InkFaint
-                            } else {
-                                LiquidGlass.Ink
-                            },
-                            fontSize = 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                                .clickable {
-                                    barExpanded = true
-                                    scope.launch {
-                                        runCatching { barFocus.requestFocus() }
-                                    }
-                                }
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
-                        )
-                        if (input.isBlank()) {
-                            CircleBtn(Icons.Outlined.Mic, "Speak to type") { dictate() }
-                        } else {
-                            CircleBtn(
-                                Icons.AutoMirrored.Outlined.Send, "Send", filled = true,
-                            ) { sendText() }
-                        }
-                        CircleBtn(Icons.Outlined.Close, "Close bar") {
-                            showAttach = false
-                            input = ""
-                        }
-                    }
+            fun startLiveVoice() {
+                if (android.provider.Settings.canDrawOverlays(context)) {
+                    com.aura.aura_ui.overlay.AuraOverlayService
+                        .showAndListen(context, "chat_hub_pod")
                 } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                    ) {
-                        BasicTextField(
-                            value = input,
-                            onValueChange = { input = it },
-                            modifier = Modifier.fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                                .heightIn(min = 44.dp, max = 110.dp)
-                                .focusRequester(barFocus)
-                                .onFocusChanged { if (!it.isFocused) barExpanded = false },
-                            textStyle = TextStyle(color = LiquidGlass.Ink, fontSize = 16.sp),
-                            cursorBrush = SolidColor(LiquidGlass.AccentGreen),
-                            maxLines = 5,
-                            decorationBox = { inner ->
-                                if (input.isEmpty()) {
-                                    Text(
-                                        "Ask Iris",
-                                        color = LiquidGlass.InkFaint, fontSize = 16.sp,
-                                    )
-                                }
-                                inner()
-                            },
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CircleBtn(
-                                if (showAttach) Icons.Outlined.Close else Icons.Outlined.Add,
-                                "Attach",
-                            ) { showAttach = !showAttach }
-                            CircleBtn(Icons.Outlined.ScreenShare, "Screen Vision") {
-                                toggleScreenVision()
-                            }
-                            Spacer(Modifier.weight(1f))
-                            if (input.isBlank()) {
-                                CircleBtn(Icons.Outlined.Mic, "Speak to type") { dictate() }
-                            } else {
-                                CircleBtn(
-                                    Icons.AutoMirrored.Outlined.Send, "Send", filled = true,
-                                ) { sendText() }
-                            }
-                            CircleBtn(Icons.Outlined.Close, "Collapse") {
-                                focusManager.clearFocus()
-                                barExpanded = false
-                            }
+                    // No overlay permission: honest toast + real dictation
+                    // fallback (spoken text is sent to the brain and answered).
+                    podShowToast("Overlay permission off — using dictation instead")
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        VoicePreferences.sttLanguageTag(context)?.let {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, it)
                         }
+                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Bolo, main sun rahi hoon")
+                    }
+                    runCatching { dictationLauncher.launch(intent) }.onFailure {
+                        podShowToast("No speech recognizer on this phone")
+                        podMode = PodMode.COMPACT
                     }
                 }
             }
+            IrisPod(
+                mode = podMode,
+                phase = podPhase,
+                level = voiceLevel.value,
+                muted = voiceControls.muted,
+                replyingTo = podReplyingTo,
+                lastContext = messages.lastOrNull { it.text.isNotBlank() }?.text.orEmpty(),
+                canSend = !thinking,
+                glowIntensity = glowIntensity,
+                externalToast = podToast,
+                externalToastNonce = podToastNonce,
+                onModeChange = { next ->
+                    if (next == PodMode.MINIMIZED) {
+                        com.aura.aura_ui.voice.RomanticNiNiSound.muted = true
+                        com.aura.aura_ui.voice.RomanticNiNiSound.cancelPending()
+                    }
+                    podMode = next
+                },
+                onSend = { text -> sendPodText(text) },
+                onTool = { tool ->
+                    when (tool) {
+                        PodTool.CAMERA -> {
+                            podMode = PodMode.COMPACT
+                            runCatching {
+                                com.aura.aura_ui.livevision.CameraVisionActivity
+                                    .open(context, "")
+                            }.onFailure { podShowToast("Camera could not open") }
+                        }
+                        PodTool.GALLERY -> {
+                            podMode = PodMode.COMPACT
+                            runCatching { photoLauncher.launch("image/*") }
+                                .onFailure { podShowToast("Gallery could not open") }
+                        }
+                        PodTool.FILES -> {
+                            podMode = PodMode.COMPACT
+                            runCatching { fileLauncher.launch(arrayOf("*/*")) }
+                                .onFailure { podShowToast("Files could not open") }
+                        }
+                        PodTool.SCREEN -> toggleScreenVision()
+                        PodTool.VOICE_NOTE -> {
+                            podMode = PodMode.COMPACT
+                            startRecording()
+                        }
+                        PodTool.VIDEO_EDIT -> {
+                            podMode = PodMode.COMPACT
+                            runCatching { videoLauncher.launch(arrayOf("video/*")) }
+                                .onFailure { podShowToast("Video picker could not open") }
+                        }
+                    }
+                },
+                onMic = { startLiveVoice() },
+                onVisionOpen = {
+                    podMode = PodMode.COMPACT
+                    runCatching {
+                        com.aura.aura_ui.livevision.CameraVisionActivity.open(context, "")
+                    }.onFailure { podShowToast("Live Vision could not open") }
+                },
+                onInterrupt = {
+                    // Barge-in: stop the spoken reply, go back to listening.
+                    if (podSpeaking) {
+                        podSpeakGen++
+                        runCatching { podTts.stop() }
+                        podSpeaking = false
+                        podShowToast("Listening again")
+                        startLiveVoice()
+                    } else if (!com.aura.aura_ui.overlay.AuraOverlayService
+                            .interruptAndListen()
+                    ) {
+                        podShowToast("Nothing is speaking right now")
+                    } else {
+                        podShowToast("Listening again")
+                    }
+                },
+                onToggleMute = {
+                    com.aura.aura_ui.services.VoiceSessionControls
+                        .setMuted(!voiceControls.muted)
+                },
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            )
         }
     }
 
