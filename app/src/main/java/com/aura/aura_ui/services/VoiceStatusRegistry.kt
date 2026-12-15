@@ -46,6 +46,21 @@ object VoiceStatusRegistry {
         if (kotlin.math.abs(_audioLevel.value - clamped) < 0.02f) return
         _audioLevel.value = clamped
     }
+
+    /**
+     * Live caption (v29 Flow Bar): the real partial transcript of what
+     * the user is saying, published by ConversationViewModel, shown as
+     * the yellow italic line above the floating/chat bar. Empty when
+     * nothing is being heard — never a fabricated caption.
+     */
+    private val _caption = MutableStateFlow("")
+    val caption: StateFlow<String> = _caption.asStateFlow()
+
+    fun setCaption(text: String) {
+        val clean = text.trim().take(160)
+        if (_caption.value == clean) return
+        _caption.value = clean
+    }
 }
 
 /**
