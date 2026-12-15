@@ -30,7 +30,7 @@ enum class R2VoiceStyle(
     val identityId: String,
     /** Real rate multiplier folded into the TTS rate override. */
     val rateFactor: Float,
-    /** Real pitch multiplier (system voice; neural keeps its own pitch). */
+    /** Pitch factor kept for style compatibility; neural voices keep their own pitch. */
     val pitchFactor: Float,
 ) {
     LOVELY_SWEET(
