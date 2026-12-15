@@ -136,6 +136,7 @@ import com.aura.aura_ui.intelligence.IntelligenceDashboardScreen
 import com.aura.aura_ui.ecosystem.AgentNetworkScreen
 import com.aura.aura_ui.ecosystem.CommandCenterScreen
 import com.aura.aura_ui.ecosystem.CreatorStudioScreen
+import com.aura.aura_ui.ecosystem.ApiKeysHubScreen
 import com.aura.aura_ui.ecosystem.ExploreHubScreen
 import com.aura.aura_ui.ecosystem.VisualHubScreen
 import com.aura.aura_ui.ecosystem.DeviceIntelligenceScreen
@@ -218,6 +219,7 @@ object AuraRoutes {
     const val AGENT_IDENTITY = "agent/identity"
 
     const val SETTINGS_TAVILY = "settings/tavily"
+    const val SETTINGS_API_KEYS = "settings/api_keys"
     const val SETTINGS_MCP_CENTER = "settings/mcp_center"
     const val SETTINGS_TRUSTED_DEVICES = "settings/trusted_devices"
     const val SETTINGS_RESTRICTED_APPS = "settings/restricted_apps"
@@ -464,6 +466,7 @@ fun AuraAppShell(
                     onOpenRoutinesTools = { navController.navigate(AuraRoutes.SETTINGS_ROUTINES_TOOLS) },
                     onOpenGuidedSetup = { navController.navigate(AuraRoutes.SETTINGS_GUIDED_SETUP) },
                     onOpenVoice = { navController.navigate(AuraRoutes.AGENT_VOICE) },
+                    onOpenApiKeys = { navController.navigate(AuraRoutes.SETTINGS_API_KEYS) },
                     onOpenCharacter = { navController.navigate(AuraRoutes.AGENT_CHARACTER) },
                     onOpenEvalSuite = if (BuildConfig.DEBUG) {
                         { navController.navigate(AuraRoutes.EVAL_SUITE) }
@@ -483,8 +486,18 @@ fun AuraAppShell(
             }
 
             // ── Agent sub-screens ─────────────────────────────────────
-            composable(AuraRoutes.AGENT_BRAIN) {
+            composable(
+                AuraRoutes.AGENT_BRAIN + "?provider={provider}",
+                arguments = listOf(
+                    navArgument("provider") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                ),
+            ) { entry ->
                 ProviderSettingsScreen(
+                    initialEndpointId = entry.arguments?.getString("provider"),
                     onNavigateBack = { navController.navigateUp() },
                     onOpenTrustedDevices = { navController.navigate(AuraRoutes.SETTINGS_TRUSTED_DEVICES) },
                     onOpenRestrictedApps = { navController.navigate(AuraRoutes.SETTINGS_RESTRICTED_APPS) },
@@ -727,6 +740,18 @@ fun AuraAppShell(
             composable(AuraRoutes.SETTINGS_TAVILY) {
                 TavilyKeyScreen(onNavigateBack = { navController.navigateUp() })
             }
+            composable(AuraRoutes.SETTINGS_API_KEYS) {
+                ApiKeysHubScreen(
+                    onBack = { navController.navigateUp() },
+                    onOpenBrainProvider = { providerId ->
+                        navController.navigate(
+                            AuraRoutes.AGENT_BRAIN + "?provider=" + providerId,
+                        )
+                    },
+                    onOpenVoiceSettings = { navController.navigate(AuraRoutes.AGENT_VOICE) },
+                    onOpenTavilyKey = { navController.navigate(AuraRoutes.SETTINGS_TAVILY) },
+                )
+            }
             composable(AuraRoutes.SETTINGS_PRIVACY) {
                 PrivacyPolicyScreen(onNavigateBack = { navController.navigateUp() })
             }
@@ -780,6 +805,7 @@ fun AuraAppShell(
             composable(AuraRoutes.SETTINGS_GUIDED_SETUP) {
                 com.aura.aura_ui.personal.GuidedSetupScreen(
                     onBack = { navController.navigateUp() },
+                    onOpenApiKeys = { navController.navigate(AuraRoutes.SETTINGS_API_KEYS) },
                 )
             }
 
@@ -889,6 +915,7 @@ private val routeTitles = mapOf(
     AuraRoutes.ACTIVITY_SESSION to "Session",
     AuraRoutes.ACTIVITY_RETENTION to "Retention",
     AuraRoutes.SETTINGS_TAVILY to "Search key",
+    AuraRoutes.SETTINGS_API_KEYS to "API Keys",
     AuraRoutes.SETTINGS_PERMISSIONS to "Permissions",
     AuraRoutes.SETTINGS_EDGE_LIGHT to "Edge Light",
     AuraRoutes.SETTINGS_REMOTE_SMS to "Remote SMS",
