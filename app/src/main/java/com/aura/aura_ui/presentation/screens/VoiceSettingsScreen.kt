@@ -175,6 +175,7 @@ fun VoiceSettingsScreen(modifier: Modifier = Modifier) {
         ) {
             item { LanguagePersonaSection(scheme) }
             item { HandsFreeSection(scheme) }
+            item { VoiceIntensitySection(scheme) }
             item { ListeningRangeSection(scheme) }
             item { QuickPanelTileSection(scheme) }
             item { AudioOutputSection(scheme) }
@@ -1573,6 +1574,40 @@ private fun ListeningRangeSection(scheme: MonoScheme) {
 }
 
 @Composable
+/** v30: Voice Intensity — scales the Iris Pod plasma glow (persisted). */
+@Composable
+private fun VoiceIntensitySection(scheme: MonoScheme) {
+    val context = LocalContext.current
+    var intensity by remember {
+        mutableStateOf(
+            com.aura.aura_ui.presentation.components.PodGlowPrefs.get(context),
+        )
+    }
+    Column {
+        MonoSectionLabel("Voice Intensity", scheme)
+        MonoCardGroup(scheme) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SliderRow(
+                    label = "Pod glow intensity",
+                    valueText = "%.1f×".format(intensity),
+                    value = intensity,
+                    range = com.aura.aura_ui.presentation.components.PodGlowPrefs.MIN..
+                        com.aura.aura_ui.presentation.components.PodGlowPrefs.MAX,
+                    scheme = scheme,
+                ) { v ->
+                    intensity = v
+                    com.aura.aura_ui.presentation.components.PodGlowPrefs.set(context, v)
+                }
+            }
+        }
+        Hint(
+            "Controls how bright the plasma glow is on the Iris Pod bar " +
+                "(Chat Hub and floating bar). Default is 1.0×.",
+            scheme,
+        )
+    }
+}
+
 private fun HandsFreeSection(scheme: MonoScheme) {
     val context = LocalContext.current
     val wakeWordEnabled by ThemeManager.enableWakeWord.collectAsStateWithLifecycle()
