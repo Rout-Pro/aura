@@ -629,7 +629,13 @@ fun MonoSettingsScreen(
                     AuraSwitch(
                         showStateLabel = true,
                         checked = screenVisionEnabled,
-                        onCheckedChange = { ScreenVisionStore.setEnabled(context, it) },
+                        onCheckedChange = {
+                            ScreenVisionStore.setEnabled(context, it)
+                            // v33: vision off ends any share session/frame.
+                            if (!it) {
+                                com.aura.aura_ui.overlay.ScreenShareSession.stop(context)
+                            }
+                        },
                     )
                 },
             )
