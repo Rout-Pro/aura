@@ -5,7 +5,8 @@ package com.aura.aura_ui.voice.neural
  *
  * Pure Kotlin with no Android dependencies so routing, text processing and catalog rules can be
  * unit-tested on the JVM. Nothing here speaks by itself; the existing speakers
- * (`ElevenLabsSpeaker`, `PiperSpeaker`, system TTS) consume these values:
+ * (`ElevenLabsSpeaker`, `PiperSpeaker`) consume these values. The phone's
+ * system/device TTS voice is never an engine (v35 rule).
  * - [SpeakingStyle] parameters are passed to the engines as-is (ElevenLabs `voice_settings`,
  *   Piper speaking-rate multiplier, inter-sentence pause scaling).
  * - [NeuralVoiceIdentity.online] is an ElevenLabs voice id, [NeuralVoiceIdentity.offline] is a
@@ -18,7 +19,8 @@ enum class TtsEngineMode(val label: String, val blurb: String) {
     AUTO(
         "Auto",
         "Uses the most natural voice available: online neural voice first, then the " +
-            "downloaded offline voice, then the system voice if allowed.",
+            "downloaded offline voice. If neither can speak, Iris stays silent — " +
+            "the device voice is never used.",
     ),
     ONLINE(
         "Online",
@@ -36,7 +38,8 @@ enum class TtsEngineMode(val label: String, val blurb: String) {
 enum class TtsEngineId(val label: String) {
     ELEVENLABS("ElevenLabs (online neural)"),
     PIPER("Piper (offline neural)"),
-    SYSTEM("System voice"),
+    // No SYSTEM entry on purpose (v35): Iris must never speak in the
+    // phone/device system TTS voice, so routing cannot even name it.
 }
 
 /** ElevenLabs `voice_settings` values, ready to put into the request body. */
@@ -157,7 +160,7 @@ data class NeuralVoiceIdentity(
     val sampleText: String,
     /** Real playback shaping: multiplies speaking rate on every engine. */
     val speedFactor: Float = 1.0f,
-    /** Real pitch shaping on the system voice; neural voices keep their own pitch. */
+    /** Kept for catalog compatibility; neural voices keep their own pitch. */
     val pitchFactor: Float = 1.0f,
     /** Style applied when this preset is selected (user can change it after). */
     val preferredStyle: SpeakingStyle? = null,
