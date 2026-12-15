@@ -91,10 +91,11 @@ class CompanionConfig(context: Context) {
         /**
          * How long the server waits for silence before deciding the user's turn ended. It is paid
          * in full on EVERY reply, so it is a direct latency lever: 600 ms was measured as pure dead
-         * air on top of the ~2.1 s think+speak time. 400 ms keeps a natural mid-sentence pause from
-         * cutting the user off while giving back 200 ms per turn.
+         * air on top of the ~2.1 s think+speak time. v28 noise-proof voice: 750 ms pause
+         * tolerance so a natural mid-sentence pause, cough or background noise does not cut
+         * the user off or end listening early (ExploreLogic.PAUSE_TOLERANCE_MS).
          */
-        const val SILENCE_DURATION_MS = 400
+        const val SILENCE_DURATION_MS = 750
         const val DEFAULT_LANGUAGE = "en-US"
         private const val KEY_ENABLED = "companion_enabled"
         private const val KEY_USE_GEMINI_LIVE = "use_gemini_live"
