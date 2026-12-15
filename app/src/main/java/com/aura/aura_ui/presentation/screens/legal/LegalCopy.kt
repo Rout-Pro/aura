@@ -43,8 +43,9 @@ What Iris processes, and where it goes
   transcribed on your phone too. Without it, Iris uses Android's speech recognizer:
   on the phone where that is available, otherwise your phone's default speech
   service, which may send your audio to its maker (often Google). In live
-  conversation mode your audio goes to your AI provider. Spoken replies use the
-  on-device voice or your phone's text-to-speech service.
+  conversation mode your audio goes to your AI provider. Spoken replies use
+  Gemini Live, ElevenLabs (with your key), or the downloaded offline Piper
+  voice — never your phone's text-to-speech voice.
 • Screen content: while running a task, Iris reads on-screen elements and can take
   screenshots to decide what to tap or type. Known banking, payment and
   authenticator apps are blocked. That list cannot cover every app, and you can
