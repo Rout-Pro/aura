@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Construction
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Hub
@@ -264,6 +265,7 @@ fun AgentHubScreen(
     onOpenBackgroundJobs: () -> Unit = {},
     onOpenVideoEdit: () -> Unit = {},
     onOpenVisualHub: () -> Unit = {},
+    onOpenExplore: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = rememberMonoScheme()
@@ -529,6 +531,13 @@ fun AgentHubScreen(
                 title = "Visual Hub",
                 subtitle = "Ask out loud — Iris generates a visual and explains it",
                 onClick = onOpenVisualHub,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.Explore,
+                title = "Explore",
+                subtitle = "Your World, Awareness, tour, looks, notes & more",
+                onClick = onOpenExplore,
             )
         }
 
