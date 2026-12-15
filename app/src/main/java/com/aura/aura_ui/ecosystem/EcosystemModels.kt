@@ -67,7 +67,7 @@ data class EcoResearch(
     val createdAtEpochMs: Long,
 )
 
-enum class EcoCreativeKind { IMAGE, CAPTION, SCRIPT, TITLE, HASHTAGS, VIDEO_PLAN, TEXT }
+enum class EcoCreativeKind { IMAGE, CAPTION, SCRIPT, TITLE, HASHTAGS, VIDEO_PLAN, TEXT, VISUAL }
 
 /** One Creator Studio output. [filePath] is set only for a real generated image file. */
 @Serializable
