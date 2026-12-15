@@ -225,16 +225,21 @@ fun Modifier.dockTintedGlass(
             elevation = 18.dp,
             shape = shape,
             clip = false,
-            ambientColor = Color(0x4796B4F0),
-            spotColor = Color(0x4796B4F0),
+            ambientColor = Color(0x6696B4F0),
+            spotColor = Color(0x6696B4F0),
         )
         .clip(shape)
         .drawWithCache {
             val tintBrush = Brush.linearGradient(
                 colors = if (canBlur) {
+                    // v33: preview tint alone read near-black over the
+                    // app's black background on device (preview had
+                    // colourful tiles behind the dock). Brighter tint
+                    // + sheen below so it reads as glass everywhere,
+                    // while blurred content still shows through.
                     listOf(
-                        Color(168, 188, 226).copy(alpha = 0.26f),
-                        Color(120, 140, 180).copy(alpha = 0.16f),
+                        Color(196, 212, 240).copy(alpha = 0.42f),
+                        Color(150, 170, 208).copy(alpha = 0.30f),
                     )
                 } else {
                     // Pre-Android-12 fallback: deeper frosted tint so
@@ -252,6 +257,15 @@ fun Modifier.dockTintedGlass(
                 startY = size.height * 0.55f,
                 endY = size.height,
             )
+            val topSheen = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.28f),
+                    Color.White.copy(alpha = 0.04f),
+                    Color.Transparent,
+                ),
+                startY = 0f,
+                endY = size.height * 0.65f,
+            )
             val pillPath = Path().apply {
                 addRoundRect(
                     RoundRect(
@@ -264,11 +278,11 @@ fun Modifier.dockTintedGlass(
             onDrawBehind {
                 if (canBlur && backdrop != null) {
                     if (backdrop.renderEffect == null) {
-                        val radius = 22.dp.toPx()
+                        val radius = 18.dp.toPx()
                         backdrop.renderEffect =
                             BlurEffect(radius, radius, TileMode.Clamp)
                         backdrop.colorFilter = ColorFilter.colorMatrix(
-                            ColorMatrix().apply { setToSaturation(1.65f) },
+                            ColorMatrix().apply { setToSaturation(1.85f) },
                         )
                     }
                     val origin = backdropOrigin()
@@ -282,6 +296,7 @@ fun Modifier.dockTintedGlass(
                     }
                 }
                 drawRect(brush = tintBrush)
+                drawRect(brush = topSheen)
                 drawRect(brush = bottomSheen)
                 // Specular top edge (chamakti kinari): 1.5px white .75.
                 drawLine(
@@ -292,7 +307,7 @@ fun Modifier.dockTintedGlass(
                 )
             }
         }
-        .border(1.dp, Color.White.copy(alpha = 0.42f), shape)
+        .border(1.dp, Color.White.copy(alpha = 0.58f), shape)
 }
 
 /**
