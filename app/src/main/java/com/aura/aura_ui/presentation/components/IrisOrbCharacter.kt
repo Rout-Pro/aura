@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -242,6 +244,20 @@ fun IrisOrbCharacter(
     // Funny chat -> dancing chibi, love chat -> heart-eyes close-up;
     // either replaces the normal girl for a few seconds.
     val reactionKind by OrbReaction.kind.collectAsState()
+    // v28 character look (Explore): accessory + glow tint overlays.
+    val orbContext = LocalContext.current
+    val lookAccessory = remember {
+        runCatching {
+            orbContext.getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
+                .getString("orb_look_accessory", "None") ?: "None"
+        }.getOrDefault("None")
+    }
+    val lookTint = remember {
+        runCatching {
+            orbContext.getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
+                .getString("orb_look_tint", "Natural") ?: "Natural"
+        }.getOrDefault("Natural")
+    }
     val funnyReaction = reactionKind == ReactionKind.FUNNY
     val faceReaction = reactionKind != ReactionKind.NONE && !funnyReaction
 
@@ -788,6 +804,84 @@ fun IrisOrbCharacter(
                         size = Size(barWidth, height),
                         cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
                     )
+                }
+            }
+
+            // v28 look overlay: glow tint ring + accessory, normal state only.
+            if (reactionKind == ReactionKind.NONE) {
+                val tintColor = when (lookTint) {
+                    "Pink glow" -> Color(0xFFFF7AC3)
+                    "Blue glow" -> Color(0xFF57C7E8)
+                    "Golden glow" -> Color(0xFFF2C14E)
+                    else -> null
+                }
+                if (tintColor != null) {
+                    drawCircle(
+                        color = tintColor.copy(alpha = 0.55f),
+                        radius = r * 1.04f,
+                        center = c,
+                        style = Stroke(width = r * 0.028f),
+                    )
+                }
+                val ax = c.x + r * 0.52f
+                val ay = c.y - r * 0.62f
+                when (lookAccessory) {
+                    "Bow" -> {
+                        val bow = Color(0xFFFF6FA5)
+                        drawPath(
+                            Path().apply {
+                                moveTo(ax, ay)
+                                lineTo(ax - r * 0.20f, ay - r * 0.11f)
+                                lineTo(ax - r * 0.20f, ay + r * 0.11f)
+                                close()
+                            },
+                            bow,
+                        )
+                        drawPath(
+                            Path().apply {
+                                moveTo(ax, ay)
+                                lineTo(ax + r * 0.20f, ay - r * 0.11f)
+                                lineTo(ax + r * 0.20f, ay + r * 0.11f)
+                                close()
+                            },
+                            bow,
+                        )
+                        drawCircle(Color(0xFFFF4D94), r * 0.055f, Offset(ax, ay))
+                    }
+                    "Star clip" -> {
+                        val star = Path()
+                        for (i in 0 until 10) {
+                            val angle = -PI.toFloat() / 2f + i * PI.toFloat() / 5f
+                            val rad = if (i % 2 == 0) r * 0.15f else r * 0.065f
+                            val px = ax + cos(angle) * rad
+                            val py = ay + sin(angle) * rad
+                            if (i == 0) star.moveTo(px, py) else star.lineTo(px, py)
+                        }
+                        star.close()
+                        drawPath(star, Color(0xFFF2C14E))
+                    }
+                    "Flower" -> {
+                        for (i in 0 until 5) {
+                            val angle = i * 2f * PI.toFloat() / 5f
+                            drawCircle(
+                                Color(0xFFFFB7D5),
+                                r * 0.075f,
+                                Offset(
+                                    ax + cos(angle) * r * 0.09f,
+                                    ay + sin(angle) * r * 0.09f,
+                                ),
+                            )
+                        }
+                        drawCircle(Color(0xFFF2C14E), r * 0.055f, Offset(ax, ay))
+                    }
+                    "Heart clip" -> {
+                        withTransform({
+                            translate(ax, ay)
+                            scale(r * 0.34f, r * 0.34f)
+                        }) {
+                            drawPath(unitHeartPath(), Color(0xFFFF5CA8))
+                        }
+                    }
                 }
             }
 
