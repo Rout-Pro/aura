@@ -216,9 +216,14 @@ class IrisWallpaperService : WallpaperService() {
                     else -> 0.015f * sin(t * 1.4f)
                 })
 
-            // State rings.
+            // State rings (living wallpaper glow, toggleable in Explore).
+            val glowOn = runCatching {
+                applicationContext
+                    .getSharedPreferences("aura_settings", MODE_PRIVATE)
+                    .getBoolean("living_wallpaper_glow", true)
+            }.getOrDefault(true)
             paint.style = Paint.Style.STROKE
-            when (status) {
+            if (glowOn) when (status) {
                 AuraStatus.Listening -> {
                     paint.strokeWidth = radius * 0.045f
                     paint.color = withAlpha(accent, 190)
