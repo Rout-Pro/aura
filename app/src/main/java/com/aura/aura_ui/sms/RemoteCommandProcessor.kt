@@ -707,8 +707,8 @@ object RemoteCommandProcessor {
     /**
      * Speaks [rest] loudly on the alarm stream (so a silent ringer does not swallow it;
      * total-silence DND still can), through the same voice order as every other reply:
-     * ElevenLabs when switched on, then the on-device Piper voice, and the phone's system
-     * voice only as the last fallback. The reply names the engine that actually spoke —
+     * ElevenLabs when switched on, then the offline Piper voice. The device
+     * voice is never used (v35). The reply names the engine that actually spoke —
      * or honestly says nothing could.
      */
     private fun handleSay(context: Context, rest: String) {
@@ -740,7 +740,9 @@ object RemoteCommandProcessor {
                     if (spoken) finish("Bol diya ($engine): $text")
                     else finish(
                         "SAY failed: no voice could speak it " +
-                            "(ElevenLabs/Piper unavailable, system voice fallback failed)"
+                            "(ElevenLabs/Piper unavailable — add an ElevenLabs key " +
+                                "in Settings \u2192 Voice or download the offline Piper " +
+                                "voice; the device voice is never used)"
                     )
                 },
             )
