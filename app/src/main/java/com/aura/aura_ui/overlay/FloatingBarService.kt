@@ -149,7 +149,7 @@ class FloatingBarService : Service() {
             voiceSub?.text = podVoiceSubtext(phase(), muted, replyingTo)
             voiceWave?.apply {
                 podPhase = phase()
-                muted = VoiceSessionControls.muted
+                this.muted = VoiceSessionControls.muted
             }
             setPill(pillListening, phase() == PodVoicePhase.LISTENING && !muted)
             setPill(pillThinking, phase() == PodVoicePhase.THINKING)
