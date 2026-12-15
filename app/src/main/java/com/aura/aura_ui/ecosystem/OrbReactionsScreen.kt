@@ -15,6 +15,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,6 +95,34 @@ fun OrbReactionsScreen(onBack: () -> Unit) {
         }
     }
 
+    // v34 Abuse Reaction Sound slots (his own audio, phone only).
+    var abuseSlotNames by remember { mutableStateOf<List<String?>>(emptyList()) }
+    var pendingSlot by remember { mutableStateOf<Int?>(null) }
+    val abuseEnabled by com.aura.aura_ui.voice.AbuseReactionSounds.enabled
+        .collectAsState()
+    fun refreshSlots() {
+        abuseSlotNames = (0 until com.aura.aura_ui.voice.AbuseReactionSounds.SLOT_COUNT)
+            .map { com.aura.aura_ui.voice.AbuseReactionSounds.slotName(context, it) }
+    }
+    LaunchedEffect(Unit) { refreshSlots() }
+    val audioPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val slot = pendingSlot
+        pendingSlot = null
+        if (uri == null || slot == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                com.aura.aura_ui.voice.AbuseReactionSounds.assign(context, slot, uri)
+            }
+            status = result.fold(
+                onSuccess = { "Slot ${slot + 1} mein audio lag gaya: $it" },
+                onFailure = { "Nahi laga: ${it.message ?: "file ki dikkat"}" },
+            )
+            refreshSlots()
+        }
+    }
+
     val kinds = ReactionKind.entries.filter { it != ReactionKind.NONE }
 
     EcoScreen(
@@ -133,6 +162,73 @@ fun OrbReactionsScreen(onBack: () -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         EcoBody("Laga raha hoon…", dim = true)
                     }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        item {
+            EcoCard {
+                Column {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        EcoTitle("Abuse Reaction Sounds")
+                        Switch(
+                            checked = abuseEnabled,
+                            onCheckedChange = { v ->
+                                com.aura.aura_ui.voice.AbuseReactionSounds
+                                    .setEnabled(context, v)
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    EcoBody(
+                        "Koi gali de to yahan lagayi hui audio sunegi — pehle " +
+                            "Slot 1, phir dobara gali par Slot 2, phir 3... " +
+                            "aise hi order mein chalegi. Kuch der shaanti rahi " +
+                            "to wapas Slot 1 se shuru hogi. Apni audio file " +
+                            "phone se lagao; files sirf isi phone par rehti " +
+                            "hain, Backup mein shamil nahi hain, aur app " +
+                            "uninstall karne se mit jayengi. Koi slot khaali " +
+                            "hai to sirf shaant jawab aur annoyed reaction " +
+                            "aayega. Silent mode, call ya BIG MUTE mein awaaz " +
+                            "nahi bajegi.",
+                    )
+                    (0 until com.aura.aura_ui.voice.AbuseReactionSounds.SLOT_COUNT)
+                        .forEach { slot ->
+                            Spacer(Modifier.height(10.dp))
+                            EcoTitle("Slot ${slot + 1}")
+                            EcoBody(
+                                abuseSlotNames.getOrNull(slot)
+                                    ?: "Khaali hai — audio lagao",
+                                dim = true,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                EcoButton("Assign Audio") {
+                                    pendingSlot = slot
+                                    audioPicker.launch(arrayOf("audio/*"))
+                                }
+                                if (abuseSlotNames.getOrNull(slot) != null) {
+                                    EcoButton("Test") {
+                                        val played = com.aura.aura_ui.voice
+                                            .AbuseReactionSounds.test(context, slot)
+                                        if (!played) {
+                                            status = "Awaaz nahi baji — silent " +
+                                                "mode, call ya BIG MUTE check karo."
+                                        }
+                                    }
+                                    EcoButton("Remove") {
+                                        com.aura.aura_ui.voice.AbuseReactionSounds
+                                            .remove(context, slot)
+                                        status = "Slot ${slot + 1} khaali kar diya."
+                                        refreshSlots()
+                                    }
+                                }
+                            }
+                        }
                 }
             }
             Spacer(Modifier.height(10.dp))
