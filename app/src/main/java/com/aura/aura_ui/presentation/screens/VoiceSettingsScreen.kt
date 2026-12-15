@@ -1573,7 +1573,6 @@ private fun ListeningRangeSection(scheme: MonoScheme) {
     }
 }
 
-@Composable
 /** v30: Voice Intensity — scales the Iris Pod plasma glow (persisted). */
 @Composable
 private fun VoiceIntensitySection(scheme: MonoScheme) {
@@ -1608,6 +1607,7 @@ private fun VoiceIntensitySection(scheme: MonoScheme) {
     }
 }
 
+@Composable
 private fun HandsFreeSection(scheme: MonoScheme) {
     val context = LocalContext.current
     val wakeWordEnabled by ThemeManager.enableWakeWord.collectAsStateWithLifecycle()
