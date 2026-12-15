@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * - Where it sits: Gemini Live still owns live conversation. For everything spoken through
  *   `AuraTTSManager` (replies, previews, offline lines, remote SAY), an enabled ElevenLabs
  *   voice speaks first; any failure falls back to the on-device Piper voice, and only then
- *   to the phone's system voice. Nothing here ever runs without a key the user typed in.
+ *   to any device voice (never used). Nothing here ever runs without a key the user typed in.
  * - Key storage: [EncryptedSharedPreferences] in the shared `aura_secure_keys` file
  *   (AES-256, Keystore master key), fail-closed — if the Keystore is unavailable the key is
  *   NOT saved in plaintext and Settings says so. The key is never logged.
