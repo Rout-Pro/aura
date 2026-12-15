@@ -350,6 +350,8 @@ class ConversationViewModel : ViewModel() {
         if (_partialTranscript.value == text) return
         _partialTranscript.value = text
         _state.update { it.copy(partialTranscript = text) }
+        // v29: publish for the Flow Bar live caption.
+        com.aura.aura_ui.services.VoiceStatusRegistry.setCaption(text)
     }
 
     /**
@@ -398,6 +400,7 @@ class ConversationViewModel : ViewModel() {
     fun resetToIdle() {
         finalizeInterruptedStreaming()
         _partialTranscript.value = ""
+        com.aura.aura_ui.services.VoiceStatusRegistry.setCaption("")
         _state.update {
             it.copy(
                 conversationState = ConversationPhase.IDLE,
