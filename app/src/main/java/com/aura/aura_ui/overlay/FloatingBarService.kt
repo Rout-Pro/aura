@@ -42,16 +42,19 @@ import com.aura.aura_ui.data.preferences.ScreenVisionStore
 import com.aura.aura_ui.livevision.CameraVisionActivity
 import com.aura.aura_ui.presentation.components.PodChip
 import com.aura.aura_ui.presentation.components.PodGlowPrefs
+import com.aura.aura_ui.presentation.components.PodLiveState
 import com.aura.aura_ui.presentation.components.PodMode
+import com.aura.aura_ui.presentation.components.PodSfx
 import com.aura.aura_ui.presentation.components.PodVoicePhase
 import com.aura.aura_ui.presentation.components.podBarLabel
 import com.aura.aura_ui.presentation.components.podChipPrompt
-import com.aura.aura_ui.presentation.components.podColors
 import com.aura.aura_ui.presentation.components.podGlowStrength
+import com.aura.aura_ui.presentation.components.podHeightDp
 import com.aura.aura_ui.presentation.components.podIsExpanded
+import com.aura.aura_ui.presentation.components.podLiveState
 import com.aura.aura_ui.presentation.components.podModeOnClose
-import com.aura.aura_ui.presentation.components.podVoiceHeading
-import com.aura.aura_ui.presentation.components.podVoiceSubtext
+import com.aura.aura_ui.presentation.components.podStatusText
+import com.aura.aura_ui.presentation.components.podTimerText
 import com.aura.aura_ui.presentation.components.podWaveBarFraction
 import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.services.VoiceSessionControls
@@ -62,21 +65,22 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 // ============================================================================
-// FLOATING BAR (v30 Iris Pod) — the approved floating-pod design over other
-// apps, drawn originally with Views/Canvas (same state logic as the Chat
-// Hub Compose pod): compact dark pill (+ · video · "Ask Iris..." · mic · X,
-// ~64dp) with blue-white plasma glow along the bottom edge, springing up to
-// a ~256dp card (Ask / Tools / Live Vision / Live Voice) above the
-// persistent bottom bar; background dims (blur-behind on Android 12+ where
-// the device supports it); tap outside collapses; X expanded collapses,
-// X compact minimizes to a glowing blue orb. Every control does real work:
-// typed/chip sends go to the overlay brain session (spoken reply), mic
-// starts real listening, video opens Camera Vision, tools open the real
-// pickers (via a one-shot Chat Hub handoff), mute really gates the mic.
-// Yellow italic live caption above the pod. Draggable, position remembered,
-// steps aside during calls. Overlay limits: camera preview itself lives in
-// Camera Vision (an overlay window cannot host the camera pipeline), and
-// gallery/file pickers open in Chat Hub — both labelled in the UI toasts.
+// FLOATING BAR (v31 Iris Live pod) — the approved floating-pod design over
+// other apps, drawn originally with Views/Canvas (same state logic as the
+// Chat Hub Compose pod): compact dark pill (+ · video · "Ask Iris..." ·
+// 48dp state-tint mic · X, ~92% width, 64dp) with liquid plasma ribbons
+// along the bottom, springing up into the seven state faces — Listening
+// (cyan sonar), Thinking (magenta), Speaking (amber), Pause (frosted),
+// Screen Share (green, LIVE REC timer, annotate drawing, neon frame),
+// Camera Vision (pink; preview itself opens in Camera Vision — an
+// overlay window cannot host the camera pipeline, labelled honestly),
+// Tools 3x2, Ask panel. A state-pill row at the top of the expanded pod
+// is the overlay equivalent of the Quick State Deck; tapping a pill
+// switches state for real. Background dims + blurs behind (Android 12+),
+// tap outside / drag handle down collapses, X expanded → Idle compact,
+// X compact → 64dp restore orb. Yellow italic live caption above the
+// pod. Draggable, position remembered, steps aside during calls. Every
+// control does real work; gallery/file pickers hand off to Chat Hub.
 // ============================================================================
 
 class FloatingBarService : Service() {
@@ -95,19 +99,16 @@ class FloatingBarService : Service() {
     private var micBtn: ImageButton? = null
     private var micSlash: View? = null
     private var inputField: EditText? = null
-    private var voiceHeading: TextView? = null
-    private var voiceSub: TextView? = null
-    private var voiceWave: PodWaveView? = null
-    private var pillListening: TextView? = null
-    private var pillThinking: TextView? = null
-    private var pillSpeaking: TextView? = null
-    private var stopBtn: ImageButton? = null
-    private var muteBtn: ImageButton? = null
+    private var recTimer: TextView? = null
+    private var annotateBtn: TextView? = null
     private var params: WindowManager.LayoutParams? = null
     private var mode: PodMode = PodMode.COMPACT
     private var replyingTo: String = ""
     private var barWidthPx: Int = 0
     private var heightAnimator: ValueAnimator? = null
+    private var screenSinceMs: Long = 0L
+    private var annotateOn: Boolean = false
+    private var lastVoiceFace: String = ""
     private val handler = Handler(Looper.getMainLooper())
     private var toastHide: Runnable? = null
 
@@ -116,6 +117,13 @@ class FloatingBarService : Service() {
         AuraStatus.Thinking, AuraStatus.Acting, AuraStatus.Verifying ->
             PodVoicePhase.THINKING
         else -> PodVoicePhase.LISTENING
+    }
+
+    private fun liveState(): PodLiveState {
+        ScreenVisionStore.hydrate(this)
+        return podLiveState(
+            mode, phase(), VoiceSessionControls.muted, ScreenVisionStore.enabled.value,
+        )
     }
 
     private val tick = object : Runnable {
@@ -134,40 +142,35 @@ class FloatingBarService : Service() {
                 }
             }
             val muted = VoiceSessionControls.muted
+            val state = liveState()
             podView?.apply {
                 podMode = mode
                 podPhase = phase()
+                liveState = state
                 level = VoiceStatusRegistry.audioLevel.value
                 glowIntensity = PodGlowPrefs.get(this@FloatingBarService)
             }
             orbView?.level = VoiceStatusRegistry.audioLevel.value
             barLabel?.text = podBarLabel(mode, phase(), muted)
             micSlash?.visibility = if (muted) View.VISIBLE else View.GONE
-            micBtn?.setImageResource(R.drawable.ic_mic)
-            // Live Voice pod follows the real session state.
-            voiceHeading?.text = podVoiceHeading(phase(), muted)
-            voiceSub?.text = podVoiceSubtext(phase(), muted, replyingTo)
-            voiceWave?.apply {
-                podPhase = phase()
-                this.muted = VoiceSessionControls.muted
-            }
-            setPill(pillListening, phase() == PodVoicePhase.LISTENING && !muted)
-            setPill(pillThinking, phase() == PodVoicePhase.THINKING)
-            setPill(pillSpeaking, phase() == PodVoicePhase.SPEAKING)
-            stopBtn?.visibility =
-                if (phase() == PodVoicePhase.SPEAKING) View.VISIBLE else View.GONE
-            muteBtn?.background = circleBg(
-                if (muted) Color.rgb(77, 20, 32) else Color.rgb(26, 33, 56),
+            micBtn?.background = circleBg(
+                if (muted) Color.rgb(77, 85, 102) else stateColor(state),
             )
-            handler.postDelayed(this, 120L)
+            // Voice face follows the real session: rebuild when it changes.
+            if (mode == PodMode.VOICE) {
+                val face = "${phase()}-$muted"
+                if (face != lastVoiceFace) {
+                    lastVoiceFace = face
+                    buildContent(PodMode.VOICE)
+                }
+            }
+            if (mode == PodMode.SCREEN && screenSinceMs > 0L) {
+                recTimer?.text = podTimerText(
+                    (System.currentTimeMillis() - screenSinceMs) / 1000L,
+                )
+            }
+            handler.postDelayed(this, 150L)
         }
-    }
-
-    private fun setPill(view: TextView?, active: Boolean) {
-        view ?: return
-        view.background = pillBg(if (active) BLUE else Color.TRANSPARENT)
-        view.setTextColor(if (active) Color.WHITE else DIM)
-        view.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -192,47 +195,67 @@ class FloatingBarService : Service() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    private fun stateColor(state: PodLiveState): Int = when (state) {
+        PodLiveState.IDLE -> Color.rgb(47, 123, 255)
+        PodLiveState.LISTENING -> Color.rgb(0, 213, 232)
+        PodLiveState.THINKING -> Color.rgb(217, 70, 239)
+        PodLiveState.SPEAKING -> Color.rgb(245, 158, 11)
+        PodLiveState.PAUSE -> Color.rgb(229, 231, 235)
+        PodLiveState.SCREEN -> Color.rgb(34, 197, 94)
+        PodLiveState.CAMERA -> Color.rgb(244, 63, 94)
+    }
+
     private fun circleBg(color: Int): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(color)
     }
 
-    private fun pillBg(color: Int): GradientDrawable = GradientDrawable().apply {
+    private fun pillBg(color: Int, stroke: Int = Color.argb(61, 255, 255, 255)): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(999).toFloat()
+            setColor(color)
+            setStroke(dp(1), stroke)
+        }
+
+    private fun tileBg(tint: Int): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(999).toFloat()
-        setColor(color)
-        setStroke(dp(1), Color.argb(61, 255, 255, 255))
+        cornerRadius = dp(16).toFloat()
+        setColor(Color.rgb(20, 27, 46))
+        setStroke(dp(1), Color.argb(90, Color.red(tint), Color.green(tint), Color.blue(tint)))
     }
 
-    private fun tileBg(): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(18).toFloat()
-        setColor(Color.rgb(22, 28, 46))
-        setStroke(dp(1), Color.argb(61, 255, 255, 255))
-    }
-
-    private fun iconButton(iconRes: Int, desc: String, onTap: () -> Unit): ImageButton =
+    private fun iconButton(
+        iconRes: Int,
+        desc: String,
+        sizeDp: Int = 42,
+        onTap: () -> Unit,
+    ): ImageButton =
         ImageButton(this).apply {
             setImageResource(iconRes)
             contentDescription = desc
             setBackgroundColor(Color.TRANSPARENT)
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+            val pad = dp((sizeDp - 21) / 2)
+            setPadding(pad, pad, pad, pad)
+            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
             setOnClickListener { onTap() }
         }
 
     private fun refreshActiveIcons() {
         plusBtn?.background =
-            if (mode == PodMode.TOOLS) circleBg(BLUE) else null
+            if (mode == PodMode.TOOLS) circleBg(stateColor(liveState())) else null
         videoBtn?.background =
-            if (mode == PodMode.VISION) circleBg(BLUE) else null
-        micBtn?.background =
-            if (mode == PodMode.VOICE) circleBg(BLUE) else null
+            if (mode == PodMode.CAMERA) circleBg(stateColor(PodLiveState.CAMERA)) else null
     }
 
     private fun showToast(text: String) {
         toastText?.text = text
         toastView?.apply {
+            background = pillBg(
+                Color.argb(230, 13, 19, 34),
+                Color.argb(165, Color.red(stateColor(liveState())),
+                    Color.green(stateColor(liveState())), Color.blue(stateColor(liveState()))),
+            )
             visibility = View.VISIBLE
             alpha = 1f
         }
@@ -243,7 +266,7 @@ class FloatingBarService : Service() {
             }?.start()
         }
         toastHide = hide
-        handler.postDelayed(hide, 2600L)
+        handler.postDelayed(hide, 3000L)
     }
 
     private fun showBar() {
@@ -258,21 +281,21 @@ class FloatingBarService : Service() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
         }
-        // Toast pill (blue check + text), just above the pod.
+        // Quote/toast pill (state border + text), just above the pod.
         toastView = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = pillBg(Color.argb(230, 20, 26, 42))
-            setPadding(dp(14), dp(7), dp(14), dp(7))
+            background = pillBg(Color.argb(230, 13, 19, 34))
+            setPadding(dp(15), dp(9), dp(15), dp(9))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = dp(12) }
         }
         toastView?.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_check)
-            setColorFilter(BLUE)
+            setColorFilter(Color.rgb(0, 213, 232))
             layoutParams = LinearLayout.LayoutParams(dp(15), dp(15))
         })
         toastText = TextView(this).apply {
@@ -298,10 +321,12 @@ class FloatingBarService : Service() {
         }
         root.addView(captionView)
 
-        // Minimized orb (hidden until X on the compact bar).
+        // Minimized restore orb (64dp, hidden until X on the compact bar).
         orbView = PodOrbView(this).apply {
             visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
+                gravity = Gravity.END
+            }
             setOnClickListener { setMode(PodMode.COMPACT) }
         }
         root.addView(orbView)
@@ -326,7 +351,7 @@ class FloatingBarService : Service() {
         }
         podColumn.addView(contentBox)
 
-        // Persistent bottom bar: + · video · label · mic · X
+        // Persistent bottom bar: + · video · "Ask Iris..." · mic · X
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -339,17 +364,17 @@ class FloatingBarService : Service() {
             setMode(if (mode == PodMode.TOOLS) PodMode.COMPACT else PodMode.TOOLS)
         }
         bar.addView(plusBtn)
-        videoBtn = iconButton(R.drawable.ic_videocam, "Live Vision") {
-            setMode(if (mode == PodMode.VISION) PodMode.COMPACT else PodMode.VISION)
+        videoBtn = iconButton(R.drawable.ic_videocam, "Camera Vision") {
+            setMode(if (mode == PodMode.CAMERA) PodMode.COMPACT else PodMode.CAMERA)
         }
         bar.addView(videoBtn)
         barLabel = TextView(this).apply {
             text = "Ask Iris..."
             setTextColor(DIM)
             textSize = 15f
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
-            setPadding(dp(6), dp(12), dp(6), dp(12))
+            setPadding(dp(8), dp(12), dp(6), dp(12))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
                 setMode(
@@ -363,19 +388,20 @@ class FloatingBarService : Service() {
             }
         }
         bar.addView(barLabel)
-        // Mic with red mute slash overlay.
+        // Mic: 48dp state-tint circle with red mute slash overlay.
         val micWrap = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
         }
-        micBtn = iconButton(R.drawable.ic_mic, "Live Voice") {
+        micBtn = iconButton(R.drawable.ic_mic, "Live Voice", sizeDp = 48) {
             if (mode == PodMode.VOICE) {
                 setMode(PodMode.COMPACT)
             } else {
+                VoiceSessionControls.setMuted(false)
                 setMode(PodMode.VOICE)
                 AuraOverlayService.showAndListen(this@FloatingBarService, "floating_pod")
             }
         }
-        micBtn?.layoutParams = FrameLayout.LayoutParams(dp(42), dp(42))
+        micBtn?.layoutParams = FrameLayout.LayoutParams(dp(48), dp(48))
         micWrap.addView(micBtn)
         micSlash = View(this).apply {
             background = GradientDrawable().apply {
@@ -409,7 +435,7 @@ class FloatingBarService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = prefs.getInt(KEY_Y, dp(28))
+            y = prefs.getInt(KEY_Y, dp(24))
         }
         params = layoutParams
 
@@ -460,7 +486,13 @@ class FloatingBarService : Service() {
     }
 
     private fun setMode(next: PodMode) {
+        val wasExpanded = podIsExpanded(mode)
         mode = next
+        if (next == PodMode.VOICE) lastVoiceFace = "${phase()}-${VoiceSessionControls.muted}"
+        PodSfx.play(
+            this,
+            if (podIsExpanded(next)) PodSfx.Kind.EXPAND else PodSfx.Kind.COLLAPSE,
+        )
         val expanded = podIsExpanded(next)
         val minimized = next == PodMode.MINIMIZED
         orbView?.visibility = if (minimized) View.VISIBLE else View.GONE
@@ -471,14 +503,14 @@ class FloatingBarService : Service() {
         refreshActiveIcons()
         barLabel?.setTextColor(if (next == PodMode.COMPACT) DIM else Color.rgb(244, 246, 255))
 
-        // Spring the pod height between compact and card.
+        // Spring the pod height between compact and the state face.
         podView?.let { pod ->
-            val target = if (expanded) dp(256) else dp(64)
+            val target = dp(podHeightDp(next, liveState()))
             val from = pod.layoutParams.height.takeIf { it > 0 } ?: dp(64)
             heightAnimator?.cancel()
             if (from != target && !minimized) {
                 heightAnimator = ValueAnimator.ofInt(from, target).apply {
-                    duration = 420L
+                    duration = 430L
                     interpolator = OvershootInterpolator(0.55f)
                     addUpdateListener { anim ->
                         pod.layoutParams.height = anim.animatedValue as Int
@@ -496,7 +528,7 @@ class FloatingBarService : Service() {
         // focusable only while expanded (typing), never stealing the app
         // underneath when compact/minimized.
         params?.apply {
-            width = if (minimized) dp(72) else barWidthPx
+            width = if (minimized) dp(76) else barWidthPx
             flags = if (expanded) {
                 var f = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
@@ -520,21 +552,161 @@ class FloatingBarService : Service() {
             inputField?.post {
                 imm?.showSoftInput(inputField, InputMethodManager.SHOW_IMPLICIT)
             }
-        } else {
+        } else if (wasExpanded) {
             imm?.hideSoftInputFromWindow(inputField?.windowToken, 0)
         }
+    }
+
+    /** Deck equivalent: seven state pills; tap switches state for real. */
+    private fun statePillRow(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(14), dp(8), dp(14), dp(2))
+        }
+        val active = liveState()
+        for (state in PodLiveState.entries) {
+            val color = stateColor(state)
+            val pill = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = pillBg(
+                    if (state == active) {
+                        Color.argb(56, Color.red(color), Color.green(color), Color.blue(color))
+                    } else {
+                        Color.rgb(20, 26, 44)
+                    },
+                    if (state == active) color else Color.argb(46, 255, 255, 255),
+                )
+                setPadding(dp(11), dp(6), dp(11), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(8) }
+                setOnClickListener { deckStateAction(state) }
+            }
+            pill.addView(View(this).apply {
+                background = circleBg(color)
+                layoutParams = LinearLayout.LayoutParams(dp(8), dp(8))
+            })
+            pill.addView(TextView(this).apply {
+                text = state.label
+                setTextColor(if (state == active) Color.WHITE else Color.rgb(199, 206, 221))
+                textSize = 12f
+                if (state == active) setTypeface(null, Typeface.BOLD)
+                setPadding(dp(6), 0, 0, 0)
+            })
+            row.addView(pill)
+        }
+        return HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+        }
+    }
+
+    private fun deckStateAction(state: PodLiveState) {
+        PodSfx.play(this, PodSfx.Kind.STATE)
+        when (state) {
+            PodLiveState.IDLE -> setMode(PodMode.COMPACT)
+            PodLiveState.LISTENING -> {
+                VoiceSessionControls.setMuted(false)
+                setMode(PodMode.VOICE)
+                AuraOverlayService.showAndListen(this, "floating_pod")
+            }
+            PodLiveState.THINKING -> {
+                if (phase() == PodVoicePhase.THINKING) {
+                    setMode(PodMode.VOICE)
+                } else {
+                    showToast("Thinking tab aayega jab Iris kaam karegi — kuch bhejo")
+                    setMode(PodMode.ASK)
+                }
+            }
+            PodLiveState.SPEAKING -> {
+                if (phase() == PodVoicePhase.SPEAKING) {
+                    setMode(PodMode.VOICE)
+                } else {
+                    showToast("Abhi Iris bol nahi rahi — kuch poochho, jawab bolegi")
+                    setMode(PodMode.ASK)
+                }
+            }
+            PodLiveState.PAUSE -> {
+                VoiceSessionControls.setMuted(true)
+                setMode(PodMode.VOICE)
+            }
+            PodLiveState.SCREEN -> {
+                startScreenShare()
+                setMode(PodMode.SCREEN)
+            }
+            PodLiveState.CAMERA -> setMode(PodMode.CAMERA)
+        }
+    }
+
+    /** Drag handle + centred status pill + state pills, atop every face. */
+    private fun podHeader(): View {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(7), 0, 0)
+        }
+        val handleWrap = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(72), dp(18))
+        }
+        handleWrap.addView(View(this).apply {
+            background = pillBg(Color.argb(89, 255, 255, 255), Color.TRANSPARENT)
+            layoutParams = FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER)
+        })
+        var downY = 0f
+        handleWrap.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downY = event.rawY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (event.rawY - downY > dp(36)) {
+                        setMode(PodMode.COMPACT)
+                    }
+                    true
+                }
+                else -> true
+            }
+        }
+        col.addView(handleWrap)
+        val state = liveState()
+        val color = stateColor(state)
+        val status = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = pillBg(Color.argb(204, 10, 15, 30), color)
+            setPadding(dp(13), dp(5), dp(13), dp(5))
+        }
+        status.addView(View(this).apply {
+            background = circleBg(color)
+            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7))
+        })
+        status.addView(TextView(this).apply {
+            text = podStatusText(state).removePrefix("● ").removePrefix("✦ ")
+            setTextColor(color)
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            letterSpacing = 0.14f
+            setPadding(dp(7), 0, 0, 0)
+        })
+        col.addView(status)
+        col.addView(statePillRow())
+        return col
     }
 
     private fun buildContent(forMode: PodMode) {
         val box = contentBox ?: return
         box.removeAllViews()
-        voiceHeading = null; voiceSub = null; voiceWave = null
-        pillListening = null; pillThinking = null; pillSpeaking = null
-        stopBtn = null; muteBtn = null
+        recTimer = null
+        annotateBtn = null
+        box.addView(podHeader())
         when (forMode) {
             PodMode.ASK -> box.addView(buildAsk())
             PodMode.TOOLS -> box.addView(buildTools())
-            PodMode.VISION -> box.addView(buildVision())
+            PodMode.VISION, PodMode.CAMERA -> box.addView(buildCamera())
+            PodMode.SCREEN -> box.addView(buildScreen())
             PodMode.VOICE -> box.addView(buildVoice())
             else -> Unit
         }
@@ -543,7 +715,7 @@ class FloatingBarService : Service() {
     private fun buildAsk(): View {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(6))
+            setPadding(dp(18), dp(10), dp(18), dp(6))
         }
         col.addView(TextView(this).apply {
             text = "Ask Iris"
@@ -554,22 +726,26 @@ class FloatingBarService : Service() {
         val fieldRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = pillBg(Color.rgb(20, 26, 44))
-            setPadding(dp(16), dp(5), dp(5), dp(5))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(12) }
         }
         inputField = EditText(this).apply {
-            hint = "Type anything..."
+            hint = "Ask Iris anything..."
             setHintTextColor(DIM)
             setTextColor(Color.WHITE)
             textSize = 15f
-            setBackgroundColor(Color.TRANSPARENT)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.rgb(17, 24, 48))
+                setStroke(dp(1), Color.argb(51, 255, 255, 255))
+            }
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_SEND
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEND) {
                     sendText()
@@ -583,9 +759,15 @@ class FloatingBarService : Service() {
         fieldRow.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ic_arrow_up)
             contentDescription = "Send"
-            background = circleBg(BLUE)
-            setPadding(dp(9), dp(9), dp(9), dp(9))
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.rgb(0, 213, 232))
+            }
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                leftMargin = dp(9)
+            }
             setOnClickListener { sendText() }
         })
         col.addView(fieldRow)
@@ -599,7 +781,7 @@ class FloatingBarService : Service() {
                 text = label
                 setTextColor(Color.rgb(244, 246, 255))
                 textSize = 13f
-                background = pillBg(Color.rgb(26, 33, 56))
+                background = pillBg(Color.rgb(24, 32, 58))
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -608,13 +790,9 @@ class FloatingBarService : Service() {
                 setOnClickListener { action() }
             })
         }
-        chip("Explain this") { sendChip(PodChip.EXPLAIN) }
-        chip("Summarize") { sendChip(PodChip.SUMMARIZE) }
-        chip("Voice mode") {
-            setMode(PodMode.VOICE)
-            AuraOverlayService.showAndListen(this, "floating_pod")
-        }
-        chip("Brainstorm") { sendChip(PodChip.BRAINSTORM) }
+        chip("Design a liquid glass UI") { sendChip(PodChip.DESIGN) }
+        chip("Explain plasma shaders") { sendChip(PodChip.PLASMA) }
+        chip("Summarize my day") { sendChip(PodChip.SUMMARIZE_DAY) }
         col.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(chips)
@@ -622,25 +800,35 @@ class FloatingBarService : Service() {
         return col
     }
 
-    private fun tile(iconRes: Int, label: String, small: Boolean, action: () -> Unit): View {
+    private fun tile(
+        iconRes: Int,
+        label: String,
+        tint: Int,
+        small: Boolean,
+        action: () -> Unit,
+    ): View {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = tileBg()
-            layoutParams = LinearLayout.LayoutParams(0, if (small) dp(52) else dp(84), 1f)
+            background = tileBg(tint)
+            layoutParams = LinearLayout.LayoutParams(0, if (small) dp(44) else dp(62), 1f)
                 .apply { rightMargin = dp(10) }
-            setOnClickListener { action() }
+            setOnClickListener {
+                PodSfx.play(this@FloatingBarService, PodSfx.Kind.CLICK)
+                action()
+            }
         }
         col.addView(ImageView(this).apply {
             setImageResource(iconRes)
-            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+            setColorFilter(tint)
+            layoutParams = LinearLayout.LayoutParams(dp(21), dp(21))
         })
         col.addView(TextView(this).apply {
             text = label
             setTextColor(Color.rgb(244, 246, 255))
-            textSize = 12.5f
+            textSize = 11.5f
             gravity = Gravity.CENTER
-            setPadding(0, dp(5), 0, 0)
+            setPadding(0, dp(4), 0, 0)
         })
         return col
     }
@@ -648,58 +836,73 @@ class FloatingBarService : Service() {
     private fun buildTools(): View {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(6), dp(6))
+            setPadding(dp(16), dp(8), dp(6), dp(6))
         }
         val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row1.addView(tile(R.drawable.ic_photo_camera, "Camera", false) { openVision() })
-        row1.addView(tile(R.drawable.ic_photo_library, "Gallery", false) {
-            handOffToChatHub("gallery", "Opening gallery in Chat Hub")
+        row1.addView(tile(R.drawable.ic_photo_camera, "Camera Vision",
+            stateColor(PodLiveState.CAMERA), false) { setMode(PodMode.CAMERA) })
+        row1.addView(tile(R.drawable.ic_screen_share, "Screen Share",
+            stateColor(PodLiveState.SCREEN), false) {
+            startScreenShare()
+            setMode(PodMode.SCREEN)
         })
-        row1.addView(tile(R.drawable.ic_folder, "Files", false) {
-            handOffToChatHub("files", "Opening files in Chat Hub")
+        row1.addView(tile(R.drawable.ic_mic, "Live Voice",
+            stateColor(PodLiveState.LISTENING), false) {
+            VoiceSessionControls.setMuted(false)
+            setMode(PodMode.VOICE)
+            AuraOverlayService.showAndListen(this, "floating_pod")
         })
-        row1.addView(tile(R.drawable.ic_screen_share, "Screen", false) { toggleScreenVision() })
         col.addView(row1)
         val row2 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(10), 0, 0)
         }
-        row2.addView(tile(R.drawable.ic_mic, "Voice note", true) {
-            handOffToChatHub("voice_note", "Opening voice note in Chat Hub")
+        row2.addView(tile(R.drawable.ic_photo_library, "Gallery",
+            stateColor(PodLiveState.IDLE), false) {
+            handOffToChatHub("gallery", "Opening gallery in Chat Hub")
         })
-        row2.addView(tile(R.drawable.ic_movie, "Video edit", true) {
-            handOffToChatHub("video_edit", "Opening video edit in Chat Hub")
+        row2.addView(tile(R.drawable.ic_folder, "Files",
+            Color.rgb(234, 179, 8), false) {
+            handOffToChatHub("files", "Opening files in Chat Hub")
+        })
+        row2.addView(tile(R.drawable.ic_globe, "Deep Think",
+            Color.rgb(168, 85, 247), false) {
+            getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean("think_deeper", true).apply()
+            showToast("Deep Think on — ab gehri soch ke jawab")
+            setMode(PodMode.ASK)
         })
         col.addView(row2)
+        val row3 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        row3.addView(tile(R.drawable.ic_mic, "Voice note", DIM, true) {
+            handOffToChatHub("voice_note", "Opening voice note in Chat Hub")
+        })
+        row3.addView(tile(R.drawable.ic_movie, "Video edit", DIM, true) {
+            handOffToChatHub("video_edit", "Opening video edit in Chat Hub")
+        })
+        col.addView(row3)
         return col
     }
 
-    private fun buildVision(): View {
+    private fun buildCamera(): View {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(18), dp(12), dp(18), dp(6))
+            setPadding(dp(18), dp(8), dp(18), dp(6))
         }
-        val badge = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        badge.addView(View(this).apply {
-            background = circleBg(Color.rgb(255, 77, 77))
-            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8))
-        })
-        badge.addView(TextView(this).apply {
-            text = "LIVE VISION"
-            setTextColor(Color.rgb(244, 246, 255))
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            letterSpacing = 0.16f
-            setPadding(dp(7), 0, 0, 0)
-        })
-        col.addView(badge)
         val scanWrap = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(86), dp(86))
-                .apply { topMargin = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(150),
+            )
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.rgb(10, 10, 18))
+                setStroke(dp(1), Color.argb(140, 244, 63, 94))
+            }
             setOnClickListener { openVision() }
         }
         scanWrap.addView(PodScanView(this).apply {
@@ -710,122 +913,308 @@ class FloatingBarService : Service() {
         })
         scanWrap.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_videocam)
-            layoutParams = FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER)
         })
         col.addView(scanWrap)
         col.addView(TextView(this).apply {
-            text = "Point camera at anything — Iris will describe it live."
+            text = "Camera preview pod ke andar Chat Hub mein khulta hai; " +
+                "yahan se full Live Vision khulega."
             setTextColor(DIM)
-            textSize = 13f
+            textSize = 12.5f
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, 0)
         })
         col.addView(TextView(this).apply {
-            text = "Open Live Vision"
+            text = "Open Camera Vision"
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
-            background = pillBg(BLUE)
-            setPadding(dp(16), dp(7), dp(16), dp(7))
+            background = pillBg(stateColor(PodLiveState.CAMERA))
+            setPadding(dp(18), dp(9), dp(18), dp(9))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(6) }
+            ).apply { topMargin = dp(8) }
             setOnClickListener { openVision() }
         })
         return col
     }
 
-    private fun buildVoice(): View {
+    private fun buildScreen(): View {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(18), dp(12), dp(18), dp(6))
+            setPadding(dp(18), dp(8), dp(18), dp(6))
         }
-        val head = LinearLayout(this).apply {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.rgb(11, 26, 18))
+                setStroke(dp(1), Color.argb(128, 34, 197, 94))
+            }
+            setPadding(dp(14), dp(9), dp(14), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        val recRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        head.addView(View(this).apply {
-            background = circleBg(Color.rgb(125, 211, 252))
-            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8))
+        recRow.addView(RecDotView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9))
         })
-        voiceHeading = TextView(this).apply {
-            text = podVoiceHeading(phase(), VoiceSessionControls.muted)
-            setTextColor(Color.rgb(244, 246, 255))
-            textSize = 16f
+        recRow.addView(TextView(this).apply {
+            text = "LIVE REC"
+            setTextColor(Color.rgb(252, 165, 165))
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setPadding(dp(7), 0, 0, 0)
-        }
-        head.addView(voiceHeading)
-        col.addView(head)
-        voiceSub = TextView(this).apply {
-            text = podVoiceSubtext(phase(), VoiceSessionControls.muted, replyingTo)
-            setTextColor(DIM)
-            textSize = 12.5f
-            gravity = Gravity.CENTER
-            maxLines = 1
-            setPadding(0, dp(4), 0, 0)
-        }
-        col.addView(voiceSub)
-        voiceWave = PodWaveView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(58),
+            letterSpacing = 0.12f
+            setPadding(dp(8), 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        recTimer = TextView(this).apply {
+            text = podTimerText(
+                if (screenSinceMs > 0L) {
+                    (System.currentTimeMillis() - screenSinceMs) / 1000L
+                } else {
+                    0L
+                },
             )
-            setOnClickListener {
-                if (phase() == PodVoicePhase.SPEAKING) interrupt()
-            }
+            setTextColor(Color.rgb(244, 246, 255))
+            textSize = 14f
+            typeface = Typeface.MONOSPACE
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
         }
-        col.addView(voiceWave)
-
+        recRow.addView(recTimer)
+        card.addView(recRow)
+        card.addView(PodWaveView(this).apply {
+            podPhase = PodVoicePhase.LISTENING
+            fromColor = stateColor(PodLiveState.SCREEN)
+            toColor = Color.rgb(134, 239, 172)
+            bars = 21
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(34),
+            )
+        })
+        col.addView(card)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, 0)
         }
-        val pills = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = pillBg(Color.rgb(20, 26, 44))
-            setPadding(dp(3), dp(3), dp(3), dp(3))
+        annotateBtn = pillButton(
+            if (annotateOn) "Annotating…" else "Annotate",
+            Color.rgb(24, 32, 58), stateColor(PodLiveState.SCREEN),
+        ) { toggleAnnotate() }
+        row.addView(annotateBtn)
+        row.addView(pillButton(
+            "Stop Share", Color.rgb(127, 29, 45), Color.rgb(239, 68, 68),
+        ) {
+            stopScreenShare()
+            showToast("Screen Share Stopped")
+            setMode(PodMode.COMPACT)
+        })
+        col.addView(row)
+        return col
+    }
+
+    private fun pillButton(
+        label: String,
+        bg: Int,
+        stroke: Int,
+        textColor: Int = Color.WHITE,
+        action: () -> Unit,
+    ): TextView = TextView(this).apply {
+        text = label
+        setTextColor(textColor)
+        textSize = 13.5f
+        setTypeface(null, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        background = pillBg(bg, stroke)
+        setPadding(dp(17), dp(9), dp(17), dp(9))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { rightMargin = dp(10) }
+        setOnClickListener {
+            PodSfx.play(this@FloatingBarService, PodSfx.Kind.CLICK)
+            action()
         }
-        fun pill(label: String): TextView = TextView(this).apply {
-            text = label
-            textSize = 11.5f
-            setTextColor(DIM)
-            setPadding(dp(11), dp(5), dp(11), dp(5))
+    }
+
+    private fun buildVoice(): View {
+        val muted = VoiceSessionControls.muted
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(6), dp(20), dp(6))
         }
-        pillListening = pill("Listening")
-        pillThinking = pill("Thinking")
-        pillSpeaking = pill("Speaking")
-        pills.addView(pillListening)
-        pills.addView(pillThinking)
-        pills.addView(pillSpeaking)
-        row.addView(pills)
-        muteBtn = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_mic)
-            contentDescription = "Pause or resume voice"
-            background = circleBg(Color.rgb(26, 33, 56))
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
-                .apply { leftMargin = dp(8) }
-            setOnClickListener {
-                val nowMuted = !VoiceSessionControls.muted
-                VoiceSessionControls.setMuted(nowMuted)
-                showToast(if (nowMuted) "Voice paused" else "Listening resumed")
+        when {
+            muted -> {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                row.addView(ImageView(this).apply {
+                    setImageResource(R.drawable.ic_mic)
+                    setColorFilter(Color.rgb(229, 231, 235))
+                    background = circleBg(Color.argb(51, 255, 255, 255))
+                    setPadding(dp(15), dp(15), dp(15), dp(15))
+                    layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+                })
+                val texts = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(14), 0, dp(10), 0)
+                    layoutParams = LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                texts.addView(TextView(this).apply {
+                    text = "Session Paused"
+                    setTextColor(Color.rgb(244, 246, 255))
+                    textSize = 16f
+                    setTypeface(null, Typeface.BOLD)
+                })
+                texts.addView(TextView(this).apply {
+                    text = "Mic muted • Frosted standby"
+                    setTextColor(DIM)
+                    textSize = 12.5f
+                })
+                row.addView(texts)
+                row.addView(pillButton(
+                    "Resume", Color.WHITE, Color.WHITE, Color.rgb(11, 16, 32),
+                ) {
+                    VoiceSessionControls.setMuted(false)
+                    showToast("Listening resumed")
+                    AuraOverlayService.showAndListen(this, "floating_pod")
+                    lastVoiceFace = ""
+                })
+                col.addView(row)
+            }
+            phase() == PodVoicePhase.THINKING -> {
+                col.addView(ThinkOrbView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(64), dp(64))
+                })
+                val steps = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(8), 0, 0)
+                }
+                listOf(
+                    "Analyzing intent", "Synthesizing architecture", "Finalizing answer",
+                ).forEachIndexed { i, label ->
+                    steps.addView(TextView(this).apply {
+                        text = label
+                        setTextColor(if (i == 1) Color.WHITE else DIM)
+                        textSize = 11.5f
+                        if (i == 1) setTypeface(null, Typeface.BOLD)
+                        background = pillBg(
+                            if (i == 1) {
+                                Color.argb(89, 217, 70, 239)
+                            } else {
+                                Color.rgb(24, 32, 58)
+                            },
+                            if (i <= 1) {
+                                stateColor(PodLiveState.THINKING)
+                            } else {
+                                Color.argb(51, 255, 255, 255)
+                            },
+                        )
+                        setPadding(dp(11), dp(6), dp(11), dp(6))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).apply { rightMargin = dp(7) }
+                    })
+                }
+                col.addView(HorizontalScrollView(this).apply {
+                    isHorizontalScrollBarEnabled = false
+                    addView(steps)
+                })
+            }
+            phase() == PodVoicePhase.SPEAKING -> {
+                col.addView(PodWaveView(this).apply {
+                    podPhase = PodVoicePhase.SPEAKING
+                    fromColor = Color.rgb(250, 204, 21)
+                    midColor = Color.rgb(249, 115, 22)
+                    toColor = Color.rgb(236, 72, 153)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(46),
+                    )
+                    setOnClickListener { interrupt() }
+                })
+                col.addView(TextView(this).apply {
+                    text = if (replyingTo.isNotBlank()) {
+                        "Replying to: \"${replyingTo.take(60)}\""
+                    } else {
+                        "Iris is speaking..."
+                    }
+                    setTextColor(Color.rgb(244, 246, 255))
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                    setPadding(0, dp(5), 0, 0)
+                })
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(9), 0, 0)
+                }
+                row.addView(pillButton(
+                    "Interrupt", stateColor(PodLiveState.SPEAKING),
+                    Color.rgb(253, 230, 138), Color.rgb(42, 21, 3),
+                ) { interrupt() })
+                row.addView(pillButton(
+                    "Pause", Color.rgb(24, 32, 58),
+                    stateColor(PodLiveState.SPEAKING),
+                ) {
+                    VoiceSessionControls.setMuted(true)
+                    showToast("Session paused")
+                    lastVoiceFace = ""
+                })
+                col.addView(row)
+            }
+            else -> {
+                col.addView(PodWaveView(this).apply {
+                    podPhase = PodVoicePhase.LISTENING
+                    fromColor = stateColor(PodLiveState.LISTENING)
+                    toColor = stateColor(PodLiveState.IDLE)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(54),
+                    )
+                })
+                col.addView(TextView(this).apply {
+                    text = "Speak naturally — interrupt anytime."
+                    setTextColor(DIM)
+                    textSize = 12.5f
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(6), 0, 0)
+                })
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(10), 0, 0)
+                }
+                row.addView(pillButton(
+                    "Pause", Color.rgb(24, 32, 58),
+                    stateColor(PodLiveState.LISTENING),
+                ) {
+                    VoiceSessionControls.setMuted(true)
+                    showToast("Session paused")
+                    lastVoiceFace = ""
+                })
+                row.addView(pillButton(
+                    "Stop", Color.rgb(127, 29, 45), Color.rgb(239, 68, 68),
+                ) {
+                    PodSfx.play(this@FloatingBarService, PodSfx.Kind.STOP)
+                    VoiceSessionControls.endSession()
+                    showToast("Session stopped")
+                    setMode(PodMode.COMPACT)
+                })
+                col.addView(row)
             }
         }
-        row.addView(muteBtn)
-        stopBtn = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_stop)
-            contentDescription = "Stop speaking"
-            background = circleBg(BLUE)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
-                .apply { leftMargin = dp(8) }
-            setOnClickListener { interrupt() }
-        }
-        row.addView(stopBtn)
-        col.addView(row)
         return col
     }
 
@@ -864,17 +1253,49 @@ class FloatingBarService : Service() {
     private fun openVision() {
         setMode(PodMode.COMPACT)
         runCatching { CameraVisionActivity.open(this, "") }
-            .onFailure { showToast("Live Vision could not open") }
+            .onFailure { showToast("Camera Vision could not open") }
     }
 
-    private fun toggleScreenVision() {
+    private fun startScreenShare() {
         ScreenVisionStore.hydrate(this)
-        val now = !ScreenVisionStore.enabled.value
-        ScreenVisionStore.setEnabled(this, now)
+        ScreenVisionStore.setEnabled(this, true)
+        if (screenSinceMs == 0L) screenSinceMs = System.currentTimeMillis()
+        val framed = ScreenShareFrame.show(this)
         showToast(
-            if (now) "Screen Vision on — banking/password screens stay private"
-            else "Screen Vision off",
+            if (framed) {
+                "Screen Share on — green frame shows Iris can see"
+            } else {
+                "Screen Vision on — banking/password screens stay private"
+            },
         )
+    }
+
+    private fun stopScreenShare() {
+        ScreenVisionStore.setEnabled(this, false)
+        ScreenShareFrame.hide(this)
+        AnnotateOverlay.hide(this)
+        annotateOn = false
+        screenSinceMs = 0L
+    }
+
+    private fun toggleAnnotate() {
+        if (annotateOn) {
+            AnnotateOverlay.hide(this)
+            annotateOn = false
+            annotateBtn?.text = "Annotate"
+        } else {
+            val shown = AnnotateOverlay.show(this) {
+                annotateOn = false
+                annotateBtn?.text = "Annotate"
+            }
+            if (shown) {
+                annotateOn = true
+                annotateBtn?.text = "Annotating…"
+                showToast("Annotate on — screen par ungli se draw karo, Done dabao")
+            } else {
+                showToast("Annotate ke liye overlay permission chahiye")
+            }
+        }
     }
 
     /** Pickers/recording live in Chat Hub; hand off with a one-shot request. */
@@ -902,7 +1323,6 @@ class FloatingBarService : Service() {
         private const val PREFS = "aura_settings"
         private const val KEY_Y = "floating_bar_y"
         const val KEY_ENABLED = "floating_bar_enabled"
-        private val BLUE = Color.rgb(46, 124, 246)
         private val DIM = Color.rgb(154, 163, 184)
 
         fun start(context: Context) {
@@ -921,15 +1341,15 @@ class FloatingBarService : Service() {
 }
 
 /**
- * The pod surface: very dark navy glass, thin light border, blue-white
- * plasma glow along the bottom edge (aurora pooling while speaking),
- * same math as the Chat Hub Compose pod. Quantized ~30fps invalidate
- * loop only while attached; reused Path/Paint, no per-frame allocations
- * beyond gradient shaders.
+ * The pod surface: near-black navy glass, state-tinted border, layered
+ * liquid-plasma sine ribbons along the bottom (white-hot core → state
+ * colour → transparent), same math as the Chat Hub Compose pod.
+ * Quantized ~30fps invalidate loop only while attached.
  */
 private class FlowPillView(context: Context) : FrameLayout(context) {
     var podMode: PodMode = PodMode.COMPACT
     var podPhase: PodVoicePhase = PodVoicePhase.LISTENING
+    var liveState: PodLiveState = PodLiveState.IDLE
     var level: Float = 0f
     var glowIntensity: Float = 1f
 
@@ -938,15 +1358,36 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
     private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val crestPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.4f
+        strokeWidth = 2f
     }
     private val path = Path()
     private var phase = 0f
     private var lastFrameMs = 0L
 
+    // Colour cross-fade (~0.5s) between state colours.
+    private var shownColor: Int = Color.rgb(47, 123, 255)
+    private var fromColor: Int = shownColor
+    private var colorStartMs: Long = 0L
+
     init {
         setWillNotDraw(false)
     }
+
+    private fun stateArgb(state: PodLiveState): Int = when (state) {
+        PodLiveState.IDLE -> Color.rgb(47, 123, 255)
+        PodLiveState.LISTENING -> Color.rgb(0, 213, 232)
+        PodLiveState.THINKING -> Color.rgb(217, 70, 239)
+        PodLiveState.SPEAKING -> Color.rgb(245, 158, 11)
+        PodLiveState.PAUSE -> Color.rgb(229, 231, 235)
+        PodLiveState.SCREEN -> Color.rgb(34, 197, 94)
+        PodLiveState.CAMERA -> Color.rgb(244, 63, 94)
+    }
+
+    private fun blend(a: Int, b: Int, t: Float): Int = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt(),
+    )
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -954,124 +1395,174 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val expanded = podIsExpanded(podMode)
-        val radius = if (expanded) 24f * density else h / 2f
+        val radius = if (expanded) 32f * density else h / 2f
+
+        val target = stateArgb(liveState)
+        val now = System.currentTimeMillis()
+        if (target != shownColor && colorStartMs == 0L) {
+            fromColor = shownColor
+            colorStartMs = now
+        }
+        if (colorStartMs > 0L) {
+            val t = ((now - colorStartMs) / 1200f).coerceIn(0f, 1f)
+            shownColor = blend(fromColor, target, t)
+            if (t >= 1f) colorStartMs = 0L
+        }
+
         fillPaint.shader = LinearGradient(
             0f, 0f, 0f, h,
             intArrayOf(
-                Color.argb(242, 16, 22, 40),
-                Color.argb(242, 10, 14, 28),
-                Color.argb(242, 6, 9, 20),
+                Color.argb(242, 12, 19, 34),
+                Color.argb(242, 8, 13, 26),
+                Color.argb(242, 5, 8, 18),
             ),
             null, Shader.TileMode.CLAMP,
         )
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, fillPaint)
-        crestPaint.color = Color.argb(61, 255, 255, 255)
-        crestPaint.strokeWidth = density
-        canvas.drawRoundRect(0.5f, 0.5f, w - 0.5f, h - 0.5f, radius, radius, crestPaint)
 
-        val (deep, bright) = podColors(podMode, podPhase)
         val strength = podGlowStrength(expanded, level, glowIntensity)
-        val speaking = podMode == PodMode.VOICE && podPhase == PodVoicePhase.SPEAKING
-        val amp = h * (if (speaking) 0.34f else 0.16f) *
-            (0.55f + 0.45f * strength.coerceAtMost(1.2f))
-        val baseY = h - amp * 0.5f
-        val steps = 48
-        fun waveY(t: Float): Float {
-            val pool = sin(t * PI).toFloat().coerceAtLeast(0f)
-            val wave = sin(t * 2f * PI.toFloat() * 1.4f - phase) * 0.62f +
-                sin(t * 2f * PI.toFloat() * 2.7f - phase * 1.7f) * 0.38f
-            return baseY - amp * pool * (0.55f + 0.45f * wave)
-        }
+        val a = strength.coerceAtMost(1f)
+        val band = ((if (expanded) 78f else 56f) * density).coerceAtMost(h)
+        val ampBase = band * (0.42f + 0.38f * a) *
+            (0.75f + 0.45f * level.coerceIn(0f, 1f))
+        val steps = 56
+
         canvas.save()
         path.reset()
         path.addRoundRect(RectF(0f, 0f, w, h), radius, radius, Path.Direction.CW)
         canvas.clipPath(path)
-        if (speaking) {
-            val a = strength.coerceAtMost(1f)
-            wavePaint.shader = RadialGradient(
-                w / 2f, h * 0.92f, w * 0.55f,
+
+        fun ribbon(ampScale: Float, phaseMul: Float, phaseOff: Float, alpha: Float) {
+            val amp = ampBase * ampScale
+            val baseY = h - band * 0.32f
+            fun waveY(t: Float): Float {
+                val pool = sin(t * PI).toFloat().coerceAtLeast(0f)
+                val wave = sin(t * 2f * PI.toFloat() * 1.3f - phase * phaseMul + phaseOff) *
+                    0.62f + sin(
+                    t * 2f * PI.toFloat() * 2.6f - phase * phaseMul * 1.6f + phaseOff * 1.7f,
+                ) * 0.38f
+                return baseY - amp * (0.35f + 0.65f * pool) * (0.55f + 0.45f * wave)
+            }
+            path.reset()
+            path.moveTo(0f, h)
+            for (i in 0..steps) {
+                val t = i.toFloat() / steps
+                path.lineTo(w * t, waveY(t))
+            }
+            path.lineTo(w, h)
+            path.close()
+            val mid = blend(shownColor, Color.WHITE, 0.45f)
+            wavePaint.shader = LinearGradient(
+                0f, baseY - amp, 0f, h,
                 intArrayOf(
-                    bright.copy(alpha = 0.20f * a).toArgb(),
-                    Color.TRANSPARENT,
+                    Color.argb((8 * alpha).toInt(), Color.red(shownColor),
+                        Color.green(shownColor), Color.blue(shownColor)),
+                    Color.argb((140 * alpha).toInt(), Color.red(shownColor),
+                        Color.green(shownColor), Color.blue(shownColor)),
+                    Color.argb((235 * alpha).toInt(), Color.red(mid),
+                        Color.green(mid), Color.blue(mid)),
+                    Color.argb((250 * alpha).toInt(), 255, 255, 255),
                 ),
                 null, Shader.TileMode.CLAMP,
             )
-            canvas.drawOval(RectF(w * 0.05f, h * 0.42f, w * 0.95f, h * 1.04f), wavePaint)
+            canvas.drawPath(path, wavePaint)
+            path.reset()
+            for (i in 0..steps) {
+                val t = i.toFloat() / steps
+                if (i == 0) path.moveTo(w * t, waveY(t)) else path.lineTo(w * t, waveY(t))
+            }
+            val crest = blend(shownColor, Color.WHITE, 0.6f)
+            crestPaint.color = Color.argb(
+                (190 * alpha).toInt(), Color.red(crest), Color.green(crest), Color.blue(crest),
+            )
+            crestPaint.strokeWidth = 2f
+            canvas.drawPath(path, crestPaint)
         }
-        path.reset()
-        path.moveTo(0f, h)
-        for (i in 0..steps) {
-            val t = i.toFloat() / steps
-            path.lineTo(w * t, waveY(t))
+        ribbon(1.25f, 0.55f, 1.9f, 0.38f * a)
+        ribbon(1.0f, 0.85f, 0.7f, 0.62f * a)
+        ribbon(0.72f, 1.25f, 0f, 0.95f * a)
+        // (Palette triples + exact wave formula live in the Chat Hub
+        // Compose pod; overlay uses the same state colour morph.)
+
+        if (liveState == PodLiveState.SPEAKING) {
+            wavePaint.shader = LinearGradient(
+                0f, 0f, w, 0f,
+                intArrayOf(
+                    Color.argb((41 * a).toInt(), 253, 230, 138),
+                    Color.argb((46 * a).toInt(), 249, 115, 22),
+                    Color.argb((41 * a).toInt(), 236, 72, 153),
+                ),
+                null, Shader.TileMode.CLAMP,
+            )
+            canvas.drawOval(RectF(w * 0.04f, h * 0.45f, w * 0.96f, h * 1.05f), wavePaint)
         }
-        path.lineTo(w, h)
-        path.close()
-        val a = strength.coerceAtMost(1f)
-        wavePaint.shader = LinearGradient(
-            0f, baseY - amp, 0f, h,
-            intArrayOf(
-                bright.copy(alpha = 0.04f * a).toArgb(),
-                deep.copy(alpha = 0.5f * a).toArgb(),
-                bright.copy(alpha = 0.95f * a).toArgb(),
-            ),
-            null, Shader.TileMode.CLAMP,
-        )
-        canvas.drawPath(path, wavePaint)
-        path.reset()
-        for (i in 0..steps) {
-            val t = i.toFloat() / steps
-            if (i == 0) path.moveTo(w * t, waveY(t)) else path.lineTo(w * t, waveY(t))
+        if (liveState == PodLiveState.PAUSE) {
+            wavePaint.shader = null
+            wavePaint.color = Color.argb(46, 255, 255, 255)
+            canvas.drawRect(0f, 0f, w, h, wavePaint)
         }
-        crestPaint.color = bright.copy(alpha = 0.9f * a).toArgb()
-        crestPaint.strokeWidth = 2.4f
-        canvas.drawPath(path, crestPaint)
         canvas.restore()
 
-        val now = System.currentTimeMillis()
+        // State-tinted border on top.
+        crestPaint.shader = null
+        crestPaint.color = Color.argb(
+            140, Color.red(shownColor), Color.green(shownColor), Color.blue(shownColor),
+        )
+        crestPaint.strokeWidth = 1.2f * density
+        canvas.drawRoundRect(
+            0.6f, 0.6f, w - 0.6f, h - 0.6f, radius, radius, crestPaint,
+        )
+
         if (now - lastFrameMs >= 33L) {
             lastFrameMs = now
-            phase = (phase + 0.09f) % (2f * PI.toFloat())
+            phase = (phase + 0.065f) % (2f * PI.toFloat())
         }
         postInvalidateDelayed(33L)
     }
-
-    private fun androidx.compose.ui.graphics.Color.toArgb(): Int =
-        Color.argb(
-            (alpha * 255).toInt().coerceIn(0, 255),
-            (red * 255).toInt().coerceIn(0, 255),
-            (green * 255).toInt().coerceIn(0, 255),
-            (blue * 255).toInt().coerceIn(0, 255),
-        )
 }
 
-/** ~25 thin rounded waveform bars dancing with the real voice level. */
+/** ~17 waveform bars, centre tallest, real level, colour ramp across bars. */
 private class PodWaveView(context: Context) : View(context) {
     var podPhase: PodVoicePhase = PodVoicePhase.LISTENING
-    var muted: Boolean = false
+    var fromColor: Int = Color.rgb(0, 213, 232)
+    var midColor: Int? = null
+    var toColor: Int = Color.rgb(47, 123, 255)
+    var bars: Int = 17
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var tick = 0f
     private var lastFrameMs = 0L
+
+    private fun blend(a: Int, b: Int, t: Float): Int = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt(),
+    )
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val (deep, bright) = podColors(PodMode.VOICE, podPhase)
-        val level = if (muted) 0f else VoiceStatusRegistry.audioLevel.value
-        val bars = 25
+        val level = VoiceStatusRegistry.audioLevel.value
         val gap = w / bars
-        val barW = gap * 0.42f
-        paint.shader = LinearGradient(
-            0f, 0f, 0f, h,
-            intArrayOf(bright.toArgb(), deep.toArgb()),
-            null, Shader.TileMode.CLAMP,
-        )
+        val barW = (gap * 0.46f).coerceAtMost(7f * resources.displayMetrics.density)
         for (i in 0 until bars) {
             val frac = podWaveBarFraction(i, bars, level, podPhase, tick)
             val barH = (h * frac).coerceAtLeast(5f)
             val x = gap * i + (gap - barW) / 2f
             val y = (h - barH) / 2f
+            val t = if (bars <= 1) 0f else i.toFloat() / (bars - 1)
+            val mid = midColor
+            val color = when {
+                mid == null -> blend(fromColor, toColor, t)
+                t < 0.5f -> blend(fromColor, mid, t * 2f)
+                else -> blend(mid, toColor, (t - 0.5f) * 2f)
+            }
+            paint.shader = LinearGradient(
+                0f, y, 0f, y + barH,
+                intArrayOf(blend(color, Color.WHITE, 0.35f), color),
+                null, Shader.TileMode.CLAMP,
+            )
             canvas.drawRoundRect(x, y, x + barW, y + barH, barW / 2f, barW / 2f, paint)
         }
         val now = System.currentTimeMillis()
@@ -1081,17 +1572,67 @@ private class PodWaveView(context: Context) : View(context) {
         }
         postInvalidateDelayed(33L)
     }
-
-    private fun androidx.compose.ui.graphics.Color.toArgb(): Int =
-        Color.argb(
-            (alpha * 255).toInt().coerceIn(0, 255),
-            (red * 255).toInt().coerceIn(0, 255),
-            (green * 255).toInt().coerceIn(0, 255),
-            (blue * 255).toInt().coerceIn(0, 255),
-        )
 }
 
-/** Dashed focus square + crosshair + travelling scan line. */
+/** Blinking red LIVE REC dot. */
+private class RecDotView(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var pulse = 0f
+    private var lastFrameMs = 0L
+
+    override fun onDraw(canvas: Canvas) {
+        val a = 0.2f + 0.8f * (0.5f + 0.5f * sin(pulse))
+        paint.color = Color.argb((255 * a).toInt(), 239, 68, 68)
+        canvas.drawCircle(width / 2f, height / 2f, width / 2f, paint)
+        val now = System.currentTimeMillis()
+        if (now - lastFrameMs >= 50L) {
+            lastFrameMs = now
+            pulse = (pulse + 0.22f) % (2f * PI.toFloat())
+        }
+        postInvalidateDelayed(50L)
+    }
+}
+
+/** Glowing pulsing purple thinking orb. */
+private class ThinkOrbView(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var pulse = 0f
+    private var lastFrameMs = 0L
+
+    override fun onDraw(canvas: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = width / 2f * (0.82f + 0.14f * sin(pulse))
+        paint.shader = RadialGradient(
+            cx, cy, r,
+            intArrayOf(
+                Color.argb(128, 217, 70, 239),
+                Color.argb(64, 124, 58, 237),
+                Color.TRANSPARENT,
+            ),
+            null, Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(cx, cy, r, paint)
+        paint.shader = RadialGradient(
+            cx, cy * 0.85f, r * 0.62f,
+            intArrayOf(
+                Color.rgb(245, 208, 254),
+                Color.rgb(217, 70, 239),
+                Color.rgb(88, 28, 135),
+            ),
+            null, Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(cx, cy, r * 0.62f, paint)
+        val now = System.currentTimeMillis()
+        if (now - lastFrameMs >= 40L) {
+            lastFrameMs = now
+            pulse = (pulse + 0.16f) % (2f * PI.toFloat())
+        }
+        postInvalidateDelayed(40L)
+    }
+}
+
+/** Thirds grid + dashed focus square + travelling scan line (pink). */
 private class PodScanView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -1106,19 +1647,25 @@ private class PodScanView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val inset = 4f
-        paint.color = Color.rgb(125, 211, 252)
+        // Thirds grid.
+        paint.pathEffect = null
+        paint.shader = null
+        paint.color = Color.argb(56, 255, 255, 255)
+        paint.strokeWidth = 1f
+        for (i in 1..2) {
+            canvas.drawLine(w * i / 3f, 0f, w * i / 3f, h, paint)
+            canvas.drawLine(0f, h * i / 3f, w, h * i / 3f, paint)
+        }
+        val inset = 14f * resources.displayMetrics.density
+        paint.color = Color.rgb(244, 63, 94)
+        paint.strokeWidth = 2.2f
         paint.pathEffect = DashPathEffect(floatArrayOf(14f, 10f), 0f)
         canvas.drawRoundRect(inset, inset, w - inset, h - inset, 14f, 14f, paint)
         paint.pathEffect = null
-        paint.color = Color.argb(170, 125, 211, 252)
-        paint.strokeWidth = 2f
-        canvas.drawLine(w / 2f - 14f, h / 2f, w / 2f + 14f, h / 2f, paint)
-        canvas.drawLine(w / 2f, h / 2f - 14f, w / 2f, h / 2f + 14f, paint)
         val y = inset + scan * (h - inset * 2)
         paint.shader = LinearGradient(
             inset, 0f, w - inset, 0f,
-            intArrayOf(Color.TRANSPARENT, Color.rgb(103, 232, 249), Color.TRANSPARENT),
+            intArrayOf(Color.TRANSPARENT, Color.rgb(244, 63, 94), Color.TRANSPARENT),
             null, Shader.TileMode.CLAMP,
         )
         paint.strokeWidth = 3f
@@ -1135,7 +1682,7 @@ private class PodScanView(context: Context) : View(context) {
     }
 }
 
-/** Minimized glowing blue orb with the original Iris eye mark. */
+/** Minimized restore orb: 64dp blue gradient, pink/cyan halo, Iris mark. */
 private class PodOrbView(context: Context) : View(context) {
     var level: Float = 0f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -1149,34 +1696,38 @@ private class PodOrbView(context: Context) : View(context) {
         if (w <= 0f || h <= 0f) return
         val c = w / 2f
         val r = w / 2f - 2f
+        // Pink/cyan halo.
+        val a = (0.35f + 0.4f * sin(pulse) + level.coerceIn(0f, 1f) * 0.4f)
+            .coerceIn(0.1f, 1f)
         paint.style = Paint.Style.FILL
         paint.shader = RadialGradient(
-            c, h * 0.38f, r,
+            c, h / 2f, r,
             intArrayOf(
-                Color.rgb(125, 211, 252),
-                Color.rgb(46, 124, 246),
-                Color.rgb(11, 30, 75),
+                Color.argb((120 * a).toInt(), 236, 72, 153),
+                Color.argb((80 * a).toInt(), 0, 213, 232),
+                Color.TRANSPARENT,
             ),
             null, Shader.TileMode.CLAMP,
         )
         canvas.drawCircle(c, h / 2f, r, paint)
-        // Halo breathing with the real level.
-        val a = (0.35f + 0.4f * sin(pulse) + level.coerceIn(0f, 1f) * 0.4f)
-            .coerceIn(0.1f, 1f)
         paint.shader = RadialGradient(
-            c, h / 2f, r,
-            intArrayOf(Color.argb((140 * a).toInt(), 219, 234, 254), Color.TRANSPARENT),
+            c, h * 0.38f, r * 0.84f,
+            intArrayOf(
+                Color.rgb(125, 211, 252),
+                Color.rgb(47, 123, 255),
+                Color.rgb(11, 30, 75),
+            ),
             null, Shader.TileMode.CLAMP,
         )
-        canvas.drawCircle(c, h / 2f, r, paint)
+        canvas.drawCircle(c, h / 2f, r * 0.84f, paint)
         paint.shader = null
         // Iris eye mark: ring + pupil.
         paint.style = Paint.Style.STROKE
         paint.color = Color.WHITE
-        paint.strokeWidth = 2.4f
-        canvas.drawCircle(c, h / 2f, r * 0.42f, paint)
+        paint.strokeWidth = 2.6f
+        canvas.drawCircle(c, h / 2f, r * 0.36f, paint)
         paint.style = Paint.Style.FILL
-        canvas.drawCircle(c, h / 2f, r * 0.15f, paint)
+        canvas.drawCircle(c, h / 2f, r * 0.13f, paint)
         val now = System.currentTimeMillis()
         if (now - lastFrameMs >= 50L) {
             lastFrameMs = now
