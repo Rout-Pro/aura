@@ -1,14 +1,8 @@
 package com.aura.aura_ui.audio
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
 import android.util.Log
 import com.aura.aura_ui.data.preferences.VoicePreferences
-import com.aura.aura_ui.services.VoiceStatusRegistry
-import com.aura.aura_ui.data.preferences.VoiceProfile
 import com.aura.aura_ui.voice.ElevenLabsSpeaker
 import com.aura.aura_ui.voice.PiperSpeaker
 import com.aura.aura_ui.voice.SentenceSplitter
@@ -24,20 +18,26 @@ import com.aura.aura_ui.voice.neural.TtsAudioSession
 import com.aura.aura_ui.voice.neural.TtsEngineId
 import com.aura.aura_ui.voice.neural.TtsHistory
 import com.aura.aura_ui.voice.neural.TtsRouteInput
-import java.util.Locale
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The one place AURA speaks outside a Gemini Live session (Live keeps its own natural
  * voice and never passes through here).
  *
- * Neural TTS routing (v21, Settings → Voice → Neural TTS): AUTO tries the
+ * Neural TTS routing (Settings → Voice → Neural TTS): AUTO tries the
  * online neural voice (ElevenLabs, user's key) first, then a downloaded
  * language-matching Piper voice (Hindi voices for Devanagari, English voices
- * for Roman Hinglish/English), then the system voice only if allowed.
- * ONLINE mode never switches voices silently; OFFLINE never sends text out.
+ * for Roman Hinglish/English). ONLINE mode never switches voices silently;
+ * OFFLINE never sends text out.
+ *
+ * v35 hard rule: Iris NEVER speaks in the phone/device system TTS voice.
+ * There is no Android TextToSpeech engine in this class at all — every
+ * speech path in the app (chat, voice session, FF typed line, R2
+ * Companion, routines, Visual Hub, notifications, remote SAY) funnels
+ * through here, so none of them can reach the device voice. When neither
+ * ElevenLabs nor Piper can speak, Iris stays silent, the reply stays as
+ * text, and the status line prompts for an ElevenLabs key in
+ * Settings → Voice or a downloaded offline Piper voice.
  * Default voice identity is Pyari Female (warm female online, Hindi female
  * offline). Text passes through SpeechTextProcessor first.
  *
@@ -46,24 +46,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   `onOutcome` (when given) reports once whether anything was actually spoken and by
  *   which engine — the remote SAY command replies with it, so it must never fake success.
  *   Callbacks may run off the main thread.
- * - Change together: `voiceProfiles` with `LocalVoices.all` (same ids).
  */
 class AuraTTSManager(context: Context) {
 
     private val appContext = context.applicationContext
 
     private val TAG = "AuraTTSManager"
-    private var tts: TextToSpeech? = null
-    @Volatile private var isReady = false
-    @Volatile private var initFailed = false
     /** Bumped by every [speak]/[stop] so a queued fallback never speaks over a newer line. */
     private val utteranceGen = java.util.concurrent.atomic.AtomicInteger()
-    /** System-voice utterance waiting for the engine to bind (fresh manager, e.g. SAY). */
-    @Volatile private var pendingSystem: (() -> Unit)? = null
-    private val pendingCallbacks = ConcurrentHashMap<String, () -> Unit>()
-    /** Decays the system-TTS word-timing lip-sync level between words. */
-    private val levelDecayHandler =
-        android.os.Handler(android.os.Looper.getMainLooper())
     /** Streaming-reply sentence queue, when [speakStream] is in use. [stop] cancels it. */
     @Volatile private var activeStream: SentenceTtsPipeline? = null
     @Volatile private var audioSession: TtsAudioSession? = null
@@ -71,85 +61,15 @@ class AuraTTSManager(context: Context) {
 
     /** Most recent utterance measurements (first-audio latency, duration, engine). */
     fun lastSpeechMetrics() = lastMetrics
-    private val pendingErrorCallbacks = ConcurrentHashMap<String, () -> Unit>()
-
     /**
      * Utterance watchdog executor. Every engine below can, in principle, never
-     * call back (ElevenLabs player latch, Piper synth stall, system TTS
-     * utterance lost, engine never binding) — and the caller sits in
+     * call back (ElevenLabs player latch, Piper synth stall) — and the caller sits in
      * THINKING/RESPONDING forever waiting for onComplete. The watchdog is the
      * guarantee that onComplete always eventually fires for the CURRENT
      * utterance. Daemon thread; one tiny scheduled task per utterance.
      */
     private val watchdog = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "aura-tts-watchdog").apply { isDaemon = true }
-    }
-
-    // (locale, gender, index-within-gender) per edge-tts voice ID
-    private data class VoiceProfile(val locale: Locale, val gender: String, val index: Int)
-
-    private val voiceProfiles = mapOf(
-        "en-US-AriaNeural"        to VoiceProfile(Locale.US,              "female", 0),
-        "en-US-JennyNeural"       to VoiceProfile(Locale.US,              "female", 1),
-        "en-US-GuyNeural"         to VoiceProfile(Locale.US,              "male",   0),
-        "en-US-ChristopherNeural" to VoiceProfile(Locale.US,              "male",   1),
-        "en-GB-SoniaNeural"       to VoiceProfile(Locale("en", "GB"),     "female", 0),
-        "en-GB-RyanNeural"        to VoiceProfile(Locale("en", "GB"),     "male",   0),
-        "hi-IN-PriyamvadaNeural"  to VoiceProfile(Locale("hi", "IN"),     "female", 0),
-        "hi-IN-RohanNeural"       to VoiceProfile(Locale("hi", "IN"),     "male",   0),
-    )
-
-    init {
-        tts = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                isReady = true
-                applyAudioRouting()
-                Log.i(TAG, "TTS ready — ${tts?.voices?.size ?: 0} voices available")
-                pendingSystem?.also { pendingSystem = null }?.invoke()
-            } else {
-                initFailed = true
-                Log.e(TAG, "TTS init failed: status=$status")
-                pendingSystem?.also { pendingSystem = null }?.invoke()
-            }
-        }
-        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String) {}
-
-            /**
-             * Word timing from the system engine itself: each word
-             * range pulses the speaking level (longer word, wider
-             * mouth), then it decays — the character Orb's lip-sync
-             * follows the real utterance progress, not a free timer.
-             */
-            override fun onRangeStart(
-                utteranceId: String?,
-                start: Int,
-                end: Int,
-                frame: Int,
-            ) {
-                val wordLength = (end - start).coerceAtLeast(1)
-                val level = (0.45f + wordLength * 0.07f).coerceIn(0f, 0.95f)
-                VoiceStatusRegistry.setAudioLevel(level)
-                levelDecayHandler.removeCallbacksAndMessages(utteranceId)
-                levelDecayHandler.postDelayed(
-                    { VoiceStatusRegistry.setAudioLevel(level * 0.45f) },
-                    utteranceId, 170L,
-                )
-                levelDecayHandler.postDelayed(
-                    { VoiceStatusRegistry.setAudioLevel(0.08f) },
-                    utteranceId, 330L,
-                )
-            }
-
-            override fun onDone(utteranceId: String) {
-                VoiceStatusRegistry.setAudioLevel(0f)
-                fireCallback(utteranceId)
-            }
-            @Deprecated("Deprecated in API level 21")
-            override fun onError(utteranceId: String) = fireErrorCallback(utteranceId)
-            override fun onError(utteranceId: String, errorCode: Int) =
-                fireErrorCallback(utteranceId)
-        })
     }
 
     /**
@@ -168,6 +88,11 @@ class AuraTTSManager(context: Context) {
          */
         elevenLabsVoiceId: String? = null,
         rateOverride: Float? = null,
+        /**
+         * Kept for caller compatibility (profile previews pass it, and its
+         * presence marks a preview). Neural voices keep their own pitch;
+         * there is no system voice left for pitch to shape.
+         */
         pitchOverride: Float? = null,
         /** Previews and explicit test lines speak even when auto-speak is off. */
         bypassAutoSpeak: Boolean = false,
@@ -207,8 +132,7 @@ class AuraTTSManager(context: Context) {
         styleOverride: com.aura.aura_ui.voice.neural.SpeakingStyle? = null,
     ) {
         if (released) {
-            // Speaking after release parked pendingSystem forever (engine
-            // gone, initFailed false) until the watchdog. Fail honestly now.
+            // Fail honestly now instead of parking the utterance.
             onStart()
             onOutcome?.invoke(false, "none")
             onComplete?.invoke()
@@ -236,16 +160,20 @@ class AuraTTSManager(context: Context) {
                     val engineId = when {
                         engine.startsWith("ElevenLabs") -> TtsEngineId.ELEVENLABS
                         engine.startsWith("Piper") -> TtsEngineId.PIPER
-                        else -> TtsEngineId.SYSTEM
+                        // Watchdog/interrupted with audio already started:
+                        // the engine is one of the two above but unnamed —
+                        // record no metrics rather than inventing one.
+                        else -> null
                     }
-                    lastMetrics = com.aura.aura_ui.voice.neural.TtsSpeechMetrics(
+                    if (engineId != null) lastMetrics =
+                        com.aura.aura_ui.voice.neural.TtsSpeechMetrics(
                         engine = engineId,
                         characterCount = text.length,
                         sentenceCount = SpeechTextProcessor.splitSentences(text).size.coerceAtLeast(1),
                         timeToFirstAudioMs = firstAudioMs.get().takeIf { it >= 0 },
                         totalDurationMs = duration,
                         interruptionCount = 0,
-                    )
+                        )
                     val previous = NeuralTtsSettings.lastEngine(appContext)
                     if (previous != null && previous != engine) {
                         com.aura.aura_ui.services.AgentStatusRegistry.setStatus(
@@ -286,7 +214,6 @@ class AuraTTSManager(context: Context) {
                             // callers runs exactly as for a finished utterance.
                             runCatching { ElevenLabsSpeaker.stop() }
                             runCatching { PiperSpeaker.stop() }
-                            runCatching { tts?.stop() }
                             // Capture BEFORE startOnce: it flips started, so
                             // reading it after reported spoken=true for an
                             // utterance that never made a sound (fake success
@@ -347,7 +274,6 @@ class AuraTTSManager(context: Context) {
                 networkOnline = hasNetwork(),
                 offlineDownloaded = piperCandidates.isNotEmpty(),
                 offlineLanguage = piperCandidates.firstOrNull()?.language,
-                allowSystemFallback = NeuralTtsSettings.allowSystemFallback(appContext),
             ),
         )
         if (!route.canSpeak) {
@@ -391,6 +317,15 @@ class AuraTTSManager(context: Context) {
             if (gen != utteranceGen.get() || finished.get()) return
             val engine = route.engines.getOrNull(index)
             if (engine == null) {
+                // Every neural engine failed: stay silent (never the
+                // device voice), keep the reply as text, and say how to
+                // get a voice back.
+                com.aura.aura_ui.services.AgentStatusRegistry.setStatus(
+                    "Voice unavailable — add your ElevenLabs key in " +
+                        "Settings \u2192 Voice, or download the offline Piper " +
+                        "voice there. Iris stays silent; the device voice " +
+                        "is never used.",
+                )
                 startOnce()
                 finishOnce(false, "none")
                 return
@@ -431,8 +366,6 @@ class AuraTTSManager(context: Context) {
                         ::startOnce, ::finishOnce,
                     ) { tryEngine(index + 1) }
                 }
-                TtsEngineId.SYSTEM ->
-                    speakSystem(spokenText, voiceId, loud, gen, rateOverride, pitchOverride, ::startOnce, ::finishOnce)
             }
         }
         tryEngine(0)
@@ -484,78 +417,6 @@ class AuraTTSManager(context: Context) {
         onAllFailed()
     }
 
-    /** Last resort: the phone's built-in voice. Only reached when nothing above can speak. */
-    private fun speakSystem(
-        text: String,
-        voiceId: String,
-        loud: Boolean,
-        gen: Int,
-        rateOverride: Float?,
-        pitchOverride: Float?,
-        startOnce: () -> Unit,
-        finishOnce: (spoken: Boolean, engine: String) -> Unit,
-    ) {
-        if (gen != utteranceGen.get()) return
-        if (!isReady) {
-            if (initFailed || tts == null) {
-                startOnce()
-                Log.w(TAG, "System TTS unavailable, skipping utterance")
-                finishOnce(false, "system voice (fallback only)")
-            } else {
-                // Engine still binding (a fresh manager, e.g. remote SAY): speak as soon
-                // as it is ready instead of dropping the line. Superseded lines are
-                // dropped by the generation check above when the retry runs.
-                pendingSystem = { speakSystem(text, voiceId, loud, gen, rateOverride, pitchOverride, startOnce, finishOnce) }
-            }
-            return
-        }
-        applyAudioRouting(loud)
-        // System TTS starts within a few ms of the request, so "started" is signalled up front.
-        startOnce()
-        tts!!.stop()
-        // The status strip shows what AURA *said*, and this is the one place every spoken
-        // sentence passes through — publishing here rather than at the call sites is what
-        // stops a future speech path from silently missing the strip.
-        com.aura.aura_ui.services.AgentStatusRegistry.setSpoken(text)
-        applyVoice(voiceId, text, rateOverride, pitchOverride)
-        val utteranceId = UUID.randomUUID().toString()
-        pendingCallbacks[utteranceId] = { finishOnce(true, "system voice (fallback only)") }
-        pendingErrorCallbacks[utteranceId] =
-            { finishOnce(false, "system voice (fallback only)") }
-        val params = android.os.Bundle().apply {
-            putFloat(
-                TextToSpeech.Engine.KEY_PARAM_VOLUME,
-                NeuralTtsSettings.volume(appContext),
-            )
-        }
-        val result = tts!!.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
-        if (result != TextToSpeech.SUCCESS) {
-            pendingCallbacks.remove(utteranceId)
-            pendingErrorCallbacks.remove(utteranceId)
-            Log.w(TAG, "System TTS rejected the utterance")
-            finishOnce(false, "system voice (fallback only)")
-        }
-    }
-
-    /**
-     * Play as media: speaker output, media volume, full-band audio. Must match `PiperSpeaker`.
-     * During a Live comm session, speak as voice-communication instead (see
-     * [AudioOutputRouter.speechUsage]): media audio would take the A2DP route and force
-     * the earbuds to switch profiles away from the session's SCO link mid-conversation.
-     * Re-applied per utterance because a session can start/end between sentences.
-     */
-    private fun applyAudioRouting(loud: Boolean = false) {
-        tts?.setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(
-                    if (loud) AudioAttributes.USAGE_ALARM
-                    else AudioOutputRouter.speechUsage()
-                )
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build(),
-        )
-    }
-
     /** Stop any ongoing utterance (and any streaming sentence queue) and clear pending callbacks. */
     fun stop() {
         // Cancel the stream first: its stopCurrent lands in stopEngines(),
@@ -567,20 +428,17 @@ class AuraTTSManager(context: Context) {
     private fun stopEngines() {
         audioSession?.also { audioSession = null }?.stop()
         utteranceGen.incrementAndGet()
-        pendingSystem = null
         ElevenLabsSpeaker.stop()
         PiperSpeaker.stop()
-        tts?.stop()
-        pendingCallbacks.clear()
-        pendingErrorCallbacks.clear()
     }
 
     /**
      * Speak a reply that is still streaming in, sentence by sentence: feed
      * text deltas as they arrive and the first complete sentence starts
      * speaking while the rest is still being generated. Sentences queue in
-     * order through the same voice chain as [speak] (ElevenLabs → Piper →
-     * system; Gemini Live never passes through here), the next sentence is
+     * order through the same voice chain as [speak] (ElevenLabs → Piper;
+     * Gemini Live never passes through here, and the device voice is never
+     * used), the next sentence is
      * prefetched while the current one plays, and half a sentence is never
      * spoken. [SentenceStreamSession.finish] ends the stream;
      * [SentenceStreamSession.cancel] (or [stop]/a new [speak]) cuts the
@@ -645,95 +503,15 @@ class AuraTTSManager(context: Context) {
 
     @Volatile private var released = false
 
-    /** Release the TTS engine. Call when the owning component is destroyed. */
+    /** Release speech resources. Call when the owning component is destroyed. */
     fun release() {
         released = true
         stop()
-        tts?.shutdown()
-        tts = null
-        isReady = false
         // The watchdog executor was never shut down: one leaked thread per
         // manager instance.
         watchdog.shutdownNow()
     }
 
-    // ─── Voice selection ──────────────────────────────────────────────────────
-
-    private fun applyVoice(voiceId: String, text: String, rateOverride: Float?, pitchOverride: Float?) {
-        // Profile pace/pitch + user sliders, read per utterance so a Settings change
-        // applies to the very next sentence without restarting anything. Preview
-        // overrides carry the previewed profile's own pace/pitch instead.
-        tts?.setSpeechRate(rateOverride ?: VoicePreferences.effectiveRate(appContext))
-        tts?.setPitch(
-            (pitchOverride ?: VoicePreferences.effectivePitch(appContext) *
-                NeuralTtsSettings.identity(appContext).pitchFactor).coerceIn(0.5f, 2.0f),
-        )
-        val base = voiceProfiles[voiceId] ?: VoiceProfile(Locale.US, "female", 0)
-        // Language choice wins over the voice's own locale (Hindi → hi-IN, Hinglish → en-IN),
-        // and the persona profile wins over the voice's gender, so Male/Female/Neutral is
-        // audible even when the system voice is the one speaking.
-        val locale = VoicePreferences.ttsLocale(appContext, text) ?: base.locale
-        // Preview (overrides present): the previewed voice's own gender, not the saved
-        // profile's — otherwise previewing Male while Female is saved sounds female.
-        val gender = if (pitchOverride != null) base.gender else when (VoicePreferences.profile(appContext)) {
-            com.aura.aura_ui.data.preferences.VoiceProfile.FEMALE -> "female"
-            com.aura.aura_ui.data.preferences.VoiceProfile.MALE -> "male"
-            com.aura.aura_ui.data.preferences.VoiceProfile.NEUTRAL -> base.gender
-        }
-        val profile = VoiceProfile(locale, gender, base.index)
-        val allVoices = tts?.voices
-        if (allVoices.isNullOrEmpty()) {
-            tts?.language = profile.locale
-            return
-        }
-
-        // Candidates: match locale, prefer offline, require at least QUALITY_HIGH.
-        // Hindi voices are often the only hi voice on the phone and may not clear the
-        // quality/offline bar, so for a non-English locale relax step by step rather than
-        // silently speaking Hindi text with an English voice.
-        fun pool(exactCountry: Boolean, offlineOnly: Boolean, minQuality: Int) = allVoices
-            .filter { v ->
-                v.locale.language == profile.locale.language &&
-                (!exactCountry || v.locale.country == profile.locale.country) &&
-                (!offlineOnly || !v.isNetworkConnectionRequired) &&
-                v.quality >= minQuality
-            }
-            .sortedByDescending { it.quality }
-        val candidates = pool(true, offlineOnly = true, Voice.QUALITY_HIGH)
-            .ifEmpty { pool(true, offlineOnly = false, Voice.QUALITY_NORMAL) }
-            .ifEmpty { pool(false, offlineOnly = false, Voice.QUALITY_NORMAL) }
-
-        // Try gender heuristic from voice name (not guaranteed by API but widespread)
-        val genderMatches = candidates.filter { v ->
-            val name = v.name.lowercase()
-            if (profile.gender == "female")
-                name.contains("female") || name.contains("#f") || name.contains("-f-")
-            else
-                (name.contains("male") && !name.contains("female")) ||
-                name.contains("#m") || name.contains("-m-")
-        }
-
-        val pool = genderMatches.ifEmpty { candidates }
-        val chosen = pool.getOrElse(profile.index) { pool.firstOrNull() }
-
-        if (chosen != null) {
-            tts?.voice = chosen
-            Log.d(TAG, "Voice: ${chosen.name} quality=${chosen.quality} for $voiceId")
-        } else {
-            tts?.language = profile.locale
-            Log.d(TAG, "Locale fallback: ${profile.locale} for $voiceId")
-        }
-    }
-
-    private fun fireCallback(utteranceId: String) {
-        pendingErrorCallbacks.remove(utteranceId)
-        pendingCallbacks.remove(utteranceId)?.invoke()
-    }
-
-    private fun fireErrorCallback(utteranceId: String) {
-        pendingCallbacks.remove(utteranceId)
-        pendingErrorCallbacks.remove(utteranceId)?.invoke()
-    }
 }
 
 /**
