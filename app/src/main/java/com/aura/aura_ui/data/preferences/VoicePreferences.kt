@@ -11,7 +11,6 @@ import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.util.Locale
 
 /**
  * Where AURA's voice plays. AUTO prefers a connected Bluetooth/wired headset and falls back
@@ -34,7 +33,9 @@ enum class VoiceLanguage(val label: String, val blurb: String) {
  * Voice persona presets — one calm, clear voice per profile on every engine, so picking a
  * profile moves them all at once instead of leaving them disagreeing.
  *
- * - [pitch]/[rate] shape only the system TTS voice (fallback only).
+ * - [rate] shapes speaking pace on the neural voices; [pitch] is kept for
+ *   profile compatibility only — neural voices keep their own pitch and
+ *   the device voice is never used (v35).
  * - [localVoiceId] is the downloadable Piper voice (see `LocalVoices`): Lessac (warm, clear
  *   female) for FEMALE, Alan (calm, measured British male) for MALE, Amy for NEUTRAL.
  * - [geminiVoice] is the Gemini Live voice: Sulafat (warm) for FEMALE, Schedar (even and
@@ -158,7 +159,7 @@ object VoicePreferences {
         prefs(context).edit().putFloat(KEY_SPEED, value.finiteCoerceIn(SPEED_MIN, SPEED_MAX, 1.0f)).apply()
     }
 
-    /** User pitch multiplier (slider), on top of the profile's own pitch. System voice only. */
+    /** Legacy pitch preference. No longer shapes speech (neural pitch is fixed). */
     fun pitch(context: Context): Float =
         prefs(context).safeFloat(KEY_PITCH, 1.0f).finiteCoerceIn(PITCH_MIN, PITCH_MAX, 1.0f)
 
@@ -212,9 +213,8 @@ object VoicePreferences {
         prefs(context).edit().putString(KEY_AUDIO_OUTPUT, mode.name).apply()
     }
 
-    // Persona voice feel (v18): Butler measured, Dark deep and slow, Dost
-    // quick. Shapes the system TTS voice only; Gemini Live / ElevenLabs
-    // keep the voice profile the user picked.
+    // Persona voice feel: Butler measured, Dark deep and slow, Dost quick.
+    // Rate shapes the neural voices; Gemini Live keeps its own persona.
     fun effectiveRate(context: Context): Float =
         (profile(context).rate * speed(context) *
             com.aura.aura_ui.presence.persona.PersonaCatalog.info(personaStyle(context))
@@ -241,20 +241,11 @@ object VoicePreferences {
      * True when an English Piper voice cannot speak this reply: Devanagari text (an
      * English neural voice reading Hindi script is gibberish). Such replies go to
      * ElevenLabs when it is switched on (its multilingual model speaks Hindi);
-     * otherwise the system voice is the last-resort fallback. Roman Hinglish and
-     * English lines in Hindi mode still go through Piper, so the phone's built-in
-     * voice is not heard just because Hindi mode is on.
+     * otherwise Iris stays silent (the device voice is never used). Roman
+     * Hinglish and English lines in Hindi mode still go through Piper.
      */
     fun piperCannotSpeak(text: String): Boolean = containsDevanagari(text)
 
-    /** Locale for the system TTS voice, or null to keep the selected voice's own locale. */
-    fun ttsLocale(context: Context, text: String): Locale? = when {
-        containsDevanagari(text) || language(context) == VoiceLanguage.HINDI ->
-            Locale.Builder().setLanguage("hi").setRegion("IN").build()
-        language(context) == VoiceLanguage.HINGLISH_AUTO ->
-            Locale.Builder().setLanguage("en").setRegion("IN").build()
-        else -> null
-    }
 
     /**
      * Fixed sample line for the Settings profile preview buttons. Roman Hindi-English on
