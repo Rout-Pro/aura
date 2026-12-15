@@ -85,6 +85,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
@@ -121,11 +122,16 @@ import com.aura.aura_ui.services.AuraStatus
 import com.aura.aura_ui.services.VoiceStatusRegistry
 import com.aura.aura_ui.presentation.components.FlowCaption
 import com.aura.aura_ui.presentation.components.IrisPod
+import com.aura.aura_ui.presentation.components.IrisStateDeck
 import com.aura.aura_ui.presentation.components.PodGlowPrefs
+import com.aura.aura_ui.presentation.components.PodLiveState
 import com.aura.aura_ui.presentation.components.PodMode
+import com.aura.aura_ui.presentation.components.PodSfx
 import com.aura.aura_ui.presentation.components.PodTool
 import com.aura.aura_ui.presentation.components.PodVoicePhase
 import com.aura.aura_ui.presentation.components.podIsExpanded
+import com.aura.aura_ui.presentation.components.podLiveState
+import com.aura.aura_ui.presentation.components.podThinkingStep
 import com.aura.aura_ui.presentation.components.LiquidGlass
 import com.aura.aura_ui.presentation.components.frostedGlass
 import com.aura.aura_ui.presentation.components.liquidGlass
@@ -279,9 +285,41 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
     val podTts = remember { com.aura.aura_ui.audio.AuraTTSManager(context) }
     val voiceControls by com.aura.aura_ui.services.VoiceSessionControls.state.collectAsState()
     val glowIntensity = remember { PodGlowPrefs.get(context) }
+    // v31 Iris Live: deck SFX toggle, screen-share session, annotate,
+    // spoken-reply text for the typewriter, thinking-step progress.
+    var podSfxOn by remember { mutableStateOf(PodSfx.isEnabled(context)) }
+    val screenShareOn by com.aura.aura_ui.data.preferences.ScreenVisionStore
+        .enabled.collectAsState()
+    var screenSinceMs by remember { mutableStateOf(0L) }
+    var screenElapsedSec by remember { mutableStateOf(0L) }
+    var annotateOn by remember { mutableStateOf(false) }
+    var podReplyText by remember { mutableStateOf("") }
+    var thinkingSinceMs by remember { mutableStateOf(0L) }
     fun podShowToast(text: String) {
         podToast = text
         podToastNonce++
+    }
+    LaunchedEffect(Unit) {
+        com.aura.aura_ui.data.preferences.ScreenVisionStore.hydrate(context)
+    }
+    // Screen Share LIVE REC timer: real elapsed since the share started.
+    LaunchedEffect(screenShareOn) {
+        if (screenShareOn) {
+            com.aura.aura_ui.overlay.ScreenShareFrame.show(context)
+            if (screenSinceMs == 0L) screenSinceMs = System.currentTimeMillis()
+            while (true) {
+                screenElapsedSec =
+                    (System.currentTimeMillis() - screenSinceMs) / 1000L
+                delay(500)
+            }
+        } else {
+            com.aura.aura_ui.overlay.ScreenShareFrame.hide(context)
+            screenSinceMs = 0L
+            screenElapsedSec = 0L
+        }
+    }
+    LaunchedEffect(thinking) {
+        if (thinking) thinkingSinceMs = System.currentTimeMillis()
     }
     val liveCaption by VoiceStatusRegistry.caption.collectAsState()
     val voiceStatus by VoiceStatusRegistry.status.collectAsState()
@@ -412,6 +450,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
     fun speakPodReply(reply: String) {
         val gen = ++podSpeakGen
         podSpeaking = true
+        podReplyText = reply
         val voiceId = context
             .getSharedPreferences("aura_voice_settings", Context.MODE_PRIVATE)
             .getString("selected_voice_id", null) ?: "en-US-AriaNeural"
@@ -443,6 +482,119 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         podReplyingTo = clean
         val next = append(ChatMsg(System.nanoTime(), true, clean))
         askBrain(clean, base = next) { reply -> speakPodReply(reply) }
+    }
+
+    val dictationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val spoken = result.data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!spoken.isNullOrBlank()) {
+            podMode = PodMode.VOICE
+            sendPodText(spoken)
+        }
+    }
+
+    // ── v31 Iris Live state actions (deck + pod share these) ─────────
+    fun startLiveVoice() {
+        if (android.provider.Settings.canDrawOverlays(context)) {
+            com.aura.aura_ui.overlay.AuraOverlayService
+                .showAndListen(context, "chat_hub_pod")
+        } else {
+            // No overlay permission: honest toast + real dictation
+            // fallback (spoken text is sent to the brain and answered).
+            podShowToast("Overlay permission off — using dictation instead")
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                VoicePreferences.sttLanguageTag(context)?.let {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, it)
+                }
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Bolo, main sun rahi hoon")
+            }
+            runCatching { dictationLauncher.launch(intent) }.onFailure {
+                podShowToast("No speech recognizer on this phone")
+                podMode = PodMode.COMPACT
+            }
+        }
+    }
+
+    fun startScreenShare() {
+        com.aura.aura_ui.data.preferences.ScreenVisionStore.hydrate(context)
+        com.aura.aura_ui.data.preferences.ScreenVisionStore.setEnabled(context, true)
+        if (screenSinceMs == 0L) screenSinceMs = System.currentTimeMillis()
+        val framed = com.aura.aura_ui.overlay.ScreenShareFrame.show(context)
+        podShowToast(
+            if (framed) {
+                "Screen Share on — green frame shows Iris can see"
+            } else {
+                "Screen Vision on — banking/password screens stay private"
+            },
+        )
+    }
+
+    fun stopScreenShare() {
+        com.aura.aura_ui.data.preferences.ScreenVisionStore.setEnabled(context, false)
+        com.aura.aura_ui.overlay.ScreenShareFrame.hide(context)
+        com.aura.aura_ui.overlay.AnnotateOverlay.hide(context)
+        annotateOn = false
+        podMode = PodMode.COMPACT
+    }
+
+    fun toggleAnnotate() {
+        if (annotateOn) {
+            com.aura.aura_ui.overlay.AnnotateOverlay.hide(context)
+            annotateOn = false
+        } else {
+            val shown = com.aura.aura_ui.overlay.AnnotateOverlay.show(context) {
+                annotateOn = false
+            }
+            if (shown) {
+                annotateOn = true
+                podShowToast("Annotate on — screen par ungli se draw karo, Done dabao")
+            } else {
+                podShowToast("Annotate ke liye overlay permission chahiye")
+            }
+        }
+    }
+
+    /** Deck tap: switch the pod to that state for real. */
+    fun deckStateAction(state: PodLiveState) {
+        PodSfx.play(context, PodSfx.Kind.STATE)
+        when (state) {
+            PodLiveState.IDLE -> podMode = PodMode.COMPACT
+            PodLiveState.LISTENING -> {
+                com.aura.aura_ui.services.VoiceSessionControls.setMuted(false)
+                podMode = PodMode.VOICE
+                startLiveVoice()
+            }
+            PodLiveState.THINKING -> {
+                if (thinking || voiceStatus == AuraStatus.Thinking) {
+                    podMode = PodMode.VOICE
+                } else {
+                    // Honest: thinking only happens while Iris works.
+                    podShowToast("Thinking tab aayega jab Iris kaam karegi — kuch bhejo")
+                    podMode = PodMode.ASK
+                }
+            }
+            PodLiveState.SPEAKING -> {
+                if (podSpeaking || voiceStatus == AuraStatus.Speaking) {
+                    podMode = PodMode.VOICE
+                } else {
+                    podShowToast("Abhi Iris bol nahi rahi — kuch poochho, jawab bolegi")
+                    podMode = PodMode.ASK
+                }
+            }
+            PodLiveState.PAUSE -> {
+                com.aura.aura_ui.services.VoiceSessionControls.setMuted(true)
+                podMode = PodMode.VOICE
+            }
+            PodLiveState.SCREEN -> {
+                startScreenShare()
+                podMode = PodMode.SCREEN
+            }
+            PodLiveState.CAMERA -> podMode = PodMode.CAMERA
+        }
     }
 
     fun sendImage(file: File, caption: String) {
@@ -534,17 +686,14 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
     val videoLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) sendVideo(uri, displayName(context, uri)) }
-    val dictationLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        val spoken = result.data
-            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!spoken.isNullOrBlank()) {
-            podMode = PodMode.VOICE
-            sendPodText(spoken)
+    // v31 Camera Vision pod: real CAMERA permission request.
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) {
+            podShowToast("Camera permission off — Settings se ON karo")
         }
     }
-
     fun launchCamera() {
         val file = File(chatDir(context), "photo_${System.currentTimeMillis()}.jpg")
         cameraFile = file
@@ -661,6 +810,7 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier.fillMaxSize().background(LiquidGlass.Bg)
             .statusBarsPadding()
@@ -759,6 +909,34 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
             ) { showProfile = true }
         }
 
+        // ── v31 Quick State Deck ─────────────────────────────────────────
+        // "Iris Live • Ultra Pro Max" + SFX pill + seven state pills;
+        // tapping a state switches the pod for real (mic / camera /
+        // screen share / pause), active pill follows the real session.
+        val deckPhase = when {
+            podSpeaking || voiceStatus == AuraStatus.Speaking ->
+                PodVoicePhase.SPEAKING
+            thinking || voiceStatus == AuraStatus.Thinking ||
+                voiceStatus == AuraStatus.Acting ||
+                voiceStatus == AuraStatus.Verifying -> PodVoicePhase.THINKING
+            else -> PodVoicePhase.LISTENING
+        }
+        IrisStateDeck(
+            active = podLiveState(
+                podMode, deckPhase, voiceControls.muted, screenShareOn,
+            ),
+            sfxOn = podSfxOn,
+            onSfxToggle = { on ->
+                podSfxOn = on
+                PodSfx.setEnabled(context, on)
+                if (on) PodSfx.play(context, PodSfx.Kind.CLICK)
+                podShowToast(if (on) "SFX on" else "SFX off")
+            },
+            onState = { state -> deckStateAction(state) },
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        )
+
         // ── In-chat search ───────────────────────────────────────────────
         if (showSearch) {
             val matches = if (searchQuery.isBlank()) 0 else messages.count {
@@ -809,9 +987,42 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
         // v30: expanded pod dims the chat behind it (frosted scrim);
         // tapping outside the pod collapses it back to the compact pill.
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        val stageScale by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (podIsExpanded(podMode)) 0.965f else 1f,
+            animationSpec = androidx.compose.animation.core.tween(
+                420,
+                easing = com.aura.aura_ui.presentation.components.IrisMotion.SpringLift,
+            ),
+            label = "podStageScale",
+        )
+        val stageAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (podIsExpanded(podMode)) 0.45f else 1f,
+            animationSpec = androidx.compose.animation.core.tween(
+                420,
+                easing = com.aura.aura_ui.presentation.components.IrisMotion.SpringLift,
+            ),
+            label = "podStageAlpha",
+        )
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize()
+                // v31 stage: pod lifted → chat scale .965, blur 8,
+                // opacity .45 (420ms spring-lift). Blur only this
+                // bounded stage, never full-screen scrolling glass.
+                .graphicsLayer {
+                    scaleX = stageScale
+                    scaleY = stageScale
+                    alpha = stageAlpha
+                }
+                .then(
+                    if (podIsExpanded(podMode) &&
+                        android.os.Build.VERSION.SDK_INT >= 31
+                    ) {
+                        Modifier.blur(8.dp)
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -889,6 +1100,13 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
             Column(
                 modifier = Modifier.padding(start = 14.dp, bottom = 8.dp)
                     .widthIn(min = 230.dp)
+                    .animateContentSize(
+                        animationSpec = androidx.compose.animation.core.tween(
+                            420,
+                            easing = com.aura.aura_ui.presentation.components
+                                .IrisMotion.SpringLift,
+                        ),
+                    )
                     .frostedGlass(RoundedCornerShape(24.dp))
                     .padding(vertical = 6.dp),
             ) {
@@ -965,45 +1183,9 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                     messages.lastOrNull { !it.fromUser }?.text.orEmpty()
                 else -> ""
             }
-            FlowCaption(caption)
-            fun toggleScreenVision() {
-                com.aura.aura_ui.data.preferences.ScreenVisionStore.hydrate(context)
-                val now = !com.aura.aura_ui.data.preferences.ScreenVisionStore.enabled.value
-                com.aura.aura_ui.data.preferences.ScreenVisionStore.setEnabled(context, now)
-                podShowToast(
-                    if (now) "Screen Vision on — banking/password screens stay private"
-                    else "Screen Vision off",
-                )
-                append(ChatMsg(System.nanoTime(), false,
-                    if (now) {
-                        "Screen Vision ON hai, Boss — zaroorat padne par main screen " +
-                            "dekh sakti hoon. Banking, payment aur password screen hamesha band rahenge."
-                    } else {
-                        "Screen Vision OFF kar diya, Boss — ab main screen ki photo nahi lungi."
-                    }))
-            }
-            fun startLiveVoice() {
-                if (android.provider.Settings.canDrawOverlays(context)) {
-                    com.aura.aura_ui.overlay.AuraOverlayService
-                        .showAndListen(context, "chat_hub_pod")
-                } else {
-                    // No overlay permission: honest toast + real dictation
-                    // fallback (spoken text is sent to the brain and answered).
-                    podShowToast("Overlay permission off — using dictation instead")
-                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        VoicePreferences.sttLanguageTag(context)?.let {
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, it)
-                        }
-                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Bolo, main sun rahi hoon")
-                    }
-                    runCatching { dictationLauncher.launch(intent) }.onFailure {
-                        podShowToast("No speech recognizer on this phone")
-                        podMode = PodMode.COMPACT
-                    }
-                }
-            }
+            // Yellow live caption retained while the bar is compact;
+            // expanded, the pod quote pill carries the transcript.
+            if (!podIsExpanded(podMode)) FlowCaption(caption)
             IrisPod(
                 mode = podMode,
                 phase = podPhase,
@@ -1015,6 +1197,19 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                 glowIntensity = glowIntensity,
                 externalToast = podToast,
                 externalToastNonce = podToastNonce,
+                transcript = liveCaption,
+                replyText = podReplyText,
+                thinkingStep = podThinkingStep(
+                    elapsedMs = if (thinkingSinceMs == 0L) {
+                        0L
+                    } else {
+                        System.currentTimeMillis() - thinkingSinceMs
+                    },
+                    replyReady = podSpeaking,
+                ),
+                screenShareOn = screenShareOn,
+                screenElapsedSec = screenElapsedSec,
+                annotateOn = annotateOn,
                 onModeChange = { next ->
                     if (next == PodMode.MINIMIZED) {
                         com.aura.aura_ui.voice.RomanticNiNiSound.muted = true
@@ -1024,13 +1219,26 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                 },
                 onSend = { text -> sendPodText(text) },
                 onTool = { tool ->
+                    PodSfx.play(context, PodSfx.Kind.CLICK)
                     when (tool) {
-                        PodTool.CAMERA -> {
-                            podMode = PodMode.COMPACT
-                            runCatching {
-                                com.aura.aura_ui.livevision.CameraVisionActivity
-                                    .open(context, "")
-                            }.onFailure { podShowToast("Camera could not open") }
+                        PodTool.CAMERA -> podMode = PodMode.CAMERA
+                        PodTool.SCREEN -> {
+                            startScreenShare()
+                            podMode = PodMode.SCREEN
+                        }
+                        PodTool.LIVE_VOICE -> {
+                            com.aura.aura_ui.services.VoiceSessionControls
+                                .setMuted(false)
+                            podMode = PodMode.VOICE
+                            startLiveVoice()
+                        }
+                        PodTool.DEEP_THINK -> {
+                            // Real Think Deeper switch (Explore), then Ask.
+                            context.getSharedPreferences(
+                                "aura_settings", Context.MODE_PRIVATE,
+                            ).edit().putBoolean("think_deeper", true).apply()
+                            podShowToast("Deep Think on — ab gehri soch ke jawab")
+                            podMode = PodMode.ASK
                         }
                         PodTool.GALLERY -> {
                             podMode = PodMode.COMPACT
@@ -1042,7 +1250,6 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                             runCatching { fileLauncher.launch(arrayOf("*/*")) }
                                 .onFailure { podShowToast("Files could not open") }
                         }
-                        PodTool.SCREEN -> toggleScreenVision()
                         PodTool.VOICE_NOTE -> {
                             podMode = PodMode.COMPACT
                             startRecording()
@@ -1081,10 +1288,90 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                     com.aura.aura_ui.services.VoiceSessionControls
                         .setMuted(!voiceControls.muted)
                 },
+                onStopSession = {
+                    podSpeakGen++
+                    runCatching { podTts.stop() }
+                    podSpeaking = false
+                    com.aura.aura_ui.services.VoiceSessionControls.endSession()
+                },
+                onPause = {
+                    if (podSpeaking) {
+                        podSpeakGen++
+                        runCatching { podTts.stop() }
+                        podSpeaking = false
+                    }
+                    com.aura.aura_ui.services.VoiceSessionControls.setMuted(true)
+                },
+                onResume = {
+                    com.aura.aura_ui.services.VoiceSessionControls.setMuted(false)
+                    startLiveVoice()
+                },
+                onStopShare = { stopScreenShare() },
+                onAnnotateToggle = { toggleAnnotate() },
+                onCameraCapture = { bmp ->
+                    // Shutter → save → brain vision → spoken reply, with
+                    // the pod showing Thinking then Speaking for real.
+                    podMode = PodMode.VOICE
+                    podReplyingTo = "Camera photo"
+                    scope.launch {
+                        val file = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val f = File(
+                                    chatDir(context),
+                                    "pod_photo_${System.currentTimeMillis()}.jpg",
+                                )
+                                f.outputStream().use { out ->
+                                    bmp.compress(
+                                        android.graphics.Bitmap.CompressFormat.JPEG,
+                                        88, out,
+                                    )
+                                }
+                                f
+                            }.getOrNull()
+                        }
+                        if (file == null) {
+                            podShowToast("Photo save nahi hui — phir try karo")
+                            podMode = PodMode.CAMERA
+                        } else {
+                            val next = append(
+                                ChatMsg(
+                                    System.nanoTime(), true, "", ChatKind.IMAGE,
+                                    file.absolutePath, file.name,
+                                ),
+                            )
+                            askBrain(
+                                "Is photo mein kya hai? Dhyaan se dekho aur batao.",
+                                imagePath = file.absolutePath,
+                                base = next,
+                            ) { reply -> speakPodReply(reply) }
+                        }
+                    }
+                },
+                onRequestCameraPermission = {
+                    runCatching {
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }.onFailure { podShowToast("Permission dialog nahi khula") }
+                },
                 modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 18.dp),
             )
         }
+    }
+
+    // v31 in-app neon-green Screen Share frame (the overlay frame
+    // covers other apps; this covers Chat Hub itself / no-permission).
+    if (screenShareOn) {
+        Box(
+            modifier = Modifier.fillMaxSize()
+                .padding(3.dp)
+                .border(2.5.dp, Color(0xFF22C55E), RoundedCornerShape(26.dp)),
+        )
+        Box(
+            modifier = Modifier.fillMaxSize()
+                .padding(9.dp)
+                .border(7.dp, Color(0x3322C55E), RoundedCornerShape(22.dp)),
+        )
+    }
     }
 
     if (showProfile) {
