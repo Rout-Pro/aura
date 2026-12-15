@@ -113,7 +113,8 @@ fun OrbReactionsScreen(onBack: () -> Unit) {
                             "photo Orb mein sthir dikhti hai — hilti nahi. Video bina " +
                             "awaaz loop chalta hai. Jo reaction khaali hai, usmein " +
                             "built-in reaction dikhega. Files phone par rehti hain; " +
-                            "app uninstall karne se mit jayengi, pehle Backup export kar lena.",
+                            "app uninstall karne se mit jayengi (Backup mein ye media " +
+                            "shamil nahi hai), isliye asal photo/video gallery mein bhi rakho.",
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(
