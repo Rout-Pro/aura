@@ -150,8 +150,27 @@ class FloatingBarService : Service() {
             setPadding(dp(8), dp(6), dp(8), dp(6))
             visibility = View.GONE
         }
-        fun sheetRow(label: String, action: () -> Unit) {
-            sheetView?.addView(TextView(this).apply {
+        fun sheetRow(label: String, subtitle: String, action: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(10), dp(16), dp(10))
+                setOnClickListener {
+                    sheetView?.visibility = View.GONE
+                    action()
+                }
+            }
+            row.addView(TextView(this).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                textSize = 15f
+            })
+            row.addView(TextView(this).apply {
+                text = subtitle
+                setTextColor(Color.argb(140, 255, 255, 255))
+                textSize = 12f
+            })
+            sheetView?.addView(row)
+            if (false) sheetView?.addView(TextView(this).apply {
                 text = label
                 setTextColor(Color.WHITE)
                 textSize = 15f
@@ -162,12 +181,12 @@ class FloatingBarService : Service() {
                 }
             })
         }
-        sheetRow("Camera") { openChatHub() }
-        sheetRow("Screen share") { toggleScreenVision() }
-        sheetRow("Photos") { openChatHub() }
-        sheetRow("Files") { openChatHub() }
-        sheetRow("Voice note") { openChatHub() }
-        sheetRow("Video edit") { openChatHub() }
+        sheetRow("Camera", "Take a photo for Iris") { openChatHub() }
+        sheetRow("Screen share", "Let Iris see your screen") { toggleScreenVision() }
+        sheetRow("Photos", "Send a photo from gallery") { openChatHub() }
+        sheetRow("Files", "Send a file or document") { openChatHub() }
+        sheetRow("Voice note", "Record and send your voice") { openChatHub() }
+        sheetRow("Video edit", "Auto-edit a video in 9:16") { openChatHub() }
         root.addView(sheetView)
 
         val pill = FlowPillView(this)
