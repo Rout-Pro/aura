@@ -5,7 +5,7 @@ package com.aura.aura_ui.voice
  *
  * - Contract: [Voice.id] is what is stored in prefs `aura_voice_settings` / `selected_voice_id`; it keeps its
  *   edge-tts form so saved selections survive. Each voice is a separate Piper download ([Voice.model]).
- * - Change together: `AuraTTSManager.voiceProfiles` (system-TTS fallback, keyed by the same ids).
+ * - Ids are shared with the neural voice catalog's offline side.
  */
 object LocalVoices {
     data class Voice(
