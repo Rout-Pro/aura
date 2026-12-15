@@ -80,6 +80,19 @@ object AuraFeatureCatalog {
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
+            "orb_reactions", "Orb Reactions",
+            listOf("orb reactions", "reaction photo", "reaction video", "photo lagao",
+                "background remove", "apni photo orb"),
+            "Har reaction (funny, love, shy, dance, romantic, sab) mein apni photo ya " +
+                "video lagao — Settings → Orb Reactions se gallery se chuno. Photo ka " +
+                "background phone par hataya jata hai (saade background par sabse saaf), " +
+                "photo Orb mein sthir dikhti hai, hilti nahi. Video bina awaaz loop " +
+                "chalta hai. Jo reaction khaali hai usmein built-in reaction dikhega. " +
+                "Media phone par rehta hai; uninstall se mit jayega, Backup mein shamil nahi.",
+            "Settings → Orb Reactions, ya Settings search mein \"reaction\" likho.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
             "visual_hub", "Visual Hub",
             listOf("visual hub", "tasveer bana kar samjhao", "bana kar samjhao", "drawing samjhao"),
             "Bolkar ya likhkar poochho kya dekhna hai — main AI tasveer bana kar, bolte hue " +
