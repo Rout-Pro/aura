@@ -42,6 +42,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -105,6 +107,7 @@ fun R2CompanionScreen(onBack: () -> Unit) {
     var lastLine by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     var typed by remember { mutableStateOf("") }
+    val ffOn by FfMode.enabled.collectAsState()
     var micGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -176,13 +179,32 @@ fun R2CompanionScreen(onBack: () -> Unit) {
 
     fun handleHeard(raw: String) {
         if (stateRef.paused || speaking) return
+        // FF Mode voice on/off works even before noise filtering.
+        if (FfMode.isActivateCommand(raw)) {
+            FfMode.setEnabled(context, true)
+            voiceStyle = R2VoiceStyle.LOVELY_SWEET
+            speakLine("FF Mode active ho gaya — ab squad ke saath casual " +
+                "Hinglish mein baat karungi!")
+            return
+        }
+        if (FfMode.isDeactivateCommand(raw)) {
+            FfMode.setEnabled(context, false)
+            speakLine("FF Mode band kar diya.")
+            return
+        }
         if (R2Core.isLikelyNoise(raw)) return // game noise: no useless reply
         when {
             R2Core.isIdentityQuestion(raw) ->
                 speakLine(R2Core.identityAnswer(stateRef.mood))
             else -> {
-                val directive = R2Core.parseTrigger(raw) ?: return // squad chatter
-                speakLine(R2Core.toSpokenLine(directive, stateRef.mood))
+                val directive = R2Core.parseTrigger(raw)
+                if (directive != null) {
+                    speakLine(R2Core.toSpokenLine(directive, stateRef.mood))
+                } else if (FfMode.isEnabled(context)) {
+                    // FF Mode: reply to friends in their casual style.
+                    FfMode.casualReply(raw, stateRef.mood)?.let { speakLine(it) }
+                }
+                // else squad chatter without trigger: ignored
             }
         }
     }
@@ -301,7 +323,20 @@ fun R2CompanionScreen(onBack: () -> Unit) {
         typed = ""
         if (paused) { paused = false; com.aura.aura_ui.voice.RomanticNiNiSound.muted = false }
         when {
+            FfMode.isActivateCommand(text) -> {
+                FfMode.setEnabled(context, true)
+                voiceStyle = R2VoiceStyle.LOVELY_SWEET
+                speakLine("FF Mode active ho gaya!")
+            }
+            FfMode.isDeactivateCommand(text) -> {
+                FfMode.setEnabled(context, false)
+                speakLine("FF Mode band kar diya.")
+            }
             R2Core.isIdentityQuestion(text) -> speakLine(R2Core.identityAnswer(mood))
+            FfMode.isEnabled(context) -> {
+                // FF text bar: speak his exact typed line immediately.
+                speakLine(text)
+            }
             else -> {
                 val directive = R2Core.parseTrigger(text) ?: text
                 speakLine(R2Core.toSpokenLine(directive, mood))
@@ -378,6 +413,36 @@ fun R2CompanionScreen(onBack: () -> Unit) {
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
+            }
+            Spacer(Modifier.height(16.dp))
+
+            // FF Mode toggle (also voice: "FF mode active" / "FF mode band").
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .liquidGlass(RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "FF Mode", fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold, color = LiquidGlass.Ink,
+                    )
+                    Text(
+                        "Bolo \"FF mode active\" — doston ki baat ka casual " +
+                            "Hinglish gaming jawab, aur neeche text bar mein " +
+                            "jo likhoge wahi line turant bolegi. \"FF mode " +
+                            "band\" se band.",
+                        fontSize = 11.sp, color = LiquidGlass.InkDim,
+                    )
+                }
+                Switch(
+                    checked = ffOn,
+                    onCheckedChange = { v ->
+                        FfMode.setEnabled(context, v)
+                        if (v) voiceStyle = R2VoiceStyle.LOVELY_SWEET
+                    },
+                )
             }
             Spacer(Modifier.height(16.dp))
 
@@ -572,7 +637,7 @@ fun R2CompanionScreen(onBack: () -> Unit) {
             ) {
                 if (typed.isEmpty()) {
                     Text(
-                        "Type what Iris should say…",
+                        if (ffOn) "FF: jo likhoge wahi bolegi…" else "Type what Iris should say…",
                         fontSize = 13.sp, color = LiquidGlass.InkFaint,
                     )
                 }
