@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aura.aura_ui.R
-import com.aura.aura_ui.agent.commands.LatestNews
+import com.aura.aura_ui.agent.commands.LatestNewsFetcher
 import com.aura.aura_ui.agent.commands.NewsResult
 import com.aura.aura_ui.agent.conversation.PersonaOwner
 import com.aura.aura_ui.agent.conversation.PersonaStyle
@@ -325,7 +325,7 @@ private fun YourWorldCard(onOpenChat: () -> Unit, speak: (String) -> Unit) {
                 loading = false
                 return@launch
             }
-            when (val result = LatestNews.fetchTop(9)) {
+            when (val result = LatestNewsFetcher().fetchTop(9)) {
                 is NewsResult.Success -> {
                     val titles = result.headlines.map { it.title }
                     val chosen = ExploreLogic.pickForWorld(
