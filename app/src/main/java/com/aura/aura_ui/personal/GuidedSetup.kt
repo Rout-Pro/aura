@@ -72,7 +72,7 @@ import kotlinx.coroutines.withContext
 
 /** Standalone screen (Settings → Guided setup). */
 @Composable
-fun GuidedSetupScreen(onBack: () -> Unit) {
+fun GuidedSetupScreen(onBack: () -> Unit, onOpenApiKeys: () -> Unit = {}) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val refresh = remember { mutableIntStateOf(0) }
@@ -98,6 +98,23 @@ fun GuidedSetupScreen(onBack: () -> Unit) {
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
         ) {
+            // v29: keys are the first thing setup needs — link straight
+            // to the one API Keys hub.
+            EcoSectionLabel("API Keys")
+            EcoCard {
+                Column {
+                    EcoTitle("Model keys yahan daalo")
+                    Spacer(Modifier.height(4.dp))
+                    EcoBody(
+                        "Gemini, Groq, OpenRouter, ElevenLabs, Tavily — sab keys " +
+                            "ek hi jagah. Tap karke provider chuno aur key daal do.",
+                        dim = true,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    EcoPrimaryButton("Open API Keys") { onOpenApiKeys() }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             GuidedSetupContent(
                 refreshTrigger = refresh,
                 onRequestRuntime = { perm ->
