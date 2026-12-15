@@ -909,33 +909,11 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
             ) { showProfile = true }
         }
 
-        // ── v31 Quick State Deck ─────────────────────────────────────────
-        // "Iris Live • Ultra Pro Max" + SFX pill + seven state pills;
-        // tapping a state switches the pod for real (mic / camera /
-        // screen share / pause), active pill follows the real session.
-        val deckPhase = when {
-            podSpeaking || voiceStatus == AuraStatus.Speaking ->
-                PodVoicePhase.SPEAKING
-            thinking || voiceStatus == AuraStatus.Thinking ||
-                voiceStatus == AuraStatus.Acting ||
-                voiceStatus == AuraStatus.Verifying -> PodVoicePhase.THINKING
-            else -> PodVoicePhase.LISTENING
-        }
-        IrisStateDeck(
-            active = podLiveState(
-                podMode, deckPhase, voiceControls.muted, screenShareOn,
-            ),
-            sfxOn = podSfxOn,
-            onSfxToggle = { on ->
-                podSfxOn = on
-                PodSfx.setEnabled(context, on)
-                if (on) PodSfx.play(context, PodSfx.Kind.CLICK)
-                podShowToast(if (on) "SFX on" else "SFX off")
-            },
-            onState = { state -> deckStateAction(state) },
-            modifier = Modifier.fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-        )
+        // v32: Quick State Deck removed (Gyan: "Pehle jaisa krdena,
+        // Gemini wala acha nahi laga") — Chat Hub is back to the
+        // pre-v31 look: header + centre character + round message/flow
+        // bar. Voice/pod functions stay on the bar (+ tools, mic,
+        // camera, Ask Iris) exactly as before.
 
         // ── In-chat search ───────────────────────────────────────────────
         if (showSearch) {
@@ -1211,11 +1189,14 @@ fun IrisChatHubScreen(onBack: () -> Unit) {
                 screenElapsedSec = screenElapsedSec,
                 annotateOn = annotateOn,
                 onModeChange = { next ->
-                    if (next == PodMode.MINIMIZED) {
-                        com.aura.aura_ui.voice.RomanticNiNiSound.muted = true
-                        com.aura.aura_ui.voice.RomanticNiNiSound.cancelPending()
+                    // v32: Chat Hub always keeps the round message/flow
+                    // bar — X collapses to the compact bar, never to a
+                    // lone restore orb (pre-v31 look).
+                    podMode = if (next == PodMode.MINIMIZED) {
+                        PodMode.COMPACT
+                    } else {
+                        next
                     }
-                    podMode = next
                 },
                 onSend = { text -> sendPodText(text) },
                 onTool = { tool ->
