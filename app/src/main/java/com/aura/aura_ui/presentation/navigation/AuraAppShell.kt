@@ -136,6 +136,7 @@ import com.aura.aura_ui.intelligence.IntelligenceDashboardScreen
 import com.aura.aura_ui.ecosystem.AgentNetworkScreen
 import com.aura.aura_ui.ecosystem.CommandCenterScreen
 import com.aura.aura_ui.ecosystem.CreatorStudioScreen
+import com.aura.aura_ui.ecosystem.VisualHubScreen
 import com.aura.aura_ui.ecosystem.DeviceIntelligenceScreen
 import com.aura.aura_ui.marketplace.MarketplaceScreen
 import com.aura.aura_ui.ui.ambient.AmbientCommandCenterRoute
@@ -192,6 +193,7 @@ object AuraRoutes {
     const val AGENT_WORKSPACE = "agent/workspace"
     const val AGENT_KNOWLEDGE_HUB = "agent/knowledge_hub"
     const val AGENT_CREATOR_STUDIO = "agent/creator_studio"
+    const val AGENT_VISUAL_HUB = "agent/visual_hub"
     const val AGENT_WEB_RESEARCH = "agent/web_research"
     const val AGENT_MODEL_MANAGER = "agent/model_manager"
     const val AGENT_WORKFLOW_BUILDER = "agent/workflow_builder"
@@ -430,6 +432,7 @@ fun AuraAppShell(
                         navController.navigate(AuraRoutes.AGENT_BACKGROUND_JOBS)
                     },
                     onOpenVideoEdit = { VideoEditActivity.open(shellContext) },
+                    onOpenVisualHub = { navController.navigate(AuraRoutes.AGENT_VISUAL_HUB) },
                 )
             }
             composable(AuraRoutes.ACTIVITY) {
@@ -603,6 +606,9 @@ fun AuraAppShell(
             }
             composable(AuraRoutes.AGENT_CREATOR_STUDIO) {
                 CreatorStudioScreen(onBack = { navController.navigateUp() })
+            }
+            composable(AuraRoutes.AGENT_VISUAL_HUB) {
+                VisualHubScreen(onBack = { navController.navigateUp() })
             }
             composable(AuraRoutes.AGENT_WEB_RESEARCH) {
                 WebResearchScreen(
@@ -854,6 +860,7 @@ private val routeTitles = mapOf(
     AuraRoutes.AGENT_WORKSPACE to "Workspace",
     AuraRoutes.AGENT_KNOWLEDGE_HUB to "Knowledge Hub",
     AuraRoutes.AGENT_CREATOR_STUDIO to "Creator Studio",
+    AuraRoutes.AGENT_VISUAL_HUB to "Visual Hub",
     AuraRoutes.AGENT_LIVE_VISION to "Live Vision",
     AuraRoutes.AGENT_HOME_CONTROL to "Home Control",
     AuraRoutes.AGENT_WEB_RESEARCH to "Web Intelligence",
