@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.clickable
@@ -55,6 +57,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Hearing
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -148,6 +151,7 @@ fun MonoSettingsScreen(
     onOpenRoutinesTools: () -> Unit = {},
     onOpenGuidedSetup: () -> Unit = {},
     onOpenVoice: () -> Unit = {},
+    onOpenApiKeys: () -> Unit = {},
     onOpenCharacter: () -> Unit = {},
     /**
      * Debug builds only. Null in release, which is what keeps the eval cockpit out of a shipped
@@ -232,6 +236,7 @@ fun MonoSettingsScreen(
             SettingsSearchTarget.CALL_CONTROL -> onOpenCallControl()
             SettingsSearchTarget.REMOTE_SMS -> onOpenRemoteSms()
             SettingsSearchTarget.WEB_SEARCH -> onOpenTavilyKey()
+            SettingsSearchTarget.API_KEYS -> onOpenApiKeys()
             SettingsSearchTarget.NOTES -> onOpenNotes()
             SettingsSearchTarget.INTELLIGENCE -> onOpenIntelligence()
             SettingsSearchTarget.ASSISTANT_NAME -> onOpenAssistantName()
@@ -302,6 +307,20 @@ fun MonoSettingsScreen(
                     }
                 }
             }
+        }
+
+        // ── API Keys (v29) — one easy place for every model/service key.
+        // Prominent, right under the profile: Gyan could not find where
+        // keys go. Search ("api key", "model", provider names) and the
+        // voice command "API key kahan daalu" land here too.
+        MonoSectionLabel("API Keys", scheme)
+        MonoCardGroup(scheme) {
+            MonoRow(
+                icon = Icons.Outlined.Key,
+                title = "API Keys — model keys yahan daalo",
+                subtitle = "Gemini, Groq, OpenRouter, ElevenLabs, Tavily — sab keys ek jagah, tap karke daalo.",
+                onClick = onOpenApiKeys,
+            )
         }
 
         // ── Access — uniform permission toggles ──────────────────────────────
@@ -713,6 +732,14 @@ fun MonoSettingsScreen(
     // Floating search bar + results, above the dock (marked area in the
     // user's screenshot). Only this screen composes it, so it never
     // appears on Home/Agent/MCP.
+    // v29 keyboard fix: the 82dp dock offset only applies with the
+    // keyboard closed. With it open the dock is behind the keyboard, so
+    // keeping 82dp left the search pill floating over card text with a
+    // black void below (user screenshot). Track the real IME height and
+    // sit a small gap above the keyboard instead.
+    val imeBottomDp = with(LocalDensity.current) {
+        WindowInsets.ime.getBottom(this).toDp()
+    }
     Column(
         modifier = Modifier
             .align(Alignment.BottomCenter)
@@ -720,7 +747,7 @@ fun MonoSettingsScreen(
             .navigationBarsPadding()
             .imePadding()
             .padding(horizontal = 16.dp)
-            .padding(bottom = 82.dp),
+            .padding(bottom = if (imeBottomDp > 0.dp) 10.dp else 82.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val results = remember(searchQuery) { SettingsSearchIndex.search(searchQuery) }
