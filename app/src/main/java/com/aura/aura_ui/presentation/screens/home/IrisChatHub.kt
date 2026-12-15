@@ -50,6 +50,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
@@ -71,6 +74,8 @@ import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.CardGiftcard
+import androidx.compose.material.icons.outlined.NoteAlt
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.ScreenShare
@@ -1063,10 +1068,12 @@ fun IrisChatHubScreen(
                     )
                 }
             }
+            // v34 marked layout: gift circle top-right (opens Ideas /
+            // Creator Studio); new side chat lives in the drawer (+).
             CircleBtn(
-                Icons.Outlined.EditNote, "New side chat",
+                Icons.Outlined.CardGiftcard, "Ideas and gifts",
                 modifier = Modifier.align(Alignment.CenterEnd),
-            ) { newSideChat() }
+            ) { onOpenIdeas() }
         }
 
         // v32: Quick State Deck removed (Gyan: "Pehle jaisa krdena,
@@ -1125,42 +1132,9 @@ fun IrisChatHubScreen(
         // v30: expanded pod dims the chat behind it (frosted scrim);
         // tapping outside the pod collapses it back to the compact pill.
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-        val stageScale by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (podIsExpanded(podMode)) 0.965f else 1f,
-            animationSpec = androidx.compose.animation.core.tween(
-                420,
-                easing = com.aura.aura_ui.presentation.components.IrisMotion.SpringLift,
-            ),
-            label = "podStageScale",
-        )
-        val stageAlpha by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (podIsExpanded(podMode)) 0.45f else 1f,
-            animationSpec = androidx.compose.animation.core.tween(
-                420,
-                easing = com.aura.aura_ui.presentation.components.IrisMotion.SpringLift,
-            ),
-            label = "podStageAlpha",
-        )
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize()
-                // v31 stage: pod lifted → chat scale .965, blur 8,
-                // opacity .45 (420ms spring-lift). Blur only this
-                // bounded stage, never full-screen scrolling glass.
-                .graphicsLayer {
-                    scaleX = stageScale
-                    scaleY = stageScale
-                    alpha = stageAlpha
-                }
-                .then(
-                    if (podIsExpanded(podMode) &&
-                        android.os.Build.VERSION.SDK_INT >= 31
-                    ) {
-                        Modifier.blur(8.dp)
-                    } else {
-                        Modifier
-                    },
-                )
                 .padding(horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1223,13 +1197,6 @@ fun IrisChatHubScreen(
                 }
             }
             item { Spacer(Modifier.height(6.dp)) }
-        }
-        if (podIsExpanded(podMode)) {
-            Box(
-                modifier = Modifier.fillMaxSize()
-                    .background(Color(0x8C05070F))
-                    .clickable { podMode = PodMode.COMPACT },
-            )
         }
         }
 
@@ -1306,218 +1273,93 @@ fun IrisChatHubScreen(
                 }
             }
         } else {
-            // ── v30 Iris Pod ─────────────────────────────────────────
-            // Compact pill (+ · video · Ask Iris... · mic · X) with the
-            // blue-white plasma glow, springing into Ask / Tools / Live
-            // Vision / Live Voice cards above the persistent bottom bar.
-            // Every control does real work: brain chat + spoken reply,
-            // camera vision, pickers, screen vision, overlay voice session.
-            val podPhase = when {
-                podSpeaking || voiceStatus == AuraStatus.Speaking ->
-                    PodVoicePhase.SPEAKING
-                thinking || voiceStatus == AuraStatus.Thinking ||
-                    voiceStatus == AuraStatus.Acting ||
-                    voiceStatus == AuraStatus.Verifying -> PodVoicePhase.THINKING
-                else -> PodVoicePhase.LISTENING
+            // v34 marked layout: dashed option buttons stacked full
+            // width above the bar, exactly as marked. Tap sends.
+            if (messages.isNotEmpty() && !thinking) {
+                val options = chatChoiceOptions(
+                    messages.lastOrNull { !it.fromUser }?.text,
+                )
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    options.forEach { option ->
+                        DashedOptionButton(option) { sendPodText(option) }
+                    }
+                }
             }
-            val caption = when {
-                liveCaption.isNotBlank() -> liveCaption
-                voiceStatus == AuraStatus.Speaking ->
-                    messages.lastOrNull { !it.fromUser }?.text.orEmpty()
-                else -> ""
-            }
-            // Yellow live caption retained while the bar is compact;
-            // expanded, the pod quote pill carries the transcript.
-            if (!podIsExpanded(podMode)) FlowCaption(caption)
-            IrisPod(
-                mode = podMode,
-                phase = podPhase,
-                level = voiceLevel.value,
-                muted = voiceControls.muted,
-                replyingTo = podReplyingTo,
-                lastContext = messages.lastOrNull { it.text.isNotBlank() }?.text.orEmpty(),
-                canSend = !thinking,
-                glowIntensity = glowIntensity,
-                externalToast = podToast,
-                externalToastNonce = podToastNonce,
-                transcript = liveCaption,
-                replyText = podReplyText,
-                thinkingStep = podThinkingStep(
-                    elapsedMs = if (thinkingSinceMs == 0L) {
-                        0L
-                    } else {
-                        System.currentTimeMillis() - thinkingSinceMs
-                    },
-                    replyReady = podSpeaking,
-                ),
-                screenShareOn = screenShareOn,
-                screenElapsedSec = screenElapsedSec,
-                annotateOn = annotateOn,
-                onModeChange = { next ->
-                    // v32: Chat Hub always keeps the round message/flow
-                    // bar — X collapses to the compact bar, never to a
-                    // lone restore orb (pre-v31 look).
-                    podMode = if (next == PodMode.MINIMIZED) {
-                        PodMode.COMPACT
-                    } else {
-                        next
-                    }
-                },
-                onSend = { text -> sendPodText(text) },
-                onTool = { tool ->
-                    PodSfx.play(context, PodSfx.Kind.CLICK)
-                    when (tool) {
-                        PodTool.CAMERA -> podMode = PodMode.CAMERA
-                        PodTool.SCREEN -> {
-                            startScreenShare()
-                            podMode = PodMode.SCREEN
-                        }
-                        PodTool.LIVE_VOICE -> {
-                            com.aura.aura_ui.services.VoiceSessionControls
-                                .setMuted(false)
-                            podMode = PodMode.VOICE
-                            startLiveVoice()
-                        }
-                        PodTool.DEEP_THINK -> {
-                            // Real Think Deeper switch (Explore), then Ask.
-                            context.getSharedPreferences(
-                                "aura_settings", Context.MODE_PRIVATE,
-                            ).edit().putBoolean("think_deeper", true).apply()
-                            podShowToast("Deep Think on — ab gehri soch ke jawab")
-                            podMode = PodMode.ASK
-                        }
-                        PodTool.GALLERY -> {
-                            podMode = PodMode.COMPACT
-                            runCatching { photoLauncher.launch("image/*") }
-                                .onFailure { podShowToast("Gallery could not open") }
-                        }
-                        PodTool.FILES -> {
-                            podMode = PodMode.COMPACT
-                            runCatching { fileLauncher.launch(arrayOf("*/*")) }
-                                .onFailure { podShowToast("Files could not open") }
-                        }
-                        PodTool.VOICE_NOTE -> {
-                            podMode = PodMode.COMPACT
-                            startRecording()
-                        }
-                        PodTool.VIDEO_EDIT -> {
-                            podMode = PodMode.COMPACT
-                            runCatching { videoLauncher.launch(arrayOf("video/*")) }
-                                .onFailure { podShowToast("Video picker could not open") }
-                        }
-                    }
-                },
-                onMic = { startLiveVoice() },
-                onVisionOpen = {
-                    podMode = PodMode.COMPACT
-                    runCatching {
-                        com.aura.aura_ui.livevision.CameraVisionActivity.open(context, "")
-                    }.onFailure { podShowToast("Live Vision could not open") }
-                },
-                onInterrupt = {
-                    // Barge-in: stop the spoken reply, go back to listening.
-                    if (podSpeaking) {
-                        podSpeakGen++
-                        runCatching { podTts.stop() }
-                        podSpeaking = false
-                        podShowToast("Listening again")
-                        startLiveVoice()
-                    } else if (!com.aura.aura_ui.overlay.AuraOverlayService
-                            .interruptAndListen()
-                    ) {
-                        podShowToast("Nothing is speaking right now")
-                    } else {
-                        podShowToast("Listening again")
-                    }
-                },
-                onToggleMute = {
-                    com.aura.aura_ui.services.VoiceSessionControls
-                        .setMuted(!voiceControls.muted)
-                },
-                onStopSession = {
-                    podSpeakGen++
-                    runCatching { podTts.stop() }
-                    podSpeaking = false
-                    com.aura.aura_ui.services.VoiceSessionControls.endSession()
-                },
-                onPause = {
-                    if (podSpeaking) {
-                        podSpeakGen++
-                        runCatching { podTts.stop() }
-                        podSpeaking = false
-                    }
-                    com.aura.aura_ui.services.VoiceSessionControls.setMuted(true)
-                },
-                onResume = {
-                    com.aura.aura_ui.services.VoiceSessionControls.setMuted(false)
-                    startLiveVoice()
-                },
-                onStopShare = { stopScreenShare() },
-                onAnnotateToggle = { toggleAnnotate() },
-                onCameraCapture = { bmp ->
-                    // Shutter → save → brain vision → spoken reply, with
-                    // the pod showing Thinking then Speaking for real.
-                    podMode = PodMode.VOICE
-                    podReplyingTo = "Camera photo"
-                    scope.launch {
-                        val file = withContext(Dispatchers.IO) {
-                            runCatching {
-                                val f = File(
-                                    chatDir(context),
-                                    "pod_photo_${System.currentTimeMillis()}.jpg",
-                                )
-                                f.outputStream().use { out ->
-                                    bmp.compress(
-                                        android.graphics.Bitmap.CompressFormat.JPEG,
-                                        88, out,
-                                    )
-                                }
-                                f
-                            }.getOrNull()
-                        }
-                        if (file == null) {
-                            podShowToast("Photo save nahi hui — phir try karo")
-                            podMode = PodMode.CAMERA
-                        } else {
-                            val next = append(
-                                ChatMsg(
-                                    System.nanoTime(), true, "", ChatKind.IMAGE,
-                                    file.absolutePath, file.name,
-                                ),
-                            )
-                            askBrain(
-                                "Is photo mein kya hai? Dhyaan se dekho aur batao.",
-                                imagePath = file.absolutePath,
-                                base = next,
-                            ) { reply -> speakPodReply(reply) }
-                        }
-                    }
-                },
-                onRequestCameraPermission = {
-                    runCatching {
-                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                    }.onFailure { podShowToast("Permission dialog nahi khula") }
-                },
+            // v34: simple dark grey Message bar (+ · Message · mic),
+            // Gemini pod/flow bar removed from the chat screen only.
+            // + opens the real attach menu (camera, screen share,
+            // photos, files, voice note, video edit); mic starts
+            // live voice / dictation; typing shows Send. Keyboard
+            // insets are handled once on the root column (union).
+            if (liveCaption.isNotBlank()) FlowCaption(liveCaption)
+            Row(
                 modifier = Modifier.fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 8.dp),
-            )
-        }
-
-        // v33 dashed choice buttons: options Iris offered in her last
-        // reply, or standard follow-ups. Tap sends it as your message.
-        if (messages.isNotEmpty() && !thinking && !recording &&
-            podMode == PodMode.COMPACT
-        ) {
-            val options = chatChoiceOptions(
-                messages.lastOrNull { !it.fromUser }?.text,
-            )
-            LazyRow(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 8.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Color(0xFF2B2B30))
+                    .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(28.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                items(options) { option ->
-                    DashedOptionButton(option) { sendPodText(option) }
+                Box(
+                    modifier = Modifier.size(42.dp).clip(CircleShape)
+                        .clickable { showAttach = !showAttach },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.Add, contentDescription = "Attach",
+                        tint = LiquidGlass.Ink, modifier = Modifier.size(24.dp),
+                    )
+                }
+                BasicTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.weight(1f)
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                    textStyle = TextStyle(color = LiquidGlass.Ink, fontSize = 16.sp),
+                    cursorBrush = SolidColor(LiquidGlass.Ink),
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { sendText() }),
+                    decorationBox = { inner ->
+                        if (input.isEmpty()) {
+                            Text(
+                                "Message", color = Color(0xFF9A9AA3),
+                                fontSize = 16.sp,
+                            )
+                        }
+                        inner()
+                    },
+                )
+                if (input.isBlank()) {
+                    Box(
+                        modifier = Modifier.size(42.dp).clip(CircleShape)
+                            .clickable { startLiveVoice() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Mic, contentDescription = "Voice",
+                            tint = LiquidGlass.Ink, modifier = Modifier.size(23.dp),
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier.size(42.dp).clip(CircleShape)
+                            .background(LiquidGlass.Ink)
+                            .clickable(enabled = !thinking) { sendText() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.Send,
+                            contentDescription = "Send",
+                            tint = Color(0xFF141418),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1530,7 +1372,7 @@ fun IrisChatHubScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ChatPageIcon(Icons.Outlined.ChatBubbleOutline, "Chat", selected = true) {}
-            ChatPageIcon(Icons.Outlined.Psychology, "Memory") { onOpenMemory() }
+            ChatPageIcon(Icons.Outlined.NoteAlt, "Notes") { onOpenMemory() }
             ChatPageIcon(Icons.Outlined.Lightbulb, "Ideas") { onOpenIdeas() }
             ChatPageIcon(Icons.Outlined.TaskAlt, "Tasks") { onOpenTasks() }
             ChatPageIcon(Icons.Outlined.GridView, "Apps") { onOpenApps() }
@@ -2090,14 +1932,14 @@ private fun CircleBtn(
 @Composable
 private fun DashedOptionButton(label: String, onClick: () -> Unit) {
     Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
             .background(Color(0x14FFFFFF))
             .drawBehind {
                 drawRoundRect(
                     color = Color(0x8CFFFFFF),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(
-                        size.height / 2f,
+                        14.dp.toPx(),
                     ),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(
                         width = 1.2.dp.toPx(),
@@ -2107,9 +1949,9 @@ private fun DashedOptionButton(label: String, onClick: () -> Unit) {
                 )
             }
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
     ) {
-        Text(label, color = LiquidGlass.Ink, fontSize = 13.sp,
+        Text(label, color = LiquidGlass.Ink, fontSize = 15.sp,
             fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
@@ -2129,17 +1971,12 @@ private fun ChatPageIcon(
                 else Modifier,
             )
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Icon(
             icon, contentDescription = label,
             tint = if (selected) LiquidGlass.Ink else LiquidGlass.InkFaint,
-            modifier = Modifier.size(21.dp),
-        )
-        Text(
-            label,
-            color = if (selected) LiquidGlass.Ink else LiquidGlass.InkFaint,
-            fontSize = 10.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.size(23.dp),
         )
     }
 }
