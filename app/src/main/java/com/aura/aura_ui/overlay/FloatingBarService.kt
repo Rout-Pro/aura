@@ -1633,7 +1633,7 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
     private var animating = false
     private var lastFrameNs = 0L
 
-    private val frameCallback = Choreographer.FrameCallback { frameNs ->
+    private val frameCallback: Choreographer.FrameCallback = Choreographer.FrameCallback { frameNs ->
         if (!isShown || windowVisibility != View.VISIBLE) {
             animating = false
             lastFrameNs = 0L
@@ -1666,7 +1666,7 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
         repostFrame()
     }
 
-    private fun repostFrame() =
+    private fun repostFrame(): Unit =
         Choreographer.getInstance().postFrameCallback(frameCallback)
 
     init {
@@ -1929,7 +1929,7 @@ private class MicRingView(context: Context) : View(context) {
     private var animating = false
     private var lastFrameNs = 0L
 
-    private val frameCallback = Choreographer.FrameCallback { frameNs ->
+    private val frameCallback: Choreographer.FrameCallback = Choreographer.FrameCallback { frameNs ->
         if (!active || !isShown || windowVisibility != View.VISIBLE) {
             animating = false
             lastFrameNs = 0L
@@ -1946,7 +1946,7 @@ private class MicRingView(context: Context) : View(context) {
         repostFrame()
     }
 
-    private fun repostFrame() =
+    private fun repostFrame(): Unit =
         Choreographer.getInstance().postFrameCallback(frameCallback)
 
     private fun ensureAnimating() {
@@ -2019,7 +2019,7 @@ private class PodWaveView(context: Context) : View(context) {
     private var lastFrameNs = 0L
 
     // Vsync/dt loop (v35): smooth at 60fps, stops off-screen.
-    private val frameCallback = Choreographer.FrameCallback { frameNs ->
+    private val frameCallback: Choreographer.FrameCallback = Choreographer.FrameCallback { frameNs ->
         if (!isShown || windowVisibility != View.VISIBLE) {
             animating = false
             lastFrameNs = 0L
@@ -2036,7 +2036,7 @@ private class PodWaveView(context: Context) : View(context) {
         repostFrame()
     }
 
-    private fun repostFrame() =
+    private fun repostFrame(): Unit =
         Choreographer.getInstance().postFrameCallback(frameCallback)
 
     private fun ensureAnimating() {
@@ -2227,7 +2227,7 @@ private class PodOrbView(context: Context) : View(context) {
     private var animating = false
     private var lastFrameNs = 0L
 
-    private val frameCallback = Choreographer.FrameCallback { frameNs ->
+    private val frameCallback: Choreographer.FrameCallback = Choreographer.FrameCallback { frameNs ->
         if (!isShown || windowVisibility != View.VISIBLE) {
             animating = false
             lastFrameNs = 0L
@@ -2244,7 +2244,7 @@ private class PodOrbView(context: Context) : View(context) {
         repostFrame()
     }
 
-    private fun repostFrame() =
+    private fun repostFrame(): Unit =
         Choreographer.getInstance().postFrameCallback(frameCallback)
 
     private fun ensureAnimating() {
