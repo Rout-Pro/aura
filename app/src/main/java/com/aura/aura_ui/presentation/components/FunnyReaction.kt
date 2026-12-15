@@ -249,6 +249,11 @@ object OrbReaction {
             else -> return ReactionKind.NONE
         }
         trigger(kind)
+        // v34: abuse -> play his assigned reaction sound slot
+        // (slot 1, then 2, 3... cycling; no audio = calm reply only).
+        if (kind == ReactionKind.ANGRY) {
+            com.aura.aura_ui.voice.AbuseReactionSounds.onAbuse()
+        }
         return kind
     }
 }
