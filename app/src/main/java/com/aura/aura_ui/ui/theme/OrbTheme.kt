@@ -32,6 +32,12 @@ enum class OrbTheme(val label: String, val blurb: String) {
             "react to listening and speaking. Light on battery, still under " +
             "reduced motion.",
     ),
+    HUD_CORE(
+        "HUD Core",
+        "A command-core Orb: glowing orange core, counter-rotating blue and " +
+            "orange dashed rings, tick dial and a grid floor glow. Reacts to " +
+            "listening, thinking and speaking.",
+    ),
     ;
 
     companion object {
