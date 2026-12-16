@@ -1011,9 +1011,12 @@ private fun titleFor(route: String?): String =
  * left pill shrinks. Spring ~0.42s, label slides/fades in, and widths
  * are normalised by DockGeometry so nothing ever clips.
  *
- * Material (v32, Look 5 Tinted Glow — Gyan's pick): translucent
- * tinted glass with real backdrop blur bounded to each island's pill
- * clip; design/shape/icons/labels unchanged, no gradient blob.
+ * Material (v39, Look 10 Clear Ice Rim — Gyan's pick): ice glass
+ * rgba(214,232,238) at .88/.86 alpha with 38dp backdrop blur bounded
+ * to each island's pill clip, chamakti white rim, dark slate icons
+ * (#2F454F), selected capsule deep ice-navy (#17333F) with pale label
+ * (#EAF6FA) expanding fluidly; Settings circle shares the material.
+ * Frosted, never transparent: behind-text stays unreadable.
  * On subpages the left island morphs into ‹ back · title and the right
  * island stays as the Settings shortcut.
  */
@@ -1118,10 +1121,10 @@ private fun CapsuleContext(
                         .size(DockGeometry.PillHeight)
                         .auraPressScale(backInteraction, pressedScale = 0.92f)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
+                        .background(Color(0xFF17333F).copy(alpha = 0.08f))
                         .clickable(
                             interactionSource = backInteraction,
-                            indication = ripple(color = Color.White.copy(alpha = 0.35f)),
+                            indication = ripple(color = Color(0xFF17333F).copy(alpha = 0.18f)),
                             onClick = {
                                 if (backGuard.tryAcquire()) {
                                     haptic(AuraHapticType.LIGHT)
@@ -1134,7 +1137,7 @@ private fun CapsuleContext(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = capsule.onCapsule,
+                        tint = Color(0xFF2F454F),
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -1143,7 +1146,7 @@ private fun CapsuleContext(
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                     ),
-                    color = capsule.onCapsule,
+                    color = Color(0xFF17333F),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -1160,7 +1163,7 @@ private fun CapsuleContext(
                     .clip(CircleShape)
                     .clickable(
                         interactionSource = settingsInteraction,
-                        indication = ripple(color = Color.White.copy(alpha = 0.30f)),
+                        indication = ripple(color = Color(0xFF17333F).copy(alpha = 0.18f)),
                         onClick = {
                             haptic(AuraHapticType.LIGHT)
                             onOpenSettings()
@@ -1168,10 +1171,10 @@ private fun CapsuleContext(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = "Settings",
-                    tint = capsule.onCapsuleDim,
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = "Settings",
+                        tint = Color(0xFF2F454F),
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -1272,7 +1275,8 @@ private fun CapsuleTabItem(
     val interaction = remember { MutableInteractionSource() }
     val haptic = rememberHapticFeedback()
     val tint by animateColorAsState(
-        targetValue = if (selected) capsule.onCapsule else capsule.onCapsuleDim,
+        // Clear Ice: dark slate on ice, pale on the deep selected capsule.
+        targetValue = if (selected) Color(0xFFEAF6FA) else Color(0xFF2F454F),
         animationSpec = tween(200),
         label = "tabTint",
     )
@@ -1290,22 +1294,17 @@ private fun CapsuleTabItem(
             }
             .auraPressScale(interaction, pressedScale = 0.94f)
             .clip(CircleShape)
-            .background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.38f * highlightAlpha),
-                        Color.White.copy(alpha = 0.20f * highlightAlpha),
-                    ),
-                ),
-            )
+            // Selected capsule: solid deep ice-navy #17333F (preview
+            // --sel-bg), fluidly sliding/expanding with the flex spring.
+            .background(Color(0xFF17333F).copy(alpha = highlightAlpha))
             .border(
                 1.dp,
-                Color.White.copy(alpha = 0.40f * highlightAlpha),
+                Color.White.copy(alpha = 0.25f * highlightAlpha),
                 CircleShape,
             )
             .clickable(
                 interactionSource = interaction,
-                indication = ripple(color = Color.White.copy(alpha = 0.30f)),
+                indication = ripple(color = Color(0xFF17333F).copy(alpha = 0.18f)),
             ) {
                 if (!selected) haptic(AuraHapticType.LIGHT)
                 onSelect(tab.route)
