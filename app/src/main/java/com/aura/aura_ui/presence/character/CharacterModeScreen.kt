@@ -48,6 +48,7 @@ import com.aura.aura_ui.ui.theme.OrbTheme
 import com.aura.aura_ui.ui.theme.OrbThemePrefs
 import com.aura.aura_ui.services.VoiceStatusRegistry
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Iris v18 — Character & Wallpaper. The companion sprite beside the Orb,
@@ -71,20 +72,29 @@ fun CharacterModeScreen(
     var wallpaperStyle by remember { mutableStateOf(WallpaperSetup.style(context)) }
     var hasCustomPhoto by remember { mutableStateOf(WallpaperSetup.hasCustomPhoto(context)) }
     var photoNote by remember { mutableStateOf<String?>(null) }
+    val photoScope = androidx.compose.runtime.rememberCoroutineScope()
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri ->
         if (uri != null) {
-            val saved = WallpaperSetup.saveCustomPhoto(context, uri)
-            hasCustomPhoto = WallpaperSetup.hasCustomPhoto(context)
-            if (saved) {
-                wallpaperStyle = WallpaperStyle.ORB_CHARACTER
-                WallpaperSetup.setStyle(context, WallpaperStyle.ORB_CHARACTER)
-                photoNote = "Your character photo is saved on this phone only. " +
-                    "Set the live wallpaper below and she will appear inside " +
-                    "the glass globe."
-            } else {
-                photoNote = "That photo could not be read. Try another image."
+            photoNote = "Photo ko Orb mein fit kar raha hoon…"
+            photoScope.launch {
+                val saved = kotlinx.coroutines.withContext(
+                    kotlinx.coroutines.Dispatchers.IO,
+                ) {
+                    WallpaperSetup.saveCustomPhoto(context, uri)
+                }
+                hasCustomPhoto = WallpaperSetup.hasCustomPhoto(context)
+                if (saved) {
+                    wallpaperStyle = WallpaperStyle.ORB_CHARACTER
+                    WallpaperSetup.setStyle(context, WallpaperStyle.ORB_CHARACTER)
+                    photoNote = "Your character photo is saved on this phone " +
+                        "only, auto-fitted inside the globe (face/subject " +
+                        "detected, head never cut). Set the live wallpaper " +
+                        "below and she will appear inside the glass globe."
+                } else {
+                    photoNote = "That photo could not be read. Try another image."
+                }
             }
         }
     }
