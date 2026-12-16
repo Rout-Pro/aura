@@ -135,22 +135,24 @@ private val OverlayColors: OverlayColorScheme = run {
         // Dim the app behind so the dark overlay reads as a distinct layer.
         scrim = Color.Black.copy(alpha = 0.32f),
         // Pill = the most-raised surface (chip); sheet = the card elevation.
-        inputBarBackground = Color(0xF21C1C20),
-        responseSheetBackground = Color(0xF2141416),
-        surface = Color(0xFF141416),
-        surfaceVariant = Color(0xFF1C1C20),
+        // v39 Plasma Core: body #0D1F18, emerald #10B981, plasma
+        // #34D399, text #D9FFEC — same bar everywhere it appears.
+        inputBarBackground = Color(0xFF0D1F18),
+        responseSheetBackground = Color(0xFF0D1F18),
+        surface = Color(0xFF0D1F18),
+        surfaceVariant = Color(0xFF122A20),
         dragHandle = cap.textSecondary.copy(alpha = 0.5f),
         iconBackground = Color(0x1CFFFFFF),
         // Neutral warm greys for cursor / shimmer / secondary accents.
-        accentGreen = cap.textPrimary.copy(alpha = 0.8f),
-        accentBlue = Color(0xFF98989F),
-        accentPurple = cap.textSecondary,
-        textPrimary = cap.textPrimary,
-        textSecondary = cap.textSecondary,
-        textTertiary = cap.textSecondary.copy(alpha = 0.55f),
-        micActiveGlow = cap.textPrimary,
-        micPulseGlow = Color(0xFFBBBBBB),
-        userBubbleColor = Color(0xFFF5F5F7),
+        accentGreen = Color(0xFF10B981),
+        accentBlue = Color(0xFF34D399),
+        accentPurple = Color(0xFFF59E0B),
+        textPrimary = Color(0xFFD9FFEC),
+        textSecondary = Color(0xFF9FC7B4),
+        textTertiary = Color(0xFF9FC7B4).copy(alpha = 0.65f),
+        micActiveGlow = Color(52, 255, 170),
+        micPulseGlow = Color(0xFF34D399),
+        userBubbleColor = Color(0xFF10B981),
         assistantBubbleColor = Color(0x1CFFFFFF),
     )
 }
@@ -1444,7 +1446,7 @@ private fun InputBar(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(percent = 50),
         color = colors.inputBarBackground,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        border = BorderStroke(1.dp, Color(52, 255, 170).copy(alpha = 0.35f)),
         tonalElevation = 4.dp,
         shadowElevation = 8.dp
     ) {
@@ -1587,10 +1589,17 @@ private fun InputBar(
             val micInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .auraPressScale(micInteraction, pressedScale = 0.92f)
                     .clip(CircleShape)
-                    .background(Color.White)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                Color(0xFF34D399), Color(0xFF10B981),
+                                Color(0xFF0B8A63),
+                            ),
+                        ),
+                    )
                     .semantics {
                         role = Role.Button
                         contentDescription =
@@ -1614,7 +1623,12 @@ private fun InputBar(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                AuraLogoAvatar(size = 40.dp)
+                Icon(
+                    imageVector = Icons.Outlined.Mic,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp),
+                )
             }
             
             // Send button (shown when text is entered)
