@@ -106,6 +106,11 @@ fun ApiKeysHubScreen(
         }
         item {
             Spacer(Modifier.height(10.dp))
+            EcoSectionLabel("Connected services")
+        }
+        item { ConnectedServicesCard() }
+        item {
+            Spacer(Modifier.height(10.dp))
             EcoSectionLabel("Not supported yet")
         }
         items(API_KEYS_NOT_SUPPORTED, key = { it.first }) { (name, detail) ->
@@ -153,4 +158,205 @@ private fun ApiKeyRow(
         }
     }
     Spacer(Modifier.height(6.dp))
+}
+
+
+/**
+ * v36 connected services: the user's own YouTube Data API key + channel
+ * and OpenWeather key + city, saved encrypted on this phone via HudKeys.
+ * Without them those features stay honestly NOT CONFIGURED.
+ */
+@androidx.compose.runtime.Composable
+private fun ConnectedServicesCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var youtubeKey by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf("")
+    }
+    var youtubeChannel by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf("")
+    }
+    var weatherKey by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf("")
+    }
+    var weatherCity by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf("")
+    }
+    var youtubeSaved by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    var weatherSaved by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    var note by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf<String?>(null)
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val keys = com.aura.aura_ui.hud.HudKeys(context)
+            youtubeSaved = keys.youtubeConfigured()
+            youtubeChannel = keys.youtubeChannel() ?: ""
+            weatherSaved = keys.weatherConfigured()
+            weatherCity = keys.weatherCity()
+        }
+    }
+    EcoCard {
+        androidx.compose.foundation.layout.Column {
+            androidx.compose.foundation.layout.Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                androidx.compose.foundation.layout.Column(
+                    androidx.compose.ui.Modifier.weight(1f),
+                ) {
+                    EcoTitle("YouTube Data API")
+                    EcoBody(
+                        "Channel subscribers/views + direct play. Free key: " +
+                            "Google Cloud Console → YouTube Data API v3.",
+                        dim = true,
+                    )
+                }
+                EcoStatusPill(
+                    if (youtubeSaved) "KEY SAVED" else "NOT CONFIGURED",
+                    ready = youtubeSaved,
+                )
+            }
+            androidx.compose.foundation.layout.Spacer(
+                androidx.compose.ui.Modifier.height(8.dp),
+            )
+            EcoTextField(
+                value = youtubeKey,
+                onValueChange = { youtubeKey = it },
+                placeholder = if (youtubeSaved) {
+                    "Key saved — paste to replace"
+                } else {
+                    "Paste YouTube Data API key"
+                },
+                isPassword = true,
+            )
+            androidx.compose.foundation.layout.Spacer(
+                androidx.compose.ui.Modifier.height(6.dp),
+            )
+            EcoTextField(
+                value = youtubeChannel,
+                onValueChange = { youtubeChannel = it },
+                placeholder = "Your channel — e.g. @yourchannel",
+            )
+            androidx.compose.foundation.layout.Spacer(
+                androidx.compose.ui.Modifier.height(8.dp),
+            )
+            androidx.compose.foundation.layout.Row(
+                horizontalArrangement =
+                    androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            ) {
+                EcoPrimaryButton("Save YouTube") {
+                    val keys = com.aura.aura_ui.hud.HudKeys(context)
+                    if (youtubeKey.isNotBlank()) {
+                        keys.setYoutubeApiKey(youtubeKey)
+                        youtubeKey = ""
+                    }
+                    keys.setYoutubeChannel(youtubeChannel)
+                    youtubeSaved = keys.youtubeConfigured()
+                    note = if (youtubeSaved && youtubeChannel.isNotBlank()) {
+                        "YouTube saved — channel stats ab asal numbers denge."
+                    } else {
+                        "Saved. Key aur channel dono chahiye stats ke liye."
+                    }
+                }
+                if (youtubeSaved) {
+                    EcoButton("Remove key") {
+                        com.aura.aura_ui.hud.HudKeys(context).clearYoutubeApiKey()
+                        youtubeSaved = false
+                        note = "YouTube key removed."
+                    }
+                }
+            }
+            androidx.compose.foundation.layout.Spacer(
+                androidx.compose.ui.Modifier.height(14.dp),
+            )
+            androidx.compose.foundation.layout.Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                androidx.compose.foundation.layout.Column(
+                    androidx.compose.ui.Modifier.weight(1f),
+                ) {
+                    EcoTitle("Weather (OpenWeather)")
+                    EcoBody(
+                        "Real weather in your daily briefing. Free key: " +
+                            "openweathermap.org → API keys.",
+                        dim = true,
+                    )
+                }
+                EcoStatusPill(
+                    if (weatherSaved) "KEY SAVED" else "NOT CONFIGURED",
+                    ready = weatherSaved,
+                )
+            }
+            androidx.compose.foundation.layout.Spacer(
+                androidx.compose.ui.Modifier.height(8.dp),
+            )
+            EcoTextField(
+                value = weatherKey,
+                onValueChange = { weatherKey = it },
+                placeholder = if (weatherSaved) {
+                    "Key saved — paste to replace"
+                } else {
+                    "Paste OpenWeather API key"
+                },
+                isPassword = true,
+            )
+            androidx.compose.foundation.layout.Spacer(
+                androidx.compose.ui.Modifier.height(6.dp),
+            )
+            EcoTextField(
+                value = weatherCity,
+                onValueChange = { weatherCity = it },
+                placeholder = "Your city — e.g. Delhi, IN",
+            )
+            androidx.compose.foundation.layout.Spacer(
+                androidx.compose.ui.Modifier.height(8.dp),
+            )
+            androidx.compose.foundation.layout.Row(
+                horizontalArrangement =
+                    androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            ) {
+                EcoPrimaryButton("Save weather") {
+                    val keys = com.aura.aura_ui.hud.HudKeys(context)
+                    if (weatherKey.isNotBlank()) {
+                        keys.setWeatherApiKey(weatherKey)
+                        weatherKey = ""
+                    }
+                    keys.setWeatherCity(weatherCity)
+                    weatherSaved = keys.weatherConfigured()
+                    note = if (weatherSaved && weatherCity.isNotBlank()) {
+                        "Weather saved — briefing mein asal mausam aayega."
+                    } else {
+                        "Saved. Key aur city dono chahiye weather ke liye."
+                    }
+                }
+                if (weatherSaved) {
+                    EcoButton("Remove key") {
+                        com.aura.aura_ui.hud.HudKeys(context).clearWeatherApiKey()
+                        weatherSaved = false
+                        note = "Weather key removed."
+                    }
+                }
+            }
+            note?.let {
+                androidx.compose.foundation.layout.Spacer(
+                    androidx.compose.ui.Modifier.height(8.dp),
+                )
+                EcoBody(it, dim = true)
+            }
+            androidx.compose.foundation.layout.Spacer(
+                androidx.compose.ui.Modifier.height(8.dp),
+            )
+            EcoBody(
+                "Gmail is NOT CONFIGURED: inbox access needs Google OAuth " +
+                    "sign-in, not an API key — see HUD Command Center → Gmail.",
+                dim = true,
+            )
+        }
+    }
+    androidx.compose.foundation.layout.Spacer(
+        androidx.compose.ui.Modifier.height(6.dp),
+    )
 }
