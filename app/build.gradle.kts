@@ -431,6 +431,8 @@ dependencies {
     // non-Qualcomm devices fleet-wide; (3) larger APK. See docs/perceive-bench/REPORT.md §11.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // v36 Orb photo auto-fit: on-device face detection (bundled model).
+    implementation("com.google.mlkit:face-detection:16.1.7")
     
     // Testing
     testImplementation(libs.junit)
