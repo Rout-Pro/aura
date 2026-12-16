@@ -179,23 +179,90 @@ object ReactionMediaStore {
                 save(context, a)
                 a
             } else {
-                val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    ?: error("Photo khul nahi payi — doosri photo try karo.")
-                // Keep quality: only cap extreme sizes at 1600px (Orb shows
-                // far smaller; original bytes beyond that add no quality).
-                val scaled = scaleDown(decoded, 1600)
-                val cutout = if (removeBackground) removeBackgroundFloodFill(scaled) else null
-                val finalBitmap = cutout ?: scaled
-                val out = File(dir(context), "${kind.name.lowercase()}.png")
-                out.outputStream().use { finalBitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                val a = ReactionMediaAssignment(
-                    kind, ReactionMediaType.PHOTO, out.absolutePath,
-                    bgRemoved = cutout != null,
-                )
-                save(context, a)
-                a
+                val prepared = preparePhotoBytes(bytes, removeBackground)
+                savePreparedPhoto(context, kind, prepared, 1f, 0f, 0f)
             }
         }
+    }
+
+    /** A photo processed for the Orb but not saved yet (preview first). */
+    data class PreparedPhoto(
+        val bitmap: Bitmap,
+        val bgRemoved: Boolean,
+        val faceFound: Boolean,
+        val subjectFound: Boolean,
+    )
+
+    /**
+     * Decode + background removal + v36 auto-fit (face/subject detection,
+     * scaled and centred so the whole subject fits inside the circle,
+     * head never cut). Nothing is saved — the preview dialog decides.
+     */
+    suspend fun preparePhoto(
+        context: Context,
+        uri: Uri,
+        removeBackground: Boolean,
+    ): Result<PreparedPhoto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val mime = context.contentResolver.getType(uri).orEmpty()
+            require(mime.startsWith("image/")) { "Ye file photo nahi hai." }
+            val bytes = context.contentResolver.openInputStream(uri)
+                ?.use { it.readBytes() } ?: error("File padhi nahi gayi.")
+            require(bytes.size <= MAX_PHOTO_BYTES) {
+                "Photo bahut badi hai (25 MB se zyada)."
+            }
+            preparePhotoBytes(bytes, removeBackground)
+        }
+    }
+
+    private fun preparePhotoBytes(
+        bytes: ByteArray,
+        removeBackground: Boolean,
+    ): PreparedPhoto {
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: error("Photo khul nahi payi — doosri photo try karo.")
+        // Keep quality: only cap extreme sizes at 1600px (Orb shows far
+        // smaller; original bytes beyond that add no quality).
+        val scaled = scaleDown(decoded, 1600)
+        val cutout = if (removeBackground) {
+            removeBackgroundFloodFill(scaled)
+        } else {
+            null
+        }
+        val fit = OrbPhotoFit.autoFit(cutout ?: scaled)
+        return PreparedPhoto(
+            bitmap = fit.bitmap,
+            bgRemoved = cutout != null,
+            faceFound = fit.faceFound,
+            subjectFound = fit.subjectFound,
+        )
+    }
+
+    /** Save a previewed photo with the user's manual zoom/pan on top. */
+    suspend fun savePreparedPhoto(
+        context: Context,
+        kind: ReactionKind,
+        prepared: PreparedPhoto,
+        zoom: Float,
+        panX: Float,
+        panY: Float,
+    ): ReactionMediaAssignment = withContext(Dispatchers.IO) {
+        val out = File(dir(context), "${kind.name.lowercase()}.png")
+        out.outputStream().use {
+            prepared.bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        val a = ReactionMediaAssignment(
+            kind, ReactionMediaType.PHOTO, out.absolutePath,
+            zoom = zoom.coerceIn(0.5f, 3f),
+            panX = panX.coerceIn(-1f, 1f),
+            panY = panY.coerceIn(-1f, 1f),
+            // Auto-fitted square: Fit shows the whole subject inside the
+            // circle; Fill would crop the head again.
+            fill = false,
+            bgRemoved = prepared.bgRemoved,
+        )
+        save(context, a)
+        a
     }
 
     private fun scaleDown(bitmap: Bitmap, maxPx: Int): Bitmap {
