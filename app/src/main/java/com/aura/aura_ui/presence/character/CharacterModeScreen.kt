@@ -133,7 +133,14 @@ fun CharacterModeScreen(
                     if (orbTheme == OrbTheme.HUD_REACTOR) {
                         HudReactorRing(state = orbState, level = audioLevel, size = 196.dp)
                     }
-                    if (orbTheme == OrbTheme.CHARACTER) {
+                    if (orbTheme == OrbTheme.HUD_CORE) {
+                        com.aura.aura_ui.hud.HudCoreOrb(
+                            state = orbState,
+                            level = audioLevel,
+                            onTap = {},
+                            size = 178.dp,
+                        )
+                    } else if (orbTheme == OrbTheme.CHARACTER) {
                         com.aura.aura_ui.presentation.components.IrisOrbCharacter(
                             state = orbState,
                             level = audioLevel,
@@ -150,7 +157,7 @@ fun CharacterModeScreen(
                         )
                     }
                 }
-                if (orbTheme != OrbTheme.CHARACTER) {
+                if (orbTheme != OrbTheme.CHARACTER && orbTheme != OrbTheme.HUD_CORE) {
                     Spacer(Modifier.size(6.dp))
                     IrisCharacter(
                         persona = persona,
@@ -203,8 +210,9 @@ fun CharacterModeScreen(
             )
             Text(
                 "Character is the default: Iris herself inside the glass Orb. " +
-                    "Classic is the original Siri-like Orb, and HUD Reactor adds a " +
-                    "rotating instrument ring around it. Your choice applies on " +
+                    "Classic is the original Siri-like Orb, HUD Reactor adds a " +
+                    "rotating instrument ring, and HUD Core is the orange " +
+                    "command-core Orb. Your choice applies on " +
                     "Home immediately and stays saved.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
