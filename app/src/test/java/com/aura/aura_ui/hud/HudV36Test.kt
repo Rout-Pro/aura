@@ -166,8 +166,12 @@ class HudV36Test {
             com.aura.aura_ui.browser.normalizeUrl("example.com"),
         )
         assertEquals(
-            "https://www.google.com/search?q=free+fire",
+            "https://duckduckgo.com/?q=free+fire",
             com.aura.aura_ui.browser.normalizeUrl("free fire"),
+        )
+        assertEquals(
+            "https://www.google.com/search?q=free+fire",
+            com.aura.aura_ui.browser.normalizeUrl("free fire", "Google"),
         )
         assertEquals(
             "https://youtube.com",
