@@ -172,11 +172,27 @@ internal fun podBarLabel(mode: PodMode, phase: PodVoicePhase, muted: Boolean): S
         PodMode.SCREEN -> "Screen Share"
         PodMode.VOICE -> when {
             muted -> "Voice paused"
-            phase == PodVoicePhase.LISTENING -> "Live Voice"
-            phase == PodVoicePhase.THINKING -> "Iris is thinking"
-            else -> "Iris is speaking"
+            phase == PodVoicePhase.LISTENING -> "Listening…"
+            phase == PodVoicePhase.THINKING -> "Thinking…"
+            else -> "Speaking…"
         }
-        else -> "Ask Iris..."
+        else -> "Ask Iris…"
+    }
+
+/** Sub-label under the bar title (preview .ask small). */
+internal fun podBarSubLabel(mode: PodMode, phase: PodVoicePhase, muted: Boolean): String =
+    when (mode) {
+        PodMode.VOICE -> when {
+            muted -> "Mic is muted"
+            phase == PodVoicePhase.LISTENING -> "Speak now"
+            phase == PodVoicePhase.THINKING -> "Iris is working on it"
+            else -> "Iris is replying"
+        }
+        PodMode.ASK -> "Type, or tap the mic"
+        PodMode.TOOLS -> "Choose a tool"
+        PodMode.VISION, PodMode.CAMERA -> "Point the camera"
+        PodMode.SCREEN -> "Sharing your screen"
+        else -> "Tap mic, or type here"
     }
 
 /** Heading inside the Live Voice pod. */
@@ -268,12 +284,12 @@ internal fun podColors(mode: PodMode, phase: PodVoicePhase): Pair<Color, Color> 
     mode == PodMode.CAMERA || mode == PodMode.VISION ->
         Color(0xFFBE123C) to PodLiveState.CAMERA.color
     mode == PodMode.VOICE && phase == PodVoicePhase.THINKING ->
-        Color(0xFFA21CAF) to PodLiveState.THINKING.color
+        Color(0xFFF59E0B) to Color(0xFFFCD34D)
     mode == PodMode.VOICE && phase == PodVoicePhase.SPEAKING ->
-        Color(0xFFF97316) to PodLiveState.SPEAKING.color
+        Color(0xFF2DD4BF) to Color(0xFF99F6E4)
     mode == PodMode.VOICE && phase == PodVoicePhase.LISTENING ->
-        PodLiveState.IDLE.color to PodLiveState.LISTENING.color
-    else -> PodLiveState.IDLE.color to Color(0xFF7DD3FC)
+        Color(52, 255, 170) to Color(0xFF10B981)
+    else -> Color(0xFF10B981) to Color(0xFF34D399)
 }
 
 /** Voice Intensity preference (Settings slider), default 1.0x. */
@@ -295,10 +311,14 @@ object PodGlowPrefs {
     }
 }
 
-private val PodBg = Color(0xF2080D1A)
-private val PodInk = Color(0xFFF4F6FF)
-private val PodInkDim = Color(0xFF9AA3B8)
-private val PodTile = Color(0xFF141B2E)
+// v39 Plasma Core material — exact preview values, everywhere the
+// voice floating bar appears: body #0D1F18, mic/orb #10B981, plasma
+// #34D399, text #D9FFEC, rim rgba(52,255,170,.35).
+private val PodBg = Color(0xFF0D1F18)
+private val PodInk = Color(0xFFD9FFEC)
+private val PodInkDim = Color(0xFF9FC7B4)
+private val PodTile = Color(0xFF122A20)
+private val PodRim = Color(52, 255, 170).copy(alpha = 0.35f)
 private val PodMaroon = Color(0xFF7F1D2D)
 
 /**
@@ -478,14 +498,14 @@ fun IrisPod(
                     .fillMaxWidth()
                     .height(height)
                     .clip(shape)
-                    // Liquid glass token: rgba(14,16,22,0.84) frosted
-                    // material (blur/saturate equivalent, no backdrop
-                    // ghosting), border white .14, specular top line.
-                    .background(Color(0xD60E1016))
+                    // Plasma Core body #0D1F18, rim rgba(52,255,170,.35)
+                    // at idle, state colour while live, inset glow from
+                    // the three liquid ribbons drawn behind.
+                    .background(PodBg)
                     .border(
                         1.dp,
-                        if (state == PodLiveState.PAUSE) {
-                            Color(0x66FFFFFF)
+                        if (state == PodLiveState.IDLE) {
+                            PodRim
                         } else {
                             stateColor.copy(alpha = 0.45f)
                         },
@@ -678,6 +698,7 @@ fun IrisPod(
                     PodBottomBar(
                         mode = mode,
                         phase = phase,
+                        level = level,
                         muted = muted,
                         stateColor = stateColor,
                         onPlus = {
@@ -767,7 +788,7 @@ private fun PodHandleAndStatus(
             modifier = Modifier
                 .height(28.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(Color(0xCC0A0F1E))
+                .background(PodBg)
                 .border(1.dp, stateColor.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
                 .padding(horizontal = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -802,7 +823,7 @@ private fun PodQuote(text: String, stateColor: Color) {
                 .padding(bottom = 12.dp)
                 .height(36.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(Color(0xE60D1322))
+                .background(PodBg)
                 .border(1.dp, stateColor.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
                 .padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -825,7 +846,7 @@ private fun PodQuote(text: String, stateColor: Color) {
     }
 }
 
-/** Minimized restore orb: 64dp blue-gradient circle, pink/cyan halo. */
+/** Minimized restore orb: 54dp Plasma Core emerald orb, white vector mic. */
 @Composable
 private fun MinimizedOrb(level: Float, glowIntensity: Float, onTap: () -> Unit) {
     val transition = rememberInfiniteTransition(label = "podOrb")
@@ -839,19 +860,19 @@ private fun MinimizedOrb(level: Float, glowIntensity: Float, onTap: () -> Unit) 
         label = "orbPulse",
     )
     Box(
-        modifier = Modifier.size(76.dp),
+        modifier = Modifier.size(66.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // Pink/cyan halo behind the orb.
+        // Emerald halo behind the orb, swelling with pulse/level.
         Box(
-            modifier = Modifier.size(76.dp).drawBehind {
+            modifier = Modifier.size(66.dp).drawBehind {
                 val a = (pulse * podGlowStrength(false, level, glowIntensity))
                     .coerceIn(0.1f, 1f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         listOf(
-                            Color(0xFFEC4899).copy(alpha = 0.35f * a),
-                            Color(0xFF00D5E8).copy(alpha = 0.22f * a),
+                            Color(52, 255, 170).copy(alpha = 0.35f * a),
+                            Color(16, 185, 129).copy(alpha = 0.22f * a),
                             Color.Transparent,
                         ),
                     ),
@@ -861,18 +882,23 @@ private fun MinimizedOrb(level: Float, glowIntensity: Float, onTap: () -> Unit) 
         )
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(54.dp)
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF7DD3FC), Color(0xFF2F7BFF), Color(0xFF0B1E4B)),
+                        listOf(Color(0xFF34D399), Color(0xFF10B981), Color(0xFF0B6B4C)),
                     ),
                 )
-                .border(1.dp, Color(0x66FFFFFF), CircleShape)
+                .border(1.dp, PodRim, CircleShape)
                 .clickable { onTap() },
             contentAlignment = Alignment.Center,
         ) {
-            IrisMark(sizeDp = 30)
+            Icon(
+                Icons.Outlined.Mic,
+                contentDescription = "Open Iris bar",
+                tint = Color.White,
+                modifier = Modifier.size(23.dp),
+            )
         }
     }
 }
@@ -883,13 +909,18 @@ private fun PodIconButton(
     desc: String,
     active: Boolean,
     activeColor: Color,
-    sizeDp: Int = 38,
-    iconDp: Int = 21,
+    sizeDp: Int = 36,
+    iconDp: Int = 19,
     mutedSlash: Boolean = false,
+    brush: Brush? = null,
     onTap: () -> Unit,
 ) {
     val bg by animateColorAsState(
-        targetValue = if (active) activeColor else Color.White.copy(alpha = 0.07f),
+        targetValue = if (active) {
+            activeColor.copy(alpha = 0.18f)
+        } else {
+            Color.Transparent
+        },
         animationSpec = tween(240, easing = IrisMotion.SpringBounce),
         label = "podIconBg",
     )
@@ -901,11 +932,19 @@ private fun PodIconButton(
             .auraPressScale(interaction, pressedScale = 0.88f)
             .size(sizeDp.dp)
             .clip(CircleShape)
-            .background(bg)
+            .then(
+                if (brush != null) Modifier.background(brush)
+                else Modifier.background(bg),
+            )
             .clickable(interactionSource = interaction, indication = null) { onTap() },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = desc, tint = Color.White, modifier = Modifier.size(iconDp.dp))
+        Icon(
+            icon,
+            contentDescription = desc,
+            tint = if (brush != null) Color.White else PodInk,
+            modifier = Modifier.size(iconDp.dp),
+        )
         if (mutedSlash) {
             Box(
                 modifier = Modifier
@@ -919,10 +958,16 @@ private fun PodIconButton(
     }
 }
 
+/**
+ * Plasma Core bar (preview dito): 58dp, 6dp padding — 44dp emerald
+ * mic with white vector icon, title/sub label, 5-bar waveform while
+ * listening/speaking, then + · video · X (36dp, mint icons).
+ */
 @Composable
 private fun PodBottomBar(
     mode: PodMode,
     phase: PodVoicePhase,
+    level: Float,
     muted: Boolean,
     stateColor: Color,
     onPlus: () -> Unit,
@@ -934,11 +979,81 @@ private fun PodBottomBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(62.dp)
-            .padding(horizontal = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .height(58.dp)
+            .padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Mic: 44dp emerald radial (preview #34D399 → #10B981 → #0B8A63).
+        PodIconButton(
+            if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic,
+            "Live Voice",
+            active = true,
+            activeColor = stateColor,
+            sizeDp = 44,
+            iconDp = 21,
+            mutedSlash = muted,
+            brush = if (muted) {
+                Brush.radialGradient(
+                    listOf(Color(0xFF6B7A72), Color(0xFF47554F), Color(0xFF2E3A35)),
+                )
+            } else {
+                Brush.radialGradient(
+                    listOf(Color(0xFF34D399), Color(0xFF10B981), Color(0xFF0B8A63)),
+                )
+            },
+            onTap = onMic,
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(999.dp))
+                .clickable { onLabel() }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = podBarLabel(mode, phase, muted),
+                color = PodInk,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = podBarSubLabel(mode, phase, muted),
+                color = PodInk.copy(alpha = 0.72f),
+                fontSize = 10.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        // Waveform: 5 bars, preview heights, live level swell.
+        if (mode == PodMode.VOICE && !muted &&
+            phase != PodVoicePhase.THINKING
+        ) {
+            Row(
+                modifier = Modifier.height(22.dp).padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(9f, 17f, 22f, 13f, 18f).forEach { base ->
+                    val h = (base * (0.55f + level.coerceIn(0f, 1f) * 0.65f))
+                        .coerceIn(4f, 22f)
+                    Box(
+                        Modifier.width(3.5.dp).height(h.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (phase == PodVoicePhase.SPEAKING) {
+                                    Color(0xFF5EEAD4)
+                                } else {
+                                    Color(52, 255, 170)
+                                },
+                            ),
+                    )
+                }
+            }
+        }
         PodIconButton(
             Icons.Outlined.Add, "Add tools",
             active = mode == PodMode.TOOLS, activeColor = stateColor, onTap = onPlus,
@@ -948,31 +1063,6 @@ private fun PodBottomBar(
             active = mode == PodMode.CAMERA, activeColor = PodLiveState.CAMERA.color,
             onTap = onVideo,
         )
-        Text(
-            text = podBarLabel(mode, phase, muted),
-            color = Color.White.copy(alpha = 0.88f),
-            fontSize = 15.sp,
-            fontWeight = if (mode == PodMode.COMPACT) FontWeight.Normal else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(999.dp))
-                .clickable { onLabel() }
-                .padding(horizontal = 8.dp, vertical = 12.dp),
-        )
-        // Mic: 48dp state-tint circle, white icon over the plasma.
-        PodIconButton(
-            if (muted) Icons.Outlined.MicOff else Icons.Outlined.Mic,
-            "Live Voice",
-            active = true,
-            activeColor = if (muted) Color(0xFF4D5566) else stateColor.copy(alpha = 0.85f),
-            sizeDp = 48,
-            iconDp = 23,
-            mutedSlash = muted,
-            onTap = onMic,
-        )
-        Spacer(Modifier.width(2.dp))
         PodIconButton(
             Icons.Outlined.Close, "Close",
             active = false, activeColor = stateColor, onTap = onClose,
@@ -1009,7 +1099,7 @@ private fun AskPod(
                     .weight(1f)
                     .height(44.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF111830))
+                    .background(PodTile)
                     .border(
                         width = if (inputFocused) 1.2.dp else 1.dp,
                         brush = if (inputFocused) {
@@ -1057,7 +1147,7 @@ private fun AskPod(
                     .clip(RoundedCornerShape(12.dp))
                     .background(
                         if (text.isBlank()) {
-                            Color(0xFF1E3A4D)
+                            PodTile
                         } else {
                             PodLiveState.LISTENING.color
                         },
@@ -1345,7 +1435,7 @@ private fun ListeningFace(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PodPillButton(
                 "Pause", Icons.Outlined.Pause,
-                background = Color(0xFF18203A),
+                background = PodTile,
                 borderColor = PodLiveState.LISTENING.color.copy(alpha = 0.6f),
                 onTap = onPause,
             )
@@ -1432,7 +1522,7 @@ private fun ThinkingFace(step: Int) {
                             if (active) {
                                 PodLiveState.THINKING.color.copy(alpha = 0.35f)
                             } else {
-                                Color(0xFF18203A)
+                                PodTile
                             },
                         )
                         .border(
@@ -1518,7 +1608,7 @@ private fun SpeakingFace(
             )
             PodPillButton(
                 "Pause", Icons.Outlined.Pause,
-                background = Color(0xFF18203A),
+                background = PodTile,
                 borderColor = PodLiveState.SPEAKING.color.copy(alpha = 0.6f),
                 onTap = onPause,
             )
@@ -1641,7 +1731,7 @@ private fun ScreenPod(
                 background = if (annotateOn) {
                     PodLiveState.SCREEN.color.copy(alpha = 0.35f)
                 } else {
-                    Color(0xFF18203A)
+                    PodTile
                 },
                 borderColor = PodLiveState.SCREEN.color.copy(alpha = 0.7f),
                 onTap = onAnnotateToggle,
@@ -1714,7 +1804,7 @@ private fun CameraPod(
                 )
                 PodPillButton(
                     "Open Live Vision", null,
-                    background = Color(0xFF18203A),
+                    background = PodTile,
                     borderColor = PodLiveState.CAMERA.color.copy(alpha = 0.6f),
                     onTap = onOpenFullVision,
                 )
@@ -1908,7 +1998,7 @@ private fun CameraPod(
         ) {
             PodPillButton(
                 "Flip Camera", Icons.Outlined.FlipCameraAndroid,
-                background = Color(0xFF18203A),
+                background = PodTile,
                 borderColor = PodLiveState.CAMERA.color.copy(alpha = 0.6f),
                 onTap = {
                     front = !front
@@ -1953,7 +2043,7 @@ private fun CameraPod(
             }
             PodPillButton(
                 "Full Vision", Icons.Outlined.Videocam,
-                background = Color(0xFF18203A),
+                background = PodTile,
                 borderColor = PodLiveState.CAMERA.color.copy(alpha = 0.6f),
                 onTap = onOpenFullVision,
             )
