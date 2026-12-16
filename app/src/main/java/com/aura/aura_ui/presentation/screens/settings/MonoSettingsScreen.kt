@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.runtime.rememberCoroutineScope
@@ -153,6 +154,7 @@ fun MonoSettingsScreen(
     onOpenVoice: () -> Unit = {},
     onOpenApiKeys: () -> Unit = {},
     onOpenOrbReactions: () -> Unit = {},
+    onOpenIrisOs: () -> Unit = {},
     onOpenCharacter: () -> Unit = {},
     /**
      * Debug builds only. Null in release, which is what keeps the eval cockpit out of a shipped
@@ -239,6 +241,7 @@ fun MonoSettingsScreen(
             SettingsSearchTarget.WEB_SEARCH -> onOpenTavilyKey()
             SettingsSearchTarget.API_KEYS -> onOpenApiKeys()
             SettingsSearchTarget.ORB_REACTIONS -> onOpenOrbReactions()
+            SettingsSearchTarget.IRIS_OS -> onOpenIrisOs()
             SettingsSearchTarget.NOTES -> onOpenNotes()
             SettingsSearchTarget.INTELLIGENCE -> onOpenIntelligence()
             SettingsSearchTarget.ASSISTANT_NAME -> onOpenAssistantName()
@@ -322,6 +325,13 @@ fun MonoSettingsScreen(
                 title = "API Keys — model keys yahan daalo",
                 subtitle = "Gemini, Groq, OpenRouter, ElevenLabs, Tavily — sab keys ek jagah, tap karke daalo.",
                 onClick = onOpenApiKeys,
+            )
+            MonoDivider()
+            MonoRow(
+                icon = Icons.Outlined.GridView,
+                title = "Iris OS — Now Bar, Spotlight, Glass Studio",
+                subtitle = "Emotion Pad, Focus Timer, dock glass apne hisaab se, asal system values.",
+                onClick = onOpenIrisOs,
             )
             MonoDivider()
             MonoRow(
