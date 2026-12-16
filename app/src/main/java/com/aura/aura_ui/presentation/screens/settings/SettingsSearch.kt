@@ -15,7 +15,7 @@ enum class SettingsSearchTarget {
     CALL_CONTROL, REMOTE_SMS, WEB_SEARCH, NOTES, INTELLIGENCE,
     ASSISTANT_NAME, ROUTINES, GUIDED_SETUP, RESTRICTED_APPS, PRIVACY,
     IN_PAGE_ACCESS, IN_PAGE_PREFERENCES, IN_PAGE_PRIVACY, IN_PAGE_BACKUP,
-    IN_PAGE_ABOUT, API_KEYS, ORB_REACTIONS,
+    IN_PAGE_ABOUT, API_KEYS, ORB_REACTIONS, IRIS_OS,
 }
 
 data class SettingsSearchEntry(
@@ -49,6 +49,14 @@ object SettingsSearchIndex {
                 "background remove", "background hatao", "funny photo", "love photo",
                 "shy photo", "dance video", "apni photo"),
             SettingsSearchTarget.ORB_REACTIONS,
+        ),
+        SettingsSearchEntry(
+            "iris_os", "Iris OS",
+            "Now Bar, Spotlight, Emotion Pad, Focus Timer, Glass Studio",
+            listOf("iris os", "now bar", "spotlight", "emotion pad", "focus timer",
+                "glass studio", "dock glass", "dock blur", "telemetry", "quick actions",
+                "mood", "tone dial"),
+            SettingsSearchTarget.IRIS_OS,
         ),
         SettingsSearchEntry(
             "brain", "Brain — model provider",
