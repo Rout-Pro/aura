@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset as GeoOffset
@@ -229,15 +230,23 @@ fun Modifier.dockTintedGlass(
     backdropOrigin: () -> GeoOffset,
 ): Modifier {
     var islandPos by remember { mutableStateOf(GeoOffset.Zero) }
+    var lastBlurRadius by remember { mutableStateOf(-1f) }
     val canBlur = android.os.Build.VERSION.SDK_INT >= 31 && backdrop != null
+    // v40 Glass Studio: user-tuned blur/rim/glow/opacity, clamped inside
+    // frosted limits by GlassStudioSettings (opacity floor 0.80 — the dock
+    // can never go transparent, behind-text stays unreadable).
+    val glassContext = androidx.compose.ui.platform.LocalContext.current
+    remember(glassContext) { com.aura.aura_ui.irisos.GlassStudioPrefs.hydrate(glassContext) }
+    val glass by com.aura.aura_ui.irisos.GlassStudioPrefs.settings
+        .collectAsStateWithLifecycle()
     return this
         .onGloballyPositioned { islandPos = it.positionInRoot() }
         .shadow(
             elevation = 18.dp,
             shape = shape,
             clip = false,
-            ambientColor = Color(150, 210, 230).copy(alpha = 0.28f),
-            spotColor = Color(150, 210, 230).copy(alpha = 0.28f),
+            ambientColor = Color(150, 210, 230).copy(alpha = 0.28f * glass.glow),
+            spotColor = Color(150, 210, 230).copy(alpha = 0.28f * glass.glow),
         )
         .clip(shape)
         .drawWithCache {
@@ -247,8 +256,10 @@ fun Modifier.dockTintedGlass(
                     // alpha high enough that blurred text behind is a
                     // soft hint only, never readable glyphs.
                     listOf(
-                        LiquidGlass.HomeDockIceTop,
-                        LiquidGlass.HomeDockIceBottom,
+                        Color(214, 232, 238).copy(alpha = glass.opacity),
+                        Color(196, 222, 232).copy(
+                            alpha = (glass.opacity - 0.02f).coerceAtLeast(0.78f),
+                        ),
                     )
                 } else {
                     // Pre-Android-12 fallback: same ice, deeper alpha
@@ -286,8 +297,11 @@ fun Modifier.dockTintedGlass(
             }
             onDrawBehind {
                 if (canBlur && backdrop != null) {
-                    if (backdrop.renderEffect == null) {
-                        val radius = 38.dp.toPx()
+                    val radius = glass.blurDp.dp.toPx()
+                    if (backdrop.renderEffect == null ||
+                        lastBlurRadius != radius
+                    ) {
+                        lastBlurRadius = radius
                         backdrop.renderEffect =
                             BlurEffect(radius, radius, TileMode.Clamp)
                         backdrop.colorFilter = ColorFilter.colorMatrix(
@@ -309,14 +323,14 @@ fun Modifier.dockTintedGlass(
                 drawRect(brush = bottomSheen)
                 // Chamakti rim: bright specular top edge, white .95.
                 drawLine(
-                    color = Color.White.copy(alpha = 0.95f),
+                    color = Color.White.copy(alpha = 0.35f + glass.rim * 0.60f),
                     start = GeoOffset(size.height / 2f, 0.75.dp.toPx()),
                     end = GeoOffset(size.width - size.height / 2f, 0.75.dp.toPx()),
                     strokeWidth = 1.5.dp.toPx(),
                 )
             }
         }
-        .border(1.dp, Color.White.copy(alpha = 0.90f), shape)
+        .border(1.dp, Color.White.copy(alpha = 0.35f + glass.rim * 0.55f), shape)
 }
 
 /**
