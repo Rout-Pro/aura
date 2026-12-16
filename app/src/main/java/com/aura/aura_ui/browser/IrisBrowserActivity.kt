@@ -62,6 +62,8 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.List
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Share
@@ -81,6 +83,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -137,7 +145,7 @@ class IrisBrowserActivity : ComponentActivity() {
             AuraUITheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFF0A0F1E),
+                    color = Color(0xFF0B0F14),
                 ) {
                     IrisBrowserScreen(
                         startUrl = startUrl,
@@ -367,6 +375,56 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
     }
 
     val tab = activeTab()
+    // One action router for the Crystal Mono dock tools and the
+    // Settings sheet, so both surfaces do exactly the same real work.
+    fun browserAction(action: String) {
+        when (action) {
+            "bookmark" -> tab?.url?.takeIf { it.startsWith("http") }
+                ?.let { saveList("bookmarks", it) }
+            "bookmarks" -> showList = "bookmarks"
+            "history" -> showList = "history"
+            "find" -> findText = ""
+            "share" -> tab?.url?.takeIf { it.startsWith("http") }?.let { u ->
+                context.startActivity(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, u)
+                        },
+                        "Share page",
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            "downloads" -> runCatching {
+                context.startActivity(
+                    Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            "desktop" -> {
+                desktopMode = !desktopMode
+                prefs.edit().putBoolean("desktop", desktopMode).apply()
+                tab?.webView?.let { w ->
+                    w.settings.userAgentString = if (desktopMode) {
+                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36 IrisBrowser/39"
+                    } else {
+                        WebSettings.getDefaultUserAgent(context) + " IrisBrowser/39"
+                    }
+                    w.reload()
+                }
+            }
+            "reader" -> tab?.webView?.evaluateJavascript(
+                "(function(){var t=document.body.innerText;document.body.innerHTML='<div style=\"max-width:680px;margin:24px auto;padding:16px;font:18px/1.7 sans-serif;color:#111\"><h2>'+document.title+'</h2><pre style=\"white-space:pre-wrap;font:inherit\">'+t.replace(/</g,'&lt;')+'</pre></div>';})()",
+                null,
+            )
+            "clear" -> {
+                prefs.edit().remove("history").apply()
+                CookieManager.getInstance().removeAllCookies(null)
+                tab?.webView?.clearCache(true)
+                tab?.webView?.clearHistory()
+            }
+        }
+    }
     // Keep the address bar in sync with the page unless the user is typing.
     if (!addressFocused && tab != null && addressText != displayUrl(tab.url)) {
         addressText = displayUrl(tab.url)
@@ -392,7 +450,7 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier.fillMaxSize()
-            .background(Color(0xFF0A0F1E))
+            .background(Color(0xFF0B0F14))
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -583,14 +641,23 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
                     )
                 }
             }
-            // ── Browser dock (v37): always visible, every page ──────
+            // ── Browser dock (v39 Crystal Mono): always visible,
+            // every page, expandable upward from More/handle ──────
             BrowserDock(
                 currentUrl = tab?.url.orEmpty(),
                 engine = engine,
+                tabCount = tabs.size,
+                desktopMode = desktopMode,
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 onOpen = { url -> tab?.webView?.loadUrl(url) },
-                onMore = { showMore = true },
+                onTabs = {
+                    captureThumb(tab)
+                    tabQuery = ""
+                    showSwitcher = true
+                },
+                onTool = { action -> browserAction(action) },
+                onSettings = { showMore = true },
             )
             if (showMore) {
                 BrowserMoreSheet(
@@ -603,52 +670,7 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
                     },
                     onAction = { action ->
                         showMore = false
-                        when (action) {
-                            "bookmark" -> tab?.url?.takeIf { it.startsWith("http") }
-                                ?.let { saveList("bookmarks", it) }
-                            "bookmarks" -> showList = "bookmarks"
-                            "history" -> showList = "history"
-                            "find" -> findText = ""
-                            "share" -> tab?.url?.takeIf { it.startsWith("http") }?.let { u ->
-                                context.startActivity(
-                                    Intent.createChooser(
-                                        Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, u)
-                                        },
-                                        "Share page",
-                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                            "downloads" -> runCatching {
-                                context.startActivity(
-                                    Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                            "desktop" -> {
-                                desktopMode = !desktopMode
-                                prefs.edit().putBoolean("desktop", desktopMode).apply()
-                                tab?.webView?.let { w ->
-                                    w.settings.userAgentString = if (desktopMode) {
-                                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36 IrisBrowser/38"
-                                    } else {
-                                        WebSettings.getDefaultUserAgent(context) + " IrisBrowser/38"
-                                    }
-                                    w.reload()
-                                }
-                            }
-                            "reader" -> tab?.webView?.evaluateJavascript(
-                                "(function(){var t=document.body.innerText;document.body.innerHTML='<div style=\"max-width:680px;margin:24px auto;padding:16px;font:18px/1.7 sans-serif;color:#111\"><h2>'+document.title+'</h2><pre style=\"white-space:pre-wrap;font:inherit\">'+t.replace(/</g,'&lt;')+'</pre></div>';})()",
-                                null,
-                            )
-                            "clear" -> {
-                                prefs.edit().remove("history").apply()
-                                CookieManager.getInstance().removeAllCookies(null)
-                                tab?.webView?.clearCache(true)
-                                tab?.webView?.clearHistory()
-                            }
-                        }
+                        browserAction(action)
                     },
                 )
             }
@@ -735,7 +757,7 @@ private fun TabSwitcher(
     }
     Column(
         modifier = Modifier.fillMaxSize()
-            .background(Color(0xFF0A0F1E))
+            .background(Color(0xFF0B0F14))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 16.dp),
@@ -1009,7 +1031,7 @@ private fun TabRow(
 private fun BrowserStartPage(onOpen: (String) -> Unit, engine: String = "DuckDuckGo") {
     Column(
         modifier = Modifier.fillMaxSize()
-            .background(Color(0xFF0A0F1E))
+            .background(Color(0xFF0B0F14))
             .padding(horizontal = 24.dp, vertical = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1247,14 +1269,41 @@ internal fun searchUrl(engine: String, query: String): String {
 
 private data class DockItem(val label: String, val url: String, val icon: ImageVector, val match: String)
 
+/**
+ * Browser dock — v39 Look 10 "Crystal Mono" (Gyan's pick): high-frost
+ * light grey rgba(238,240,242) at .92 alpha (preview .88 raised —
+ * WebView surfaces cannot be backdrop-blurred in Compose, so opacity
+ * carries the frost and page text behind stays unreadable), border
+ * rgba(15,20,25,.14), radius 27dp, monochrome black accent #11161B,
+ * muted #6B747D. Compact row (Duck/Google/YouTube/Wiki/News/More,
+ * selected = black pill, white glyph, dot) expands UPWARD from More
+ * or the handle: search/address field, then Tabs (count badge) /
+ * Bookmarks / History / Downloads / Reader / Desktop / Share /
+ * Settings in a 4-column tool grid, divider, compact row stays.
+ * Visible on every browser page; DuckDuckGo stays the default.
+ */
 @Composable
 private fun BrowserDock(
     currentUrl: String,
     engine: String,
+    tabCount: Int,
+    desktopMode: Boolean,
     modifier: Modifier = Modifier,
     onOpen: (String) -> Unit,
-    onMore: () -> Unit,
+    onTabs: () -> Unit,
+    onTool: (String) -> Unit,
+    onSettings: () -> Unit,
 ) {
+    val ink = Color(0xFF11161B)
+    val muted = Color(0xFF6B747D)
+    val chipBg = Color(15, 20, 25).copy(alpha = 0.05f)
+    val chipBorder = Color(15, 20, 25).copy(alpha = 0.09f)
+    var expanded by remember { mutableStateOf(false) }
+    var searchText by remember(currentUrl, expanded) {
+        mutableStateOf(
+            currentUrl.removePrefix("https://").removePrefix("http://"),
+        )
+    }
     val items = listOf(
         DockItem("Duck", "https://duckduckgo.com", Icons.Outlined.Search, "duckduckgo.com"),
         DockItem("Google", "https://www.google.com", Icons.Outlined.Public, "google.com"),
@@ -1262,78 +1311,299 @@ private fun BrowserDock(
         DockItem("Wiki", "https://www.wikipedia.org", Icons.Outlined.MenuBook, "wikipedia.org"),
         DockItem("News", "https://news.google.com", Icons.Outlined.Newspaper, "news.google.com"),
     )
-    val shape = RoundedCornerShape(999.dp)
-    Row(
+    val shape = RoundedCornerShape(27.dp)
+    Column(
         modifier = modifier
-            .clip(shape)
-            // Frosted glass, NOT transparent (v37 fix): strong tint
-            // opacity so page text behind is never readable through
-            // the dock; specular edge + border like home dock Look 5.
-            // WebView surfaces cannot be backdrop-blurred in Compose,
-            // so opacity carries the frost.
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        Color(150, 170, 210).copy(alpha = 0.92f),
-                        Color(80, 100, 145).copy(alpha = 0.90f),
-                    ),
-                ),
+            .fillMaxWidth()
+            .shadow(
+                elevation = 20.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color(15, 22, 28).copy(alpha = 0.30f),
+                spotColor = Color(15, 22, 28).copy(alpha = 0.30f),
             )
-            .border(1.dp, Color.White.copy(alpha = 0.55f), shape)
-            .padding(horizontal = 8.dp, vertical = 7.dp)
+            .clip(shape)
+            .background(Color(238, 240, 242).copy(alpha = 0.92f))
+            .border(1.dp, Color(15, 20, 25).copy(alpha = 0.14f), shape)
             .animateContentSize(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        items.forEach { item ->
-            val selected = currentUrl.contains(item.match) ||
-                (currentUrl.isBlank() && item.label == "Duck" && engine == "DuckDuckGo")
-            Column(
-                modifier = Modifier
+        // Handle: tap to expand / collapse (preview handle + chevron).
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(top = 7.dp, bottom = 2.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.width(36.dp).height(4.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(
-                        if (selected) Color.White.copy(alpha = 0.42f)
-                        else Color.Transparent,
+                    .background(Color(15, 20, 25).copy(alpha = 0.26f)),
+            )
+            Icon(
+                if (expanded) {
+                    Icons.Outlined.KeyboardArrowDown
+                } else {
+                    Icons.Outlined.KeyboardArrowUp
+                },
+                contentDescription = if (expanded) "Collapse dock" else "Expand dock",
+                tint = muted,
+                modifier = Modifier.size(16.dp).padding(start = 2.dp),
+            )
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp)) {
+                // Search / address (preview .search chip).
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(chipBg)
+                        .border(1.dp, chipBorder, RoundedCornerShape(13.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Outlined.Search,
+                        contentDescription = null,
+                        tint = ink,
+                        modifier = Modifier.size(16.dp),
                     )
-                    .clickable { onOpen(item.url) }
-                    .padding(horizontal = 11.dp, vertical = 5.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(
-                    item.icon,
-                    contentDescription = item.label,
-                    tint = Color(0xFF0B1526),
-                    modifier = Modifier.size(20.dp),
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (searchText.isBlank()) {
+                            Text(
+                                "Search or enter address",
+                                color = muted,
+                                fontSize = 13.5.sp,
+                                maxLines = 1,
+                            )
+                        }
+                        BasicTextField(
+                            value = searchText,
+                            onValueChange = { searchText = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = ink,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            cursorBrush = SolidColor(ink),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Uri,
+                                imeAction = ImeAction.Go,
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onGo = {
+                                    val target = normalizeUrl(searchText, engine)
+                                    if (target.isNotBlank()) onOpen(target)
+                                    expanded = false
+                                },
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (currentUrl.startsWith("https://")) {
+                        Icon(
+                            Icons.Outlined.Lock,
+                            contentDescription = "Secure connection",
+                            tint = muted,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                // Tool grid, 4 per row (preview .grid / .tool).
+                val tools: List<Triple<ImageVector, String, () -> Unit>> = listOf(
+                    Triple(Icons.Outlined.GridView, "Tabs") {
+                        expanded = false; onTabs()
+                    },
+                    Triple(Icons.Outlined.Bookmark, "Bookmarks") {
+                        expanded = false; onTool("bookmarks")
+                    },
+                    Triple(Icons.Outlined.History, "History") {
+                        expanded = false; onTool("history")
+                    },
+                    Triple(Icons.Outlined.Download, "Downloads") {
+                        expanded = false; onTool("downloads")
+                    },
+                    Triple(Icons.Outlined.Article, "Reader") { onTool("reader") },
+                    Triple(Icons.Outlined.DesktopWindows, "Desktop") {
+                        onTool("desktop")
+                    },
+                    Triple(Icons.Outlined.Share, "Share") {
+                        expanded = false; onTool("share")
+                    },
+                    Triple(Icons.Outlined.Settings, "Settings") {
+                        expanded = false; onSettings()
+                    },
                 )
-                Text(
-                    item.label,
-                    fontSize = 10.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                    color = Color(0xFF0B1526),
-                    maxLines = 1,
+                tools.chunked(4).forEach { rowTools ->
+                    Row(Modifier.fillMaxWidth()) {
+                        rowTools.forEach { (icon, label, action) ->
+                            val active = label == "Desktop" && desktopMode
+                            Column(
+                                modifier = Modifier.weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { action() }
+                                    .padding(vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(contentAlignment = Alignment.TopEnd) {
+                                    Box(
+                                        modifier = Modifier.size(40.dp)
+                                            .clip(RoundedCornerShape(13.dp))
+                                            .background(if (active) ink else chipBg)
+                                            .border(
+                                                1.dp,
+                                                if (active) ink else chipBorder,
+                                                RoundedCornerShape(13.dp),
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            icon,
+                                            contentDescription = label,
+                                            tint = if (active) Color.White else ink,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                    if (label == "Tabs") {
+                                        Box(
+                                            modifier = Modifier
+                                                .offset(x = 5.dp, y = (-5).dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(ink)
+                                                .border(
+                                                    2.dp,
+                                                    Color(0xFFE9EBED),
+                                                    RoundedCornerShape(999.dp),
+                                                )
+                                                .padding(horizontal = 4.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                tabCount.toString(),
+                                                color = Color.White,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(5.dp))
+                                Text(
+                                    label,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (active) {
+                                        FontWeight.Bold
+                                    } else {
+                                        FontWeight.SemiBold
+                                    },
+                                    color = if (active) ink else muted,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+                Box(
+                    Modifier.fillMaxWidth().padding(top = 8.dp, start = 14.dp, end = 14.dp)
+                        .height(1.dp)
+                        .background(Color(15, 20, 25).copy(alpha = 0.10f)),
                 )
             }
         }
-        Column(
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .clickable { onMore() }
-                .padding(horizontal = 11.dp, vertical = 5.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // Compact row: sites + More (preview .compact / .site).
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+                .padding(bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                Icons.Outlined.MoreHoriz,
-                contentDescription = "More browser tools",
-                tint = Color(0xFF0B1526),
-                modifier = Modifier.size(20.dp),
-            )
-            Text(
-                "More",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF0B1526),
-                maxLines = 1,
-            )
+            items.forEach { item ->
+                val selected = currentUrl.contains(item.match) ||
+                    (currentUrl.isBlank() && item.label == "Duck" &&
+                        engine == "DuckDuckGo")
+                Column(
+                    modifier = Modifier.weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onOpen(item.url) }
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier.width(38.dp).height(30.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (selected) ink else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            item.icon,
+                            contentDescription = item.label,
+                            tint = if (selected) Color.White else muted,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Text(
+                        item.label,
+                        fontSize = 9.5.sp,
+                        fontWeight = if (selected) {
+                            FontWeight.ExtraBold
+                        } else {
+                            FontWeight.SemiBold
+                        },
+                        color = if (selected) ink else muted,
+                        maxLines = 1,
+                    )
+                    Box(
+                        Modifier.padding(top = 2.dp).size(4.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) ink else Color.Transparent),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier.width(38.dp).height(30.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (expanded) ink else Color.Transparent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.MoreHoriz,
+                        contentDescription = "More browser tools",
+                        tint = if (expanded) Color.White else muted,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Text(
+                    "More",
+                    fontSize = 9.5.sp,
+                    fontWeight = if (expanded) {
+                        FontWeight.ExtraBold
+                    } else {
+                        FontWeight.SemiBold
+                    },
+                    color = if (expanded) ink else muted,
+                    maxLines = 1,
+                )
+                Box(
+                    Modifier.padding(top = 2.dp).size(4.dp)
+                        .clip(CircleShape)
+                        .background(Color.Transparent),
+                )
+            }
         }
     }
 }
@@ -1355,21 +1625,21 @@ private fun BrowserMoreSheet(
         Column(
             modifier = Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                .background(Color(0xFF101A33))
+                .background(Color(238, 240, 242).copy(alpha = 0.97f))
                 .clickable(enabled = false) {}
                 .padding(20.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
             Text(
-                "Browser tools",
-                color = Color.White,
+                "Browser settings",
+                color = Color(0xFF11161B),
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 "Search engine (DuckDuckGo does not track you)",
-                color = Color(0xFF9FB3D9),
+                color = Color(0xFF6B747D),
                 fontSize = 12.sp,
             )
             Spacer(Modifier.height(10.dp))
@@ -1378,14 +1648,14 @@ private fun BrowserMoreSheet(
                     val sel = e == engine
                     Text(
                         e,
-                        color = if (sel) Color(0xFF0B1526) else Color.White,
+                        color = if (sel) Color.White else Color(0xFF11161B),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(
-                                if (sel) Color(0xFF7FC4FF)
-                                else Color.White.copy(alpha = 0.10f),
+                                if (sel) Color(0xFF11161B)
+                                else Color(15, 20, 25).copy(alpha = 0.06f),
                             )
                             .clickable { onEngine(e) }
                             .padding(horizontal = 13.dp, vertical = 8.dp),
@@ -1416,10 +1686,10 @@ private fun BrowserMoreSheet(
                         .padding(horizontal = 10.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(icon, contentDescription = null, tint = Color(0xFF7FC4FF),
+                    Icon(icon, contentDescription = null, tint = Color(0xFF11161B),
                         modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(14.dp))
-                    Text(label, color = Color.White, fontSize = 15.sp)
+                    Text(label, color = Color(0xFF11161B), fontSize = 15.sp)
                 }
             }
         }
@@ -1442,21 +1712,21 @@ private fun BrowserListSheet(
         Column(
             modifier = Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                .background(Color(0xFF101A33))
+                .background(Color(238, 240, 242).copy(alpha = 0.97f))
                 .clickable(enabled = false) {}
                 .padding(20.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            Text(title, color = Color.White, fontSize = 17.sp,
+            Text(title, color = Color(0xFF11161B), fontSize = 17.sp,
                 fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
             if (items.isEmpty()) {
-                Text("Nothing here yet.", color = Color(0xFF9FB3D9), fontSize = 14.sp)
+                Text("Nothing here yet.", color = Color(0xFF6B747D), fontSize = 14.sp)
             }
             items.forEach { u ->
                 Text(
                     u,
-                    color = Color(0xFFD7E6FF),
+                    color = Color(0xFF11161B),
                     fontSize = 14.sp,
                     maxLines = 1,
                     modifier = Modifier.fillMaxWidth()
