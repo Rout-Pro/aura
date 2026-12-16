@@ -35,7 +35,7 @@ class IrisPodTest {
     @Test
     fun `bar labels match prototype states with Iris branding`() {
         assertEquals(
-            "Ask Iris...",
+            "Ask Iris…",
             podBarLabel(PodMode.COMPACT, PodVoicePhase.LISTENING, muted = false),
         )
         assertEquals(
@@ -51,11 +51,11 @@ class IrisPodTest {
             podBarLabel(PodMode.VISION, PodVoicePhase.LISTENING, muted = false),
         )
         assertEquals(
-            "Live Voice",
+            "Listening…",
             podBarLabel(PodMode.VOICE, PodVoicePhase.LISTENING, muted = false),
         )
         assertEquals(
-            "Iris is speaking",
+            "Speaking…",
             podBarLabel(PodMode.VOICE, PodVoicePhase.SPEAKING, muted = false),
         )
         assertEquals(
@@ -159,11 +159,11 @@ class IrisPodTest {
     @Test
     fun `state colours heights and status match the approved design`() {
         assertEquals(
-            androidx.compose.ui.graphics.Color(0xFF2F7BFF),
+            androidx.compose.ui.graphics.Color(0xFF10B981),
             PodLiveState.IDLE.color,
         )
         assertEquals(
-            androidx.compose.ui.graphics.Color(0xFF00D5E8),
+            androidx.compose.ui.graphics.Color(52, 255, 170),
             PodLiveState.LISTENING.color,
         )
         assertEquals(
@@ -172,7 +172,7 @@ class IrisPodTest {
         )
         assertEquals(7, PodLiveState.entries.size)
         assertEquals(7, PodLiveState.entries.map { it.color }.distinct().size)
-        assertEquals(62, podHeightDp(PodMode.COMPACT, PodLiveState.IDLE))
+        assertEquals(58, podHeightDp(PodMode.COMPACT, PodLiveState.IDLE))
         assertEquals(238, podHeightDp(PodMode.VOICE, PodLiveState.LISTENING))
         assertEquals(250, podHeightDp(PodMode.VOICE, PodLiveState.THINKING))
         assertEquals(238, podHeightDp(PodMode.VOICE, PodLiveState.SPEAKING))
@@ -180,11 +180,11 @@ class IrisPodTest {
         assertEquals(228, podHeightDp(PodMode.SCREEN, PodLiveState.SCREEN))
         assertEquals(270, podHeightDp(PodMode.TOOLS, PodLiveState.IDLE))
         assertEquals(270, podHeightDp(PodMode.ASK, PodLiveState.IDLE))
-        assertTrue(podStatusText(PodLiveState.LISTENING).contains("LIVE SONAR"))
-        assertTrue(podStatusText(PodLiveState.THINKING).contains("SYNTHESIZING"))
-        assertTrue(podStatusText(PodLiveState.SPEAKING).contains("ULTRA PRO MAX"))
-        assertTrue(podStatusText(PodLiveState.SCREEN).contains("SONAR FRAME"))
-        assertTrue(podStatusText(PodLiveState.CAMERA).contains("OPTIC VISION"))
+        assertTrue(podStatusText(PodLiveState.LISTENING).contains("LISTENING"))
+        assertTrue(podStatusText(PodLiveState.THINKING).contains("THINKING"))
+        assertTrue(podStatusText(PodLiveState.SPEAKING).contains("SPEAKING"))
+        assertTrue(podStatusText(PodLiveState.SCREEN).contains("SCREEN SHARE"))
+        assertTrue(podStatusText(PodLiveState.CAMERA).contains("CAMERA VISION"))
     }
 
     @Test
@@ -204,12 +204,12 @@ class IrisPodTest {
     @Test
     fun `plasma palettes match motion token kit`() {
         val idle = podPlasma(PodLiveState.IDLE)
-        assertEquals(androidx.compose.ui.graphics.Color(66, 133, 244), idle.c1)
+        assertEquals(androidx.compose.ui.graphics.Color(52, 211, 153).copy(alpha = 0.44f), idle.c1)
         assertEquals(0.028f, idle.speed)
         assertEquals(5.5f, idle.amp)
         val speaking = podPlasma(PodLiveState.SPEAKING)
-        assertEquals(androidx.compose.ui.graphics.Color(251, 191, 36), speaking.c1)
-        assertEquals(androidx.compose.ui.graphics.Color(244, 114, 182), speaking.c2)
+        assertEquals(androidx.compose.ui.graphics.Color(45, 212, 191).copy(alpha = 0.46f), speaking.c1)
+        assertEquals(androidx.compose.ui.graphics.Color(52, 211, 153).copy(alpha = 0.36f), speaking.c2)
         assertTrue(speaking.speed > idle.speed)
         assertTrue(podPlasma(PodLiveState.PAUSE).amp < idle.amp)
         assertEquals(
