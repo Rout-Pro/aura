@@ -93,6 +93,18 @@ object AuraFeatureCatalog {
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
+            "iris_os", "Iris OS",
+            listOf("iris os", "now bar", "spotlight", "emotion pad", "focus timer",
+                "glass studio", "dock glass", "quick actions"),
+            "Home par Now Bar (persona quick-switch Professional/Ruby/Butler aur asal toggles), " +
+                "Spotlight search (feature, command aur apps ek jagah), Now Brief rail asal data ke saath, " +
+                "Quick Actions, Emotion Pad tone dial, Focus Timer rain/brown-noise soundscape ke saath, " +
+                "Glass Studio jisme dock ka blur/rim/glow/radius badal sakte ho (frosted limit ke andar, " +
+                "dock transparent kabhi nahi hoga), aur asal battery/storage/RAM values. Koi fake number nahi.",
+            "Home par Now Bar, ya Settings search mein \"iris os\" likho, ya bolo \"Iris OS kholo\".",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
             "visual_hub", "Visual Hub",
             listOf("visual hub", "tasveer bana kar samjhao", "bana kar samjhao", "drawing samjhao"),
             "Bolkar ya likhkar poochho kya dekhna hai — main AI tasveer bana kar, bolte hue " +
