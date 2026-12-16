@@ -198,6 +198,7 @@ object AuraRoutes {
 
     // AURA 4.0 ecosystem — all inside the Agent section, no new bottom tab.
     const val AGENT_COMMAND_CENTER = "agent/command_center"
+    const val AGENT_HUD_CENTER = "agent/hud_center"
     const val AGENT_NETWORK = "agent/network"
     const val AGENT_WORKSPACE = "agent/workspace"
     const val AGENT_KNOWLEDGE_HUB = "agent/knowledge_hub"
@@ -612,6 +613,23 @@ fun AuraAppShell(
                         navController.navigate(AuraRoutes.AGENT_BACKGROUND_JOBS)
                     },
                     onOpenVideoEdit = { VideoEditActivity.open(shellContext) },
+                    onOpenHudCenter = { navController.navigate(AuraRoutes.AGENT_HUD_CENTER) },
+                )
+            }
+            // v36 HUD Command Center.
+            composable(AuraRoutes.AGENT_HUD_CENTER) {
+                com.aura.aura_ui.hud.HudCommandCenterScreen(
+                    onBack = { navController.navigateUp() },
+                    onOpenAgentNetwork = { navController.navigate(AuraRoutes.AGENT_NETWORK) },
+                    onOpenApiKeys = { navController.navigate(AuraRoutes.SETTINGS_API_KEYS) },
+                    onOpenVoiceGuardian = {
+                        navController.navigate(AuraRoutes.SETTINGS_VOICE_GUARDIAN)
+                    },
+                    onOpenMemory = { navController.navigate(AuraRoutes.AGENT_MEMORY) },
+                    onOpenVoiceSettings = { navController.navigate(AuraRoutes.AGENT_VOICE) },
+                    onOpenCallControl = {
+                        navController.navigate(AuraRoutes.SETTINGS_CALL_CONTROL)
+                    },
                 )
             }
             // v19 tools (entries in Agent Hub + Command Center).
