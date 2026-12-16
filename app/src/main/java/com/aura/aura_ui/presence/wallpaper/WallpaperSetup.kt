@@ -95,12 +95,40 @@ object WallpaperSetup {
     fun hasCustomPhoto(context: Context): Boolean =
         runCatching { customPhotoFile(context).length() > 0 }.getOrDefault(false)
 
-    /** Copy [uri] into private storage. True only when bytes landed. */
+    /**
+     * Save [uri] into private storage with v36 auto-fit: background
+     * removal attempt + face/subject detection, scaled and centred so
+     * the whole subject fits inside the globe circle (head never cut).
+     * Falls back to a plain copy when processing fails. Call off the
+     * main thread. True only when a readable photo landed.
+     */
     fun saveCustomPhoto(context: Context, uri: Uri): Boolean = runCatching {
         val app = context.applicationContext
-        val input = app.contentResolver.openInputStream(uri) ?: return false
-        input.use { stream ->
-            customPhotoFile(app).outputStream().use { out -> stream.copyTo(out) }
+        val bytes = app.contentResolver.openInputStream(uri)
+            ?.use { it.readBytes() } ?: return false
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        if (decoded == null) {
+            customPhotoFile(app).writeBytes(bytes)
+        } else {
+            val longest = maxOf(decoded.width, decoded.height)
+            val scaled = if (longest > 1600) {
+                val scale = 1600f / longest
+                Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * scale).toInt().coerceAtLeast(1),
+                    (decoded.height * scale).toInt().coerceAtLeast(1),
+                    true,
+                )
+            } else {
+                decoded
+            }
+            val cutout = com.aura.aura_ui.presentation.components
+                .removeBackgroundFloodFill(scaled)
+            val fitted = com.aura.aura_ui.presentation.components.OrbPhotoFit
+                .autoFit(cutout ?: scaled).bitmap
+            customPhotoFile(app).outputStream().use { out ->
+                fitted.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
         }
         hasCustomPhoto(app) && loadCustomPhoto(app) != null
     }.getOrDefault(false)
