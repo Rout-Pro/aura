@@ -41,6 +41,10 @@
 
     <!-- Required Permissions for AURA Assistant -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- v36 Calendar Awareness: read today's events + add by voice after
+         confirmation. Runtime-granted by the user; read on-device only. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -262,6 +266,17 @@
             android:label="@string/app_name"
             android:launchMode="singleTop"
             android:excludeFromRecents="true" />
+
+        <!-- v36 Iris Browser: FULL-SCREEN browser page (tabs, address bar,
+             back/forward/reload). The browser button opens this directly —
+             no floating sheet, no overlay window. Not exported. -->
+        <activity
+            android:name=".browser.IrisBrowserActivity"
+            android:exported="false"
+            android:label="Iris Browser"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
 
         <!-- v19 Video Auto-Edit: voice entry ("video edit karo") into the
              editor screen; the user picks the video there and export/share
