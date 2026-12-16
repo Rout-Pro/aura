@@ -5,6 +5,9 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.widget.FrameLayout
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -22,8 +25,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +59,9 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.List
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Share
@@ -64,6 +70,14 @@ import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.animateContentSize
@@ -98,13 +112,18 @@ import com.aura.aura_ui.presentation.components.LiquidGlass
 import com.aura.aura_ui.ui.theme.AuraUITheme
 import java.net.URLEncoder
 import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
 
 // ============================================================================
-// IRIS BROWSER — FULL SCREEN (v36). The browser button opens this page
-// directly: no floating sheet, no overlay window. Clean professional
-// chrome — tab strip, address bar with lock state, back / forward /
-// reload, progress, close returns to Iris. Each tab keeps its own
-// WebView (max 8). The agent's separate overlay browsing is untouched.
+// IRIS BROWSER — FULL SCREEN (v38 tabs). Chrome-style tab button with
+// count opens a tab-switcher grid (search, grid/list, + new tab, card
+// favicon/title/close/preview). CRITICAL state rule: every tab keeps
+// its OWN WebView alive in one stacked container — switching only
+// toggles visibility and pauses the inactive view, it never detaches,
+// destroys or reloads it, so page/scroll/form state returns exactly.
+// Tab URLs/titles/scroll persist across restart; restored inactive
+// tabs load lazily on first open (memory), the active one at once.
 // ============================================================================
 
 class IrisBrowserActivity : ComponentActivity() {
@@ -152,6 +171,13 @@ private class BrowserTab(
     var canGoBack by mutableStateOf(false)
     var canGoForward by mutableStateOf(false)
     var loading by mutableStateOf(false)
+    var favicon by mutableStateOf<Bitmap?>(null)
+    var thumbnail by mutableStateOf<Bitmap?>(null)
+    var scrollY: Int = 0
+    var pendingScrollY: Int = 0
+    /** False only for restored inactive tabs not loaded yet (lazy). */
+    var loaded: Boolean = true
+    var onChanged: (() -> Unit)? = null
 }
 
 private const val MAX_TABS = 8
@@ -170,6 +196,9 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
     var showList by remember { mutableStateOf<String?>(null) }
     var findText by remember { mutableStateOf<String?>(null) }
     var desktopMode by remember { mutableStateOf(prefs.getBoolean("desktop", false)) }
+    var showSwitcher by remember { mutableStateOf(false) }
+    var switcherGrid by remember { mutableStateOf(prefs.getBoolean("tabs_grid", true)) }
+    var tabQuery by remember { mutableStateOf("") }
     fun saveList(key: String, item: String) {
         val cur = (prefs.getString(key, "") ?: "").split("\n").filter { it.isNotBlank() }.toMutableList()
         cur.remove(item); cur.add(0, item)
@@ -179,15 +208,81 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
 
     fun activeTab(): BrowserTab? = tabs.getOrNull(activeIndex)
 
+    fun persistTabs() {
+        runCatching {
+            val arr = JSONArray()
+            tabs.forEach { t ->
+                t.webView?.let { t.scrollY = it.scrollY }
+                arr.put(JSONObject().apply {
+                    put("url", t.url)
+                    put("title", t.title)
+                    put("scrollY", t.scrollY)
+                })
+            }
+            prefs.edit()
+                .putString("tabs_v38", arr.toString())
+                .putInt("tabs_active", activeIndex)
+                .apply()
+        }
+    }
+
+    fun captureThumb(tab: BrowserTab?) {
+        val view = tab?.webView ?: return
+        if (view.width <= 0 || view.height <= 0) return
+        if (tab.url.isBlank() || tab.url == HOME_URL) return
+        runCatching {
+            val scale = minOf(1f, 420f / view.width)
+            val bmp = Bitmap.createBitmap(
+                (view.width * scale).toInt().coerceAtLeast(1),
+                (view.height * scale).toInt().coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888,
+            )
+            val canvas = Canvas(bmp)
+            canvas.scale(scale, scale)
+            view.draw(canvas)
+            tab.thumbnail = bmp
+        }
+    }
+
+    fun ensureLoaded(tab: BrowserTab) {
+        if (!tab.loaded) {
+            tab.loaded = true
+            if (tab.url.startsWith("http")) tab.webView?.loadUrl(tab.url)
+        }
+    }
+
+    /** Switch tabs WITHOUT touching the old WebView's page: capture its
+     *  preview, pause its rendering/JS, hide it in the stack. The new
+     *  tab's WebView is simply shown again exactly as it was left. */
+    fun selectTab(index: Int) {
+        val target = tabs.getOrNull(index) ?: return
+        val old = activeTab()
+        if (old != null && old !== target) {
+            captureThumb(old)
+            old.scrollY = old.webView?.scrollY ?: old.scrollY
+            old.webView?.onPause()
+        }
+        activeIndex = index
+        ensureLoaded(target)
+        target.webView?.onResume()
+        addressFocused = false
+        persistTabs()
+    }
+
     fun newTab(url: String? = null): BrowserTab? {
         if (tabs.size >= MAX_TABS) return null
+        captureThumb(activeTab())
+        activeTab()?.webView?.onPause()
         val tab = BrowserTab()
+        tab.onChanged = { persistTabs() }
         tab.webView = createWebView(context, tab)
         tabs += tab
         activeIndex = tabs.lastIndex
+        addressFocused = false
         if (!url.isNullOrBlank()) {
             tab.webView?.loadUrl(normalizeUrl(url))
         }
+        persistTabs()
         return tab
     }
 
@@ -198,18 +293,67 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
             (parent as? ViewGroup)?.removeView(this)
             destroy()
         }
+        val wasActive = index == activeIndex
         tabs.removeAt(index)
         if (tabs.isEmpty()) {
+            persistTabs()
             onClose()
             return
         }
-        activeIndex = activeIndex.coerceIn(0, tabs.lastIndex)
+        val next = when {
+            wasActive -> index.coerceAtMost(tabs.lastIndex)
+            index < activeIndex -> activeIndex - 1
+            else -> activeIndex
+        }
+        activeIndex = next.coerceIn(0, tabs.lastIndex)
+        ensureLoaded(tabs[activeIndex])
+        tabs[activeIndex].webView?.onResume()
+        persistTabs()
     }
 
-    // First tab.
+    // Restore persisted tabs (URLs/titles/scroll) or start fresh. The
+    // active restored tab loads immediately and scrolls back; inactive
+    // restored tabs stay unloaded until first opened (memory/no lag).
     DisposableEffect(Unit) {
-        if (tabs.isEmpty()) newTab(startUrl)
+        if (tabs.isEmpty()) {
+            val saved = runCatching {
+                JSONArray(prefs.getString("tabs_v38", "[]") ?: "[]")
+            }.getOrNull()
+            if (saved != null && saved.length() > 0) {
+                val savedActive = prefs.getInt("tabs_active", 0)
+                    .coerceIn(0, saved.length() - 1)
+                for (i in 0 until minOf(saved.length(), MAX_TABS)) {
+                    val obj = saved.optJSONObject(i) ?: continue
+                    val tab = BrowserTab()
+                    tab.onChanged = { persistTabs() }
+                    tab.url = obj.optString("url")
+                    tab.title = obj.optString("title").ifBlank { "New tab" }
+                    tab.scrollY = obj.optInt("scrollY")
+                    tab.pendingScrollY = tab.scrollY
+                    tab.loaded = false
+                    tab.webView = createWebView(context, tab)
+                    tabs += tab
+                }
+                if (tabs.isNotEmpty()) {
+                    activeIndex = savedActive.coerceIn(0, tabs.lastIndex)
+                    tabs.forEachIndexed { i, t ->
+                        if (i != activeIndex) t.webView?.onPause()
+                    }
+                    ensureLoaded(tabs[activeIndex])
+                    tabs[activeIndex].webView?.onResume()
+                }
+            }
+            if (tabs.isEmpty()) {
+                newTab(startUrl)
+            } else if (!startUrl.isNullOrBlank()) {
+                // Opened with a link: fresh tab for it, restored tabs kept.
+                if (newTab(startUrl) == null) {
+                    activeTab()?.webView?.loadUrl(normalizeUrl(startUrl))
+                }
+            }
+        }
         onDispose {
+            persistTabs()
             tabs.forEach { tab ->
                 tab.webView?.apply {
                     stopLoading()
@@ -232,6 +376,10 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
         if (u.startsWith("http")) saveList("history", u)
     }
     BackHandler {
+        if (showSwitcher) {
+            showSwitcher = false
+            return@BackHandler
+        }
         val view = activeTab()?.webView
         if (view != null && view.canGoBack()) {
             view.goBack()
@@ -240,93 +388,13 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier.fillMaxSize()
             .background(Color(0xFF0A0F1E))
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // ── Tab strip ───────────────────────────────────────────────────
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier.weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                tabs.forEachIndexed { index, t ->
-                    val selected = index == activeIndex
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (selected) {
-                                    Color.White.copy(alpha = 0.13f)
-                                } else {
-                                    Color.White.copy(alpha = 0.05f)
-                                },
-                            )
-                            .border(
-                                1.dp,
-                                Color.White.copy(alpha = if (selected) 0.22f else 0.08f),
-                                RoundedCornerShape(12.dp),
-                            )
-                            .clickable { activeIndex = index }
-                            .padding(start = 11.dp, end = 5.dp, top = 7.dp, bottom = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            t.title.ifBlank { "New tab" },
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.sp,
-                                fontWeight = if (selected) {
-                                    FontWeight.SemiBold
-                                } else {
-                                    FontWeight.Normal
-                                },
-                            ),
-                            color = if (selected) Color.White else Color(0xFF9FB3D9),
-                            maxLines = 1,
-                            modifier = Modifier.width(96.dp),
-                        )
-                        Icon(
-                            Icons.Outlined.Close,
-                            contentDescription = "Close tab",
-                            tint = Color(0xFF9FB3D9),
-                            modifier = Modifier.size(15.dp)
-                                .clickable { closeTab(index) },
-                        )
-                    }
-                }
-                if (tabs.size < MAX_TABS) {
-                    Box(
-                        modifier = Modifier.size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.07f))
-                            .clickable { newTab() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Outlined.Add,
-                            contentDescription = "New tab",
-                            tint = Color.White,
-                            modifier = Modifier.size(17.dp),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.width(4.dp))
-            BrowserIconButton(
-                Icons.Outlined.Close,
-                "Close browser",
-                enabled = true,
-            ) { onClose() }
-        }
-
         // ── Address bar + navigation ────────────────────────────────────
         Row(
             modifier = Modifier.fillMaxWidth()
@@ -416,6 +484,36 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
                     )
                 }
             }
+            // ── Tab button (v38): count badge, opens switcher ──────
+            Box(
+                modifier = Modifier.size(38.dp)
+                    .clickable {
+                        captureThumb(tab)
+                        tabQuery = ""
+                        showSwitcher = true
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier.size(22.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .border(1.8.dp, Color.White, RoundedCornerShape(6.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (tabs.size >= 10) ":)" else tabs.size.toString(),
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
+            BrowserIconButton(
+                Icons.Outlined.Close,
+                "Close browser",
+                enabled = true,
+            ) { onClose() }
         }
 
         if (tab?.loading == true && (tab.progress in 1..99)) {
@@ -435,18 +533,48 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
                 .background(Color.White),
         ) {
             if (tab != null) {
-                // Keyed per tab so switching tabs swaps in that tab's own
-                // WebView with its page/history intact.
-                androidx.compose.runtime.key(tab.id) {
-                    AndroidView(
-                        factory = {
-                            val view = tab.webView!!
-                            (view.parent as? ViewGroup)?.removeView(view)
-                            view
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                // ALL tab WebViews stay alive in this one stack (v38).
+                // Switching only flips visibility — never detach/destroy/
+                // reload — so each tab returns exactly where it was:
+                // same page, scroll position and typed form input.
+                val activeId = tab.id
+                val tabCount = tabs.size
+                AndroidView(
+                    factory = { ctx ->
+                        FrameLayout(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                        }
+                    },
+                    update = { container ->
+                        // Read state so tab/active changes re-run this sync.
+                        @Suppress("UNUSED_EXPRESSION") activeId
+                        @Suppress("UNUSED_EXPRESSION") tabCount
+                        val wanted = tabs.mapNotNull { it.webView }.toSet()
+                        for (i in container.childCount - 1 downTo 0) {
+                            val child = container.getChildAt(i)
+                            if (child !in wanted) container.removeViewAt(i)
+                        }
+                        tabs.forEach { t ->
+                            val view = t.webView ?: return@forEach
+                            if (view.parent !== container) {
+                                (view.parent as? ViewGroup)?.removeView(view)
+                                container.addView(
+                                    view,
+                                    FrameLayout.LayoutParams(
+                                        FrameLayout.LayoutParams.MATCH_PARENT,
+                                        FrameLayout.LayoutParams.MATCH_PARENT,
+                                    ),
+                                )
+                            }
+                            view.visibility =
+                                if (t.id == activeId) View.VISIBLE else View.GONE
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
                 if (tab.url.isBlank() || tab.url == HOME_URL) {
                     BrowserStartPage(
                         onOpen = { url -> tab.webView?.loadUrl(url) },
@@ -502,9 +630,9 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
                                 prefs.edit().putBoolean("desktop", desktopMode).apply()
                                 tab?.webView?.let { w ->
                                     w.settings.userAgentString = if (desktopMode) {
-                                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36 IrisBrowser/37"
+                                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36 IrisBrowser/38"
                                     } else {
-                                        WebSettings.getDefaultUserAgent(context) + " IrisBrowser/37"
+                                        WebSettings.getDefaultUserAgent(context) + " IrisBrowser/38"
                                     }
                                     w.reload()
                                 }
@@ -558,6 +686,320 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
                         }.padding(6.dp))
                 }
             }
+        }
+    }
+    if (showSwitcher) {
+        TabSwitcher(
+            tabs = tabs,
+            activeIndex = activeIndex,
+            grid = switcherGrid,
+            query = tabQuery,
+            onQuery = { tabQuery = it },
+            onToggleGrid = {
+                switcherGrid = !switcherGrid
+                prefs.edit().putBoolean("tabs_grid", switcherGrid).apply()
+            },
+            onSelect = { index ->
+                showSwitcher = false
+                selectTab(index)
+            },
+            onCloseTab = { index -> closeTab(index) },
+            onNewTab = {
+                showSwitcher = false
+                if (newTab() == null) showSwitcher = true
+            },
+            onDismiss = { showSwitcher = false },
+        )
+    }
+    }
+}
+
+@Composable
+private fun TabSwitcher(
+    tabs: List<BrowserTab>,
+    activeIndex: Int,
+    grid: Boolean,
+    query: String,
+    onQuery: (String) -> Unit,
+    onToggleGrid: () -> Unit,
+    onSelect: (Int) -> Unit,
+    onCloseTab: (Int) -> Unit,
+    onNewTab: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val filtered = tabs.withIndex().filter { (_, t) ->
+        query.isBlank() ||
+            t.title.contains(query, ignoreCase = true) ||
+            t.url.contains(query, ignoreCase = true)
+    }
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .background(Color(0xFF0A0F1E))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp),
+    ) {
+        // Header: + new tab | tab count | grid/list toggle | close
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BrowserIconButton(Icons.Outlined.Add, "New tab", enabled = true) { onNewTab() }
+            Text(
+                if (tabs.size == 1) "1 tab" else "${tabs.size} tabs",
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f).padding(start = 6.dp),
+            )
+            BrowserIconButton(
+                if (grid) Icons.Outlined.List else Icons.Outlined.GridView,
+                if (grid) "List view" else "Grid view",
+                enabled = true,
+            ) { onToggleGrid() }
+            BrowserIconButton(
+                Icons.Outlined.KeyboardArrowDown,
+                "Close tab switcher",
+                enabled = true,
+            ) { onDismiss() }
+        }
+        // Search your tabs
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color.White.copy(alpha = 0.08f))
+                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(999.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Outlined.Search,
+                contentDescription = null,
+                tint = Color(0xFF9FB3D9),
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isBlank()) {
+                    Text(
+                        "Search your tabs",
+                        color = Color(0xFF7E93BD),
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQuery,
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                    cursorBrush = SolidColor(Color(0xFF3FA9F5)),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = "Clear search",
+                    tint = Color(0xFF9FB3D9),
+                    modifier = Modifier.size(18.dp).clickable { onQuery("") },
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        if (filtered.isEmpty()) {
+            Text(
+                "No tabs match \"$query\"",
+                color = Color(0xFF9FB3D9),
+                fontSize = 14.sp,
+                modifier = Modifier.padding(top = 24.dp),
+            )
+        } else if (grid) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxSize().padding(bottom = 16.dp),
+            ) {
+                items(filtered, key = { it.value.id }) { (index, t) ->
+                    TabCard(
+                        tab = t,
+                        active = index == activeIndex,
+                        onSelect = { onSelect(index) },
+                        onClose = { onCloseTab(index) },
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize().padding(bottom = 16.dp),
+            ) {
+                items(filtered, key = { it.value.id }) { (index, t) ->
+                    TabRow(
+                        tab = t,
+                        active = index == activeIndex,
+                        onSelect = { onSelect(index) },
+                        onClose = { onCloseTab(index) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabFavicon(tab: BrowserTab, size: Int = 18) {
+    val fav = tab.favicon
+    if (fav != null) {
+        Image(
+            bitmap = fav.asImageBitmap(),
+            contentDescription = null,
+            modifier = Modifier.size(size.dp).clip(RoundedCornerShape(4.dp)),
+        )
+    } else {
+        Icon(
+            Icons.Outlined.Public,
+            contentDescription = null,
+            tint = Color(0xFF7FC4FF),
+            modifier = Modifier.size(size.dp),
+        )
+    }
+}
+
+@Composable
+private fun TabCard(
+    tab: BrowserTab,
+    active: Boolean,
+    onSelect: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = Modifier.clip(shape)
+            .background(Color(0xFF16213D))
+            .border(
+                if (active) 2.dp else 1.dp,
+                if (active) Color(0xFF3FA9F5) else Color.White.copy(alpha = 0.10f),
+                shape,
+            )
+            .clickable { onSelect() },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TabFavicon(tab)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                tab.title.ifBlank { "New tab" },
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                modifier = Modifier.size(30.dp).clickable { onClose() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = "Close tab",
+                    tint = Color(0xFF9FB3D9),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier.fillMaxWidth().height(150.dp)
+                .background(Color(0xFF0E1730)),
+            contentAlignment = Alignment.Center,
+        ) {
+            val thumb = tab.thumbnail
+            when {
+                thumb != null -> Image(
+                    bitmap = thumb.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                tab.url.isBlank() || tab.url == HOME_URL -> Text(
+                    "New tab",
+                    color = Color(0xFF7E93BD),
+                    fontSize = 13.sp,
+                )
+                else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    TabFavicon(tab, size = 30)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        displayUrl(tab.url).removePrefix("https://")
+                            .removePrefix("http://").substringBefore("/"),
+                        color = Color(0xFF9FB3D9),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabRow(
+    tab: BrowserTab,
+    active: Boolean,
+    onSelect: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(shape)
+            .background(Color(0xFF16213D))
+            .border(
+                if (active) 2.dp else 1.dp,
+                if (active) Color(0xFF3FA9F5) else Color.White.copy(alpha = 0.10f),
+                shape,
+            )
+            .clickable { onSelect() }
+            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TabFavicon(tab, size = 22)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                tab.title.ifBlank { "New tab" },
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                displayUrl(tab.url).ifBlank { "New tab" },
+                color = Color(0xFF9FB3D9),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier.size(34.dp).clickable { onClose() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Close,
+                contentDescription = "Close tab",
+                tint = Color(0xFF9FB3D9),
+                modifier = Modifier.size(17.dp),
+            )
         }
     }
 }
@@ -675,7 +1117,7 @@ private fun createWebView(context: Context, tab: BrowserTab): WebView {
         mediaPlaybackRequiresUserGesture = true
         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         safeBrowsingEnabled = true
-        userAgentString = userAgentString + " IrisBrowser/36"
+        userAgentString = userAgentString + " IrisBrowser/38"
     }
     CookieManager.getInstance().setAcceptCookie(true)
     CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
@@ -704,6 +1146,7 @@ private fun createWebView(context: Context, tab: BrowserTab): WebView {
             tab.url = url.orEmpty()
             tab.canGoBack = view.canGoBack()
             tab.canGoForward = view.canGoForward()
+            if (favicon != null) tab.favicon = favicon
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
@@ -714,6 +1157,13 @@ private fun createWebView(context: Context, tab: BrowserTab): WebView {
                 ?: displayUrl(tab.url).ifBlank { "New tab" }
             tab.canGoBack = view.canGoBack()
             tab.canGoForward = view.canGoForward()
+            // Restored tab: return to the saved scroll position.
+            if (tab.pendingScrollY > 0) {
+                val y = tab.pendingScrollY
+                tab.pendingScrollY = 0
+                view.postDelayed({ view.scrollTo(0, y) }, 350)
+            }
+            tab.onChanged?.invoke()
         }
 
         override fun doUpdateVisitedHistory(
@@ -724,6 +1174,7 @@ private fun createWebView(context: Context, tab: BrowserTab): WebView {
             tab.url = url.orEmpty()
             tab.canGoBack = view.canGoBack()
             tab.canGoForward = view.canGoForward()
+            tab.onChanged?.invoke()
         }
     }
     view.webChromeClient = object : WebChromeClient() {
@@ -733,7 +1184,14 @@ private fun createWebView(context: Context, tab: BrowserTab): WebView {
         }
 
         override fun onReceivedTitle(view: WebView, title: String?) {
-            if (!title.isNullOrBlank()) tab.title = title
+            if (!title.isNullOrBlank()) {
+                tab.title = title
+                tab.onChanged?.invoke()
+            }
+        }
+
+        override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+            if (icon != null) tab.favicon = icon
         }
     }
     view.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
