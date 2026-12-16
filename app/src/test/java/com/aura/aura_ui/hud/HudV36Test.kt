@@ -82,7 +82,7 @@ class HudV36Test {
         val cal = Calendar.getInstance().apply { timeInMillis = parsed!!.beginMs }
         assertEquals(17, cal.get(Calendar.HOUR_OF_DAY))
         assertEquals(17, cal.get(Calendar.DAY_OF_MONTH))
-        assertTrue(parsed.title.contains("Meeting", ignoreCase = true))
+        assertTrue(parsed!!.title.contains("Meeting", ignoreCase = true))
     }
 
     @Test
