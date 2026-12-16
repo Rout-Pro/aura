@@ -52,10 +52,13 @@ import androidx.compose.ui.unit.sp
 
 /** The seven live states of the pod, each with its signature colour. */
 enum class PodLiveState(val label: String, val color: Color) {
-    IDLE("Idle", Color(0xFF2F7BFF)),
-    LISTENING("Listening", Color(0xFF00D5E8)),
-    THINKING("Thinking", Color(0xFFD946EF)),
-    SPEAKING("Speaking", Color(0xFFF59E0B)),
+    // v39 Plasma Core state colours (preview STATES): idle emerald
+    // #10B981, listening bright swell #34FFAA, thinking amber #F59E0B,
+    // speaking teal #2DD4BF. Pause/screen/camera keep distinct hues.
+    IDLE("Idle", Color(0xFF10B981)),
+    LISTENING("Listening", Color(52, 255, 170)),
+    THINKING("Thinking", Color(0xFFF59E0B)),
+    SPEAKING("Speaking", Color(0xFF2DD4BF)),
     PAUSE("Pause", Color(0xFFE5E7EB)),
     SCREEN("Screen Share", Color(0xFF22C55E)),
     CAMERA("Camera Vision", Color(0xFFF43F5E)),
@@ -75,17 +78,28 @@ data class PodPlasma(
 )
 
 internal fun podPlasma(state: PodLiveState): PodPlasma = when (state) {
+    // Exact preview ribbon RGBA (plasma-core-final.html STATES), three
+    // layered liquid ribbons, no dots. Speed/amp keep the pod's scale:
+    // idle calm, listening bright swell, speaking lively teal.
     PodLiveState.IDLE -> PodPlasma(
-        Color(66, 133, 244), Color(147, 197, 253), Color(255, 255, 255), 0.028f, 5.5f,
+        Color(52, 211, 153).copy(alpha = 0.44f),
+        Color(16, 185, 129).copy(alpha = 0.38f),
+        Color(110, 231, 183).copy(alpha = 0.28f), 0.028f, 5.5f,
     )
     PodLiveState.LISTENING -> PodPlasma(
-        Color(36, 193, 224), Color(56, 189, 248), Color(224, 242, 254), 0.065f, 12f,
+        Color(52, 255, 170).copy(alpha = 0.58f),
+        Color(16, 185, 129).copy(alpha = 0.48f),
+        Color(167, 243, 208).copy(alpha = 0.36f), 0.065f, 12f,
     )
     PodLiveState.THINKING -> PodPlasma(
-        Color(155, 114, 203), Color(99, 102, 241), Color(233, 213, 255), 0.055f, 8.5f,
+        Color(245, 158, 11).copy(alpha = 0.38f),
+        Color(52, 211, 153).copy(alpha = 0.26f),
+        Color(252, 211, 77).copy(alpha = 0.22f), 0.055f, 8.5f,
     )
     PodLiveState.SPEAKING -> PodPlasma(
-        Color(251, 191, 36), Color(244, 114, 182), Color(254, 243, 199), 0.072f, 13.5f,
+        Color(45, 212, 191).copy(alpha = 0.46f),
+        Color(52, 211, 153).copy(alpha = 0.36f),
+        Color(153, 246, 228).copy(alpha = 0.28f), 0.072f, 13.5f,
     )
     PodLiveState.PAUSE -> PodPlasma(
         Color(148, 163, 184), Color(203, 213, 225), Color(248, 250, 252), 0.014f, 3f,
@@ -101,12 +115,12 @@ internal fun podPlasma(state: PodLiveState): PodPlasma = when (state) {
 /** Status-pill text inside the expanded pod, per live state. */
 internal fun podStatusText(state: PodLiveState): String = when (state) {
     PodLiveState.IDLE -> "● IRIS LIVE • READY"
-    PodLiveState.LISTENING -> "● LISTENING • LIVE SONAR"
-    PodLiveState.THINKING -> "✦ THINKING • SYNTHESIZING"
-    PodLiveState.SPEAKING -> "● SPEAKING • ULTRA PRO MAX"
-    PodLiveState.PAUSE -> "● PAUSED • FROSTED STANDBY"
-    PodLiveState.SCREEN -> "● SCREEN SHARE • SONAR FRAME"
-    PodLiveState.CAMERA -> "● OPTIC VISION • LIVE"
+    PodLiveState.LISTENING -> "● LISTENING"
+    PodLiveState.THINKING -> "✦ THINKING"
+    PodLiveState.SPEAKING -> "● SPEAKING"
+    PodLiveState.PAUSE -> "● PAUSED"
+    PodLiveState.SCREEN -> "● SCREEN SHARE • LIVE"
+    PodLiveState.CAMERA -> "● CAMERA VISION • LIVE"
 }
 
 /**
@@ -135,7 +149,7 @@ internal fun podLiveState(
 
 /** Expanded pod height (dp) per face; compact bar is always 64. */
 internal fun podHeightDp(mode: PodMode, state: PodLiveState): Int = when (mode) {
-    PodMode.COMPACT, PodMode.MINIMIZED -> 62
+    PodMode.COMPACT, PodMode.MINIMIZED -> 58
     PodMode.ASK -> 270
     PodMode.TOOLS -> 270
     PodMode.SCREEN -> 228
