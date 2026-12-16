@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import com.aura.aura_ui.agent.commands.LatestNews
+import com.aura.aura_ui.agent.commands.LatestNewsFetcher
 import com.aura.aura_ui.agent.commands.NewsResult
 import com.aura.aura_ui.data.preferences.QuickNotesStore
 import com.aura.aura_ui.ecosystem.EcosystemStore
@@ -195,7 +195,7 @@ object DailyBriefing {
         if (weatherReady) spoken += "Mausam: $weather"
 
         // News (fresh RSS only)
-        when (val news = LatestNews.fetchTop(4)) {
+        when (val news = LatestNewsFetcher().fetchTop(4)) {
             is NewsResult.Success -> {
                 val items = news.headlines.take(4)
                 sections += BriefingSection(
