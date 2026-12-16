@@ -222,6 +222,7 @@ fun AuraHomeScreen(
     onOpenNotes: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenChatHub: () -> Unit = {},
+    onOpenRoute: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     runActive: Boolean = false,
 ) {
@@ -556,6 +557,34 @@ fun AuraHomeScreen(
                             }
                         }
 
+                        // v40 Iris OS on Home: Now Bar (persona +
+                        // real toggles + Spotlight), Now Brief rail
+                        // (real data), Quick Actions bento.
+                        var spotlightOpen by remember { mutableStateOf(false) }
+                        Spacer(Modifier.height(16.dp))
+                        com.aura.aura_ui.irisos.IrisNowBar(
+                            onOpenSpotlight = { spotlightOpen = true },
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        com.aura.aura_ui.irisos.IrisNowBrief(
+                            onRunCommand = { onStartChat(it) },
+                            onOpenTasks = { onOpenRoute("agent/hud_center") },
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        com.aura.aura_ui.irisos.IrisQuickActions(
+                            onOpenRoute = onOpenRoute,
+                            onRunCommand = { onStartChat(it) },
+                            onOpenBrowser = onOpenBrowser,
+                        )
+                        if (spotlightOpen) {
+                            com.aura.aura_ui.irisos.IrisSpotlightDialog(
+                                onDismiss = { spotlightOpen = false },
+                                onOpenRoute = onOpenRoute,
+                                onRunCommand = { onStartChat(it) },
+                                onOpenBrowser = onOpenBrowser,
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
                         // v24 Today at a glance: real battery + storage,
                         // read from Android, no fake numbers.
                         TodayAtGlanceCard()
