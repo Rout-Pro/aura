@@ -51,6 +51,22 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Article
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.animation.animateContentSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -148,6 +164,18 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
     var activeIndex by remember { mutableStateOf(0) }
     var addressText by remember { mutableStateOf("") }
     var addressFocused by remember { mutableStateOf(false) }
+    val prefs = remember { context.getSharedPreferences("iris_browser", Context.MODE_PRIVATE) }
+    var engine by remember { mutableStateOf(prefs.getString("engine", "DuckDuckGo") ?: "DuckDuckGo") }
+    var showMore by remember { mutableStateOf(false) }
+    var showList by remember { mutableStateOf<String?>(null) }
+    var findText by remember { mutableStateOf<String?>(null) }
+    var desktopMode by remember { mutableStateOf(prefs.getBoolean("desktop", false)) }
+    fun saveList(key: String, item: String) {
+        val cur = (prefs.getString(key, "") ?: "").split("\n").filter { it.isNotBlank() }.toMutableList()
+        cur.remove(item); cur.add(0, item)
+        prefs.edit().putString(key, cur.take(100).joinToString("\n")).apply()
+    }
+    fun readList(key: String) = (prefs.getString(key, "") ?: "").split("\n").filter { it.isNotBlank() }
 
     fun activeTab(): BrowserTab? = tabs.getOrNull(activeIndex)
 
@@ -199,6 +227,10 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
         addressText = displayUrl(tab.url)
     }
 
+    androidx.compose.runtime.LaunchedEffect(tab?.url) {
+        val u = tab?.url.orEmpty()
+        if (u.startsWith("http")) saveList("history", u)
+    }
     BackHandler {
         val view = activeTab()?.webView
         if (view != null && view.canGoBack()) {
@@ -372,7 +404,7 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
                         ),
                         keyboardActions = KeyboardActions(
                             onGo = {
-                                val target = normalizeUrl(addressText)
+                                val target = normalizeUrl(addressText, engine)
                                 addressFocused = false
                                 if (target.isNotBlank()) {
                                     tab?.webView?.loadUrl(target)
@@ -418,7 +450,112 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
                 if (tab.url.isBlank() || tab.url == HOME_URL) {
                     BrowserStartPage(
                         onOpen = { url -> tab.webView?.loadUrl(url) },
+                        engine = engine,
                     )
+                }
+            }
+            // ── Browser dock (v37): always visible, every page ──────
+            BrowserDock(
+                currentUrl = tab?.url.orEmpty(),
+                engine = engine,
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                onOpen = { url -> tab?.webView?.loadUrl(url) },
+                onMore = { showMore = true },
+            )
+            if (showMore) {
+                BrowserMoreSheet(
+                    engine = engine,
+                    desktopMode = desktopMode,
+                    onDismiss = { showMore = false },
+                    onEngine = { e ->
+                        engine = e
+                        prefs.edit().putString("engine", e).apply()
+                    },
+                    onAction = { action ->
+                        showMore = false
+                        when (action) {
+                            "bookmark" -> tab?.url?.takeIf { it.startsWith("http") }
+                                ?.let { saveList("bookmarks", it) }
+                            "bookmarks" -> showList = "bookmarks"
+                            "history" -> showList = "history"
+                            "find" -> findText = ""
+                            "share" -> tab?.url?.takeIf { it.startsWith("http") }?.let { u ->
+                                context.startActivity(
+                                    Intent.createChooser(
+                                        Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, u)
+                                        },
+                                        "Share page",
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                            "downloads" -> runCatching {
+                                context.startActivity(
+                                    Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                            "desktop" -> {
+                                desktopMode = !desktopMode
+                                prefs.edit().putBoolean("desktop", desktopMode).apply()
+                                tab?.webView?.let { w ->
+                                    w.settings.userAgentString = if (desktopMode) {
+                                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36 IrisBrowser/37"
+                                    } else {
+                                        WebSettings.getDefaultUserAgent(context) + " IrisBrowser/37"
+                                    }
+                                    w.reload()
+                                }
+                            }
+                            "reader" -> tab?.webView?.evaluateJavascript(
+                                "(function(){var t=document.body.innerText;document.body.innerHTML='<div style=\"max-width:680px;margin:24px auto;padding:16px;font:18px/1.7 sans-serif;color:#111\"><h2>'+document.title+'</h2><pre style=\"white-space:pre-wrap;font:inherit\">'+t.replace(/</g,'&lt;')+'</pre></div>';})()",
+                                null,
+                            )
+                            "clear" -> {
+                                prefs.edit().remove("history").apply()
+                                CookieManager.getInstance().removeAllCookies(null)
+                                tab?.webView?.clearCache(true)
+                                tab?.webView?.clearHistory()
+                            }
+                        }
+                    },
+                )
+            }
+            showList?.let { kind ->
+                BrowserListSheet(
+                    title = if (kind == "bookmarks") "Bookmarks" else "History",
+                    items = readList(kind),
+                    onDismiss = { showList = null },
+                    onOpen = { u -> showList = null; tab?.webView?.loadUrl(u) },
+                )
+            }
+            findText?.let { q ->
+                Row(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = 92.dp, start = 16.dp, end = 16.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF16213D))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BasicTextField(
+                        value = q,
+                        onValueChange = { findText = it; tab?.webView?.findAllAsync(it) },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                        cursorBrush = SolidColor(Color(0xFF3FA9F5)),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("Next", color = Color(0xFF7FC4FF), fontSize = 13.sp,
+                        modifier = Modifier.clickable { tab?.webView?.findNext(true) }
+                            .padding(6.dp))
+                    Text("Done", color = Color.White, fontSize = 13.sp,
+                        modifier = Modifier.clickable {
+                            tab?.webView?.clearMatches(); findText = null
+                        }.padding(6.dp))
                 }
             }
         }
@@ -426,7 +563,7 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
 }
 
 @Composable
-private fun BrowserStartPage(onOpen: (String) -> Unit) {
+private fun BrowserStartPage(onOpen: (String) -> Unit, engine: String = "DuckDuckGo") {
     Column(
         modifier = Modifier.fillMaxSize()
             .background(Color(0xFF0A0F1E))
@@ -443,16 +580,18 @@ private fun BrowserStartPage(onOpen: (String) -> Unit) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "Search above, or jump straight in.",
+            "Search above with $engine, or jump straight in.",
             style = MaterialTheme.typography.bodyMedium,
             color = Color(0xFF9FB3D9),
         )
         Spacer(Modifier.height(28.dp))
         val links = listOf(
+            "DuckDuckGo" to "https://duckduckgo.com",
             "Google" to "https://www.google.com",
             "YouTube" to "https://www.youtube.com",
             "Wikipedia" to "https://www.wikipedia.org",
             "News" to "https://news.google.com",
+            "Brave" to "https://search.brave.com",
         )
         links.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -618,7 +757,7 @@ private fun createWebView(context: Context, tab: BrowserTab): WebView {
 }
 
 /** Address-bar text → real URL (search when it is not a host). */
-internal fun normalizeUrl(raw: String): String {
+internal fun normalizeUrl(raw: String, engine: String = "DuckDuckGo"): String {
     val text = raw.trim()
     if (text.isBlank()) return ""
     if (text.startsWith("http://", true) || text.startsWith("https://", true)) {
@@ -629,9 +768,243 @@ internal fun normalizeUrl(raw: String): String {
     return if (looksLikeHost) {
         "https://$text"
     } else {
-        "https://www.google.com/search?q=" + URLEncoder.encode(text, "UTF-8")
+        searchUrl(engine, text)
     }
 }
 
 private fun displayUrl(url: String): String =
     if (url == HOME_URL) "" else url
+
+
+internal fun searchUrl(engine: String, query: String): String {
+    val q = URLEncoder.encode(query, "UTF-8")
+    return when (engine) {
+        "Google" -> "https://www.google.com/search?q=$q"
+        "Bing" -> "https://www.bing.com/search?q=$q"
+        "Brave" -> "https://search.brave.com/search?q=$q"
+        else -> "https://duckduckgo.com/?q=$q"
+    }
+}
+
+private data class DockItem(val label: String, val url: String, val icon: ImageVector, val match: String)
+
+@Composable
+private fun BrowserDock(
+    currentUrl: String,
+    engine: String,
+    modifier: Modifier = Modifier,
+    onOpen: (String) -> Unit,
+    onMore: () -> Unit,
+) {
+    val items = listOf(
+        DockItem("Duck", "https://duckduckgo.com", Icons.Outlined.Search, "duckduckgo.com"),
+        DockItem("Google", "https://www.google.com", Icons.Outlined.Public, "google.com"),
+        DockItem("YouTube", "https://www.youtube.com", Icons.Outlined.PlayArrow, "youtube.com"),
+        DockItem("Wiki", "https://www.wikipedia.org", Icons.Outlined.MenuBook, "wikipedia.org"),
+        DockItem("News", "https://news.google.com", Icons.Outlined.Newspaper, "news.google.com"),
+    )
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            // Frosted glass, NOT transparent (v37 fix): strong tint
+            // opacity so page text behind is never readable through
+            // the dock; specular edge + border like home dock Look 5.
+            // WebView surfaces cannot be backdrop-blurred in Compose,
+            // so opacity carries the frost.
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color(150, 170, 210).copy(alpha = 0.92f),
+                        Color(80, 100, 145).copy(alpha = 0.90f),
+                    ),
+                ),
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.55f), shape)
+            .padding(horizontal = 8.dp, vertical = 7.dp)
+            .animateContentSize(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items.forEach { item ->
+            val selected = currentUrl.contains(item.match) ||
+                (currentUrl.isBlank() && item.label == "Duck" && engine == "DuckDuckGo")
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        if (selected) Color.White.copy(alpha = 0.42f)
+                        else Color.Transparent,
+                    )
+                    .clickable { onOpen(item.url) }
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    item.icon,
+                    contentDescription = item.label,
+                    tint = Color(0xFF0B1526),
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    item.label,
+                    fontSize = 10.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = Color(0xFF0B1526),
+                    maxLines = 1,
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable { onMore() }
+                .padding(horizontal = 11.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                Icons.Outlined.MoreHoriz,
+                contentDescription = "More browser tools",
+                tint = Color(0xFF0B1526),
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                "More",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFF0B1526),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BrowserMoreSheet(
+    engine: String,
+    desktopMode: Boolean,
+    onDismiss: () -> Unit,
+    onEngine: (String) -> Unit,
+    onAction: (String) -> Unit,
+) {
+    Box(
+        modifier = Modifier.fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable { onDismiss() },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(Color(0xFF101A33))
+                .clickable(enabled = false) {}
+                .padding(20.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Text(
+                "Browser tools",
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Search engine (DuckDuckGo does not track you)",
+                color = Color(0xFF9FB3D9),
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("DuckDuckGo", "Google", "Bing", "Brave").forEach { e ->
+                    val sel = e == engine
+                    Text(
+                        e,
+                        color = if (sel) Color(0xFF0B1526) else Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (sel) Color(0xFF7FC4FF)
+                                else Color.White.copy(alpha = 0.10f),
+                            )
+                            .clickable { onEngine(e) }
+                            .padding(horizontal = 13.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            val actions = listOf(
+                Triple(Icons.Outlined.Bookmark, "Bookmark this page", "bookmark"),
+                Triple(Icons.Outlined.Bookmark, "Bookmarks", "bookmarks"),
+                Triple(Icons.Outlined.History, "History", "history"),
+                Triple(Icons.Outlined.Search, "Find in page", "find"),
+                Triple(Icons.Outlined.Article, "Reader mode", "reader"),
+                Triple(Icons.Outlined.Share, "Share page", "share"),
+                Triple(Icons.Outlined.Download, "Downloads", "downloads"),
+                Triple(
+                    Icons.Outlined.DesktopWindows,
+                    if (desktopMode) "Desktop mode: On" else "Desktop mode: Off",
+                    "desktop",
+                ),
+                Triple(Icons.Outlined.DeleteSweep, "Clear history, cookies & cache", "clear"),
+            )
+            actions.forEach { (icon, label, action) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onAction(action) }
+                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(icon, contentDescription = null, tint = Color(0xFF7FC4FF),
+                        modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Text(label, color = Color.White, fontSize = 15.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowserListSheet(
+    title: String,
+    items: List<String>,
+    onDismiss: () -> Unit,
+    onOpen: (String) -> Unit,
+) {
+    Box(
+        modifier = Modifier.fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable { onDismiss() },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(Color(0xFF101A33))
+                .clickable(enabled = false) {}
+                .padding(20.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Text(title, color = Color.White, fontSize = 17.sp,
+                fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            if (items.isEmpty()) {
+                Text("Nothing here yet.", color = Color(0xFF9FB3D9), fontSize = 14.sp)
+            }
+            items.forEach { u ->
+                Text(
+                    u,
+                    color = Color(0xFFD7E6FF),
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { onOpen(u) }
+                        .padding(vertical = 11.dp),
+                )
+            }
+        }
+    }
+}
