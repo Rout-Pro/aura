@@ -147,6 +147,11 @@ object NaturalCommandExecutor {
         // Feature questions/commands first ("tumhare andar kya-kya hai",
         // "Edge Light kya hai", "use on kar do") — answered from the real
         // feature registry, never invented by a model.
+        // v36 HUD command core: stocks, briefing, calendar, YouTube,
+        // Gmail status, meeting notes, HUD Core theme, Voice Guardian.
+        // Tight patterns only — ordinary chat falls through unchanged.
+        com.aura.aura_ui.hud.HudCommands.tryHandle(context, goal)
+            ?.let { return it }
         com.aura.aura_ui.agent.features.FeatureCommands.tryHandle(context, goal)
             ?.let { return it }
         return when (val parse = NaturalCommandParser.parse(goal)) {
