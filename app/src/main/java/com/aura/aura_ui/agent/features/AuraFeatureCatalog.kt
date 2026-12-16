@@ -716,6 +716,80 @@ object AuraFeatureCatalog {
             "Agent tab → Background Jobs. Bolo \"background jobs kholo\" to main Iris saamne le aaungi, screen Agent tab se hi khulti hai — voice se seedha nahi khulti.",
             FeatureEnable.INFO_ONLY,
         ),
+        AuraFeature(
+            "hud_command_center", "HUD Command Center",
+            listOf(
+                "hud command center", "command core", "hud center",
+                "sab kuch ek jagah",
+            ),
+            "Ek saaf professional page jahan sab command-core cheezein asal status ke saath hain: live HUD Core Orb, multi-agent status, capabilities ki list (LIVE ya NOT CONFIGURED, tap karke chalao), daily briefing, stocks aur watchlist, calendar, YouTube, Gmail status, meeting notes, Iris ke kaam tasks, long-term memory ke saved facts, Voice Guardian aur wake word. Jo configured nahi hai woh saaf NOT CONFIGURED likha hai, nakli data kahin nahi.",
+            "Agent → Command Center → HUD Command Center, ya bolo \"command center kholo\".",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "hud_core_orb", "HUD Core Orb",
+            listOf("hud core orb", "orange core orb", "command orb"),
+            "Naya Orb theme: beech mein chamakta orange core, ulta-seedha ghoomte neele aur orange dashed rings, tick dial aur neeche grid floor glow. Sunne par hara accent, sochne par rings tez, bolne par core awaaz ke saath pulse karta hai. Original Canvas design hai, kisi film/brand ki copy nahi.",
+            "Agent → Character & Wallpaper → Orb theme → HUD Core, ya bolo \"HUD Core on karo\".",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "stocks", "Stocks & Watchlist",
+            listOf(
+                "stock rate", "share price", "stock report", "watchlist",
+                "market rate",
+            ),
+            "Asal delayed stock quotes bina kisi key ke — NVDA, Apple, Reliance, TCS, Nifty, Sensex, Bitcoin, sona sab. Watchlist mein add/remove karo, do stock compare karo, poora stock report suno. Data source jawab na de to main saaf bolti hoon, purana rate taaza kehkar kabhi nahi.",
+            "Bolo \"NVDA ka rate\", \"Reliance share price\", \"stock report batao\" ya HUD Command Center → Stocks.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "daily_briefing", "Daily Briefing",
+            listOf(
+                "daily briefing", "morning digest", "subah ki briefing",
+                "aaj ka digest",
+            ),
+            "Roz ki briefing asal sources se: tareekh, battery, calendar ke aaj ke events (permission ho to), mausam (tumhari OpenWeather key + city ho to, warna NOT CONFIGURED), taaza Google News headlines, watchlist ke rate, baaki kaam aur notes. Neural awaaz mein sunati hoon, phone ki robotic awaaz kabhi nahi.",
+            "Bolo \"daily briefing sunao\" ya HUD Command Center mein core par tap karo.",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "meeting_notes", "Meeting Notes",
+            listOf(
+                "meeting notes", "meeting record", "meeting ki notes",
+                "meeting summary",
+            ),
+            "Tum start karte ho, laal REC nishan poore samay dikhta hai — chhupkar kuch record nahi hota. Live transcript banta hai, phone allow kare to audio file bhi. Brain key ho to summary + action items ban jate hain; bina key ke transcript-only save hota hai, saaf label ke saath. Notes phone par rehte hain, share tum khud karte ho.",
+            "HUD Command Center → Meeting Notes → Start meeting, ya bolo \"meeting notes kholo\".",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "youtube_hub", "YouTube Hub",
+            listOf(
+                "youtube stats", "channel stats", "subscribers kitne",
+                "youtube kholo",
+            ),
+            "Awaaz se YouTube kholo, search karo, video chalao. Apni YouTube Data API key + channel daalo to asal subscribers, views aur video count bhi bataungi aur seedha top video chalaungi. Bina key ke stats NOT CONFIGURED — nakli numbers kabhi nahi. Upload automate nahi hota: uske liye channel ka OAuth sign-in chahiye jo mere paas nahi hai.",
+            "Bolo \"YouTube par Free Fire short chalao\" ya \"channel ke subscribers batao\". Key: Settings → API Keys → Connected services.",
+            FeatureEnable.NOT_CONFIGURED,
+        ),
+        AuraFeature(
+            "calendar_awareness", "Calendar Awareness",
+            listOf(
+                "calendar batao", "aaj kya hai", "aaj ke events",
+                "mera schedule",
+            ),
+            "Permission do to main aaj ke asal calendar events padhti hoon, briefing mein meetings ginati hoon, aur awaaz se event add karti hoon — hamesha pehle tumse confirm karke. Bina permission ke main events invent nahi karti.",
+            "HUD Command Center → Calendar card se permission do, phir bolo \"aaj kya hai?\"",
+            FeatureEnable.INFO_ONLY,
+        ),
+        AuraFeature(
+            "gmail_summary", "Gmail Summary",
+            listOf("gmail summary", "email summary", "inbox batao"),
+            "Gmail abhi NOT CONFIGURED hai — inbox padhne ke liye Google account ka OAuth sign-in chahiye, jo Iris ke paas abhi nahi hai. Main nakli inbox kabhi nahi dikhaungi; HUD Command Center ke Gmail card mein guide hai aur Gmail app seedha khul jata hai.",
+            "HUD Command Center → Gmail card.",
+            FeatureEnable.NOT_CONFIGURED,
+        ),
     )
 
     fun byId(id: String): AuraFeature? = all.firstOrNull { it.id == id }
