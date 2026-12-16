@@ -278,7 +278,7 @@ fun Modifier.dockTintedGlass(
             onDrawBehind {
                 if (canBlur && backdrop != null) {
                     if (backdrop.renderEffect == null) {
-                        val radius = 34.dp.toPx()
+                        val radius = 28.dp.toPx()
                         backdrop.renderEffect =
                             BlurEffect(radius, radius, TileMode.Clamp)
                         backdrop.colorFilter = ColorFilter.colorMatrix(
