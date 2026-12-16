@@ -50,14 +50,14 @@ enum class FlowBarState { IDLE, LISTENING, THINKING, SPEAKING, ACTING }
 /** Pure state → colours, split out for unit tests. */
 internal fun flowColors(state: FlowBarState): Pair<Color, Color> = when (state) {
     // Idle / speaking: the reference's blue → cyan flow.
-    FlowBarState.IDLE -> Color(0xFF2E7CF6) to Color(0xFF53E0FF)
-    FlowBarState.SPEAKING -> Color(0xFF2E7CF6) to Color(0xFF53E0FF)
+    FlowBarState.IDLE -> Color(0xFF10B981) to Color(0xFF34D399)
+    FlowBarState.SPEAKING -> Color(0xFF2DD4BF) to Color(0xFF99F6E4)
     // Listening: green-cyan, matching Iris's listening green.
-    FlowBarState.LISTENING -> Color(0xFF1FD67A) to Color(0xFF53FFD8)
+    FlowBarState.LISTENING -> Color(52, 255, 170) to Color(0xFF10B981)
     // Thinking: violet → pink.
-    FlowBarState.THINKING -> Color(0xFF8B5CF6) to Color(0xFFFF6BD5)
+    FlowBarState.THINKING -> Color(0xFFF59E0B) to Color(0xFFFCD34D)
     // Acting on the phone: deeper blue.
-    FlowBarState.ACTING -> Color(0xFF2563EB) to Color(0xFF38BDF8)
+    FlowBarState.ACTING -> Color(0xFF34D399) to Color(0xFF10B981)
 }
 
 /**
