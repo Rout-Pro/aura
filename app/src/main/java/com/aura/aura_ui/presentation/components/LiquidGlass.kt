@@ -156,6 +156,15 @@ object LiquidGlass {
      * and the wordmark row sit on one calm frosted layer, easing off at the
      * bottom edge where it meets the scrolling content.
      */
+    // v39 home dock — Look 10 "Clear Ice Rim" (Gyan's pick): ice tint
+    // rgba(214,232,238) raised from the preview's .76 to .88/.86 alpha
+    // with 38dp backdrop blur, so scrolling text behind stays unreadable
+    // (frosted, never transparent — the v37 lesson).
+    val HomeDockIceTop: Color = Color(214, 232, 238).copy(alpha = 0.88f)
+    val HomeDockIceBottom: Color = Color(196, 222, 232).copy(alpha = 0.86f)
+    val HomeDockIcon: Color = Color(0xFF2F454F)
+    val HomeDockSelectedBg: Color = Color(0xFF17333F)
+    val HomeDockSelectedFg: Color = Color(0xFFEAF6FA)
     val HeaderTop: Color = Color(0xFF141419).copy(alpha = 0.94f)
     val HeaderBottom: Color = Color(0xFF0C0C10).copy(alpha = 0.90f)
     val headerBrush: Brush = Brush.verticalGradient(
@@ -196,20 +205,22 @@ fun Modifier.frostedGlass(shape: Shape = LiquidGlass.ShapePill): Modifier = this
 
 
 /**
- * v32 dock material — Look 5 "Tinted Glow" (Gyan's pick from the 5-look
- * preview, 2026-12-15): translucent blue-grey tinted glass
- * (linear 155deg rgba(168,188,226,.26) -> rgba(120,140,180,.16)),
- * 1px border rgba(255,255,255,.42), specular top edge 1.5px white .75,
- * inner bottom white .10, soft glow rgba(150,180,240,.28).
+ * v39 dock material — Look 10 "Clear Ice Rim" (Gyan's pick from the
+ * 10-look preview, 2026-12-16): ice tint rgba(214,232,238) at .88/.86
+ * alpha (preview .76 raised so behind-text stays unreadable), 1px
+ * border rgba(255,255,255,.9), chamakti specular rim (1.5px white),
+ * ice glow rgba(150,210,230,.28) + outer ring rgba(190,228,240,.18).
+ * Split Liquid Island shape and Settings circle share this material.
  *
  * Real backdrop blur, bounded to the dock island only: the shell records
  * the NavHost content into [backdrop] (display list; the content itself
  * still draws directly and opaquely — no translucent full-screen layer,
  * which is what ghosted in v24) and each island draws that layer back
- * clipped to its pill, offset to its own position, with a 22dp blur +
+ * clipped to its pill, offset to its own position, with a 38dp blur +
  * 165% saturation RenderEffect (preview values). Only the pill-sized
- * clip is composited. Android < 12 has no RenderEffect: there the tint
- * deepens into a frosted material instead of sharp see-through text.
+ * clip is composited, so scrolling stays lag/ghosting-free. Android
+ * < 12 has no RenderEffect: there the ice tint deepens to .95 alpha
+ * instead of sharp see-through text.
  */
 @Composable
 fun Modifier.dockTintedGlass(
@@ -225,28 +236,26 @@ fun Modifier.dockTintedGlass(
             elevation = 18.dp,
             shape = shape,
             clip = false,
-            ambientColor = Color(0x6696B4F0),
-            spotColor = Color(0x6696B4F0),
+            ambientColor = Color(150, 210, 230).copy(alpha = 0.28f),
+            spotColor = Color(150, 210, 230).copy(alpha = 0.28f),
         )
         .clip(shape)
         .drawWithCache {
             val tintBrush = Brush.linearGradient(
                 colors = if (canBlur) {
-                    // v33: preview tint alone read near-black over the
-                    // app's black background on device (preview had
-                    // colourful tiles behind the dock). Brighter tint
-                    // + sheen below so it reads as glass everywhere,
-                    // while blurred content still shows through.
+                    // Clear Ice: light ice glass over the dark app —
+                    // alpha high enough that blurred text behind is a
+                    // soft hint only, never readable glyphs.
                     listOf(
-                        Color(150, 170, 210).copy(alpha = 0.86f),
-                        Color(96, 116, 160).copy(alpha = 0.80f),
+                        LiquidGlass.HomeDockIceTop,
+                        LiquidGlass.HomeDockIceBottom,
                     )
                 } else {
-                    // Pre-Android-12 fallback: deeper frosted tint so
-                    // content behind never reads as sharp text.
+                    // Pre-Android-12 fallback: same ice, deeper alpha
+                    // so content behind never reads as sharp text.
                     listOf(
-                        Color(90, 108, 150).copy(alpha = 0.94f),
-                        Color(52, 66, 102).copy(alpha = 0.92f),
+                        Color(214, 232, 238).copy(alpha = 0.95f),
+                        Color(196, 222, 232).copy(alpha = 0.94f),
                     )
                 },
                 start = GeoOffset(0f, 0f),
@@ -278,11 +287,11 @@ fun Modifier.dockTintedGlass(
             onDrawBehind {
                 if (canBlur && backdrop != null) {
                     if (backdrop.renderEffect == null) {
-                        val radius = 28.dp.toPx()
+                        val radius = 38.dp.toPx()
                         backdrop.renderEffect =
                             BlurEffect(radius, radius, TileMode.Clamp)
                         backdrop.colorFilter = ColorFilter.colorMatrix(
-                            ColorMatrix().apply { setToSaturation(1.15f) },
+                            ColorMatrix().apply { setToSaturation(1.65f) },
                         )
                     }
                     val origin = backdropOrigin()
@@ -298,16 +307,16 @@ fun Modifier.dockTintedGlass(
                 drawRect(brush = tintBrush)
                 drawRect(brush = topSheen)
                 drawRect(brush = bottomSheen)
-                // Specular top edge (chamakti kinari): 1.5px white .75.
+                // Chamakti rim: bright specular top edge, white .95.
                 drawLine(
-                    color = Color.White.copy(alpha = 0.75f),
+                    color = Color.White.copy(alpha = 0.95f),
                     start = GeoOffset(size.height / 2f, 0.75.dp.toPx()),
                     end = GeoOffset(size.width - size.height / 2f, 0.75.dp.toPx()),
                     strokeWidth = 1.5.dp.toPx(),
                 )
             }
         }
-        .border(1.dp, Color.White.copy(alpha = 0.58f), shape)
+        .border(1.dp, Color.White.copy(alpha = 0.90f), shape)
 }
 
 /**
@@ -451,10 +460,11 @@ fun Modifier.liquidGlass(
     .border(1.dp, if (strong) LiquidGlass.Stroke else LiquidGlass.StrokeSoft, shape)
 
 /**
- * The ambient backdrop every glass screen sits on: near-black canvas with
- * very faint purple / teal / orange / pink glows (preview blobs b1–b4).
- * Static radial gradients — drawn once, never animated — so the glass
- * above it looks frosted without any blur pass or frame cost.
+ * The ambient backdrop every glass screen sits on (v39 professional
+ * finish): a calm charcoal gradient with one faint ice glow top-right
+ * and one faint emerald glow bottom-left — no rainbow blobs, nothing
+ * competing with the content. Static cached gradients, drawn once,
+ * never animated, so there is no blur pass or per-frame cost.
  */
 @Composable
 fun AuraAmbientBackground(modifier: Modifier = Modifier) {
@@ -473,27 +483,28 @@ fun Modifier.ambientGlow(): Modifier = this
                 center = center,
                 radius = radius,
             )
-        // Purple, top-left (preview b1, violet at ~16%).
-        val purpleCenter = Offset(size.width * 0.16f, -size.height * 0.04f)
-        val purpleRadius = size.width * 0.72f
-        val purpleBrush = glowBrush(purpleCenter, purpleRadius, Color(0x297A6CFF))
-        // Teal, right edge (preview b2, ~10%).
-        val tealCenter = Offset(size.width * 1.04f, size.height * 0.32f)
-        val tealRadius = size.width * 0.58f
-        val tealBrush = glowBrush(tealCenter, tealRadius, Color(0x1A37E0C8))
-        // Orange, bottom (preview b3, ~8%).
-        val orangeCenter = Offset(size.width * 0.44f, size.height * 1.08f)
-        val orangeRadius = size.width * 0.78f
-        val orangeBrush = glowBrush(orangeCenter, orangeRadius, Color(0x14FF8C3C))
-        // Pink, left edge (preview b4, ~7%).
-        val pinkCenter = Offset(-size.width * 0.10f, size.height * 0.58f)
-        val pinkRadius = size.width * 0.46f
-        val pinkBrush = glowBrush(pinkCenter, pinkRadius, Color(0x12FF6BC0))
+        // Clean vertical depth: charcoal top easing to near-black.
+        val baseBrush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF0C1216), Color(0xFF070A0C), Color(0xFF050708)),
+        )
+        // Faint ice glow, top-right (matches the Clear Ice dock).
+        val iceCenter = Offset(size.width * 0.92f, -size.height * 0.06f)
+        val iceRadius = size.width * 0.78f
+        val iceBrush = glowBrush(
+            iceCenter, iceRadius, Color(150, 210, 230).copy(alpha = 0.10f),
+        )
+        // Faint emerald glow, bottom-left (matches Plasma Core).
+        val emeraldCenter = Offset(-size.width * 0.08f, size.height * 1.04f)
+        val emeraldRadius = size.width * 0.72f
+        val emeraldBrush = glowBrush(
+            emeraldCenter, emeraldRadius, Color(16, 185, 129).copy(alpha = 0.07f),
+        )
         onDrawBehind {
-            drawCircle(brush = purpleBrush, radius = purpleRadius, center = purpleCenter)
-            drawCircle(brush = tealBrush, radius = tealRadius, center = tealCenter)
-            drawCircle(brush = orangeBrush, radius = orangeRadius, center = orangeCenter)
-            drawCircle(brush = pinkBrush, radius = pinkRadius, center = pinkCenter)
+            drawRect(brush = baseBrush)
+            drawCircle(brush = iceBrush, radius = iceRadius, center = iceCenter)
+            drawCircle(
+                brush = emeraldBrush, radius = emeraldRadius, center = emeraldCenter,
+            )
         }
     }
 
