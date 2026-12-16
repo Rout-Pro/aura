@@ -51,10 +51,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -63,7 +60,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -87,10 +83,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.aura.aura_ui.data.preferences.BrowserLaunchAction
-import com.aura.aura_ui.data.preferences.BrowserQuickLaunchStore
 import com.aura.aura_ui.data.preferences.RecentCommand
-import com.aura.aura_ui.data.preferences.browserLaunchAction
 import com.aura.aura_ui.data.preferences.RecentCommandTime
 import com.aura.aura_ui.data.preferences.RecentCommandsStore
 import com.aura.aura_ui.presentation.components.AiDisclaimer
@@ -303,22 +296,12 @@ fun AuraHomeScreen(
     val orbGuard = rememberTapGuard()
     remember(context) { RecentCommandsStore.hydrate(context) }
     val recentCommands by RecentCommandsStore.commands.collectAsStateWithLifecycle()
-    // Iris Browser sheet + its Quick Launch toggle. The toggle's only
-    // effect is this routing: ON opens the browser straight from the
-    // pill, OFF shows the sheet first. Long-pressing the pill always
-    // opens the sheet, so the toggle can be turned back off.
-    remember(context) { BrowserQuickLaunchStore.hydrate(context) }
-    val browserQuickLaunch by BrowserQuickLaunchStore.enabled.collectAsStateWithLifecycle()
-    var showBrowserSheet by rememberSaveable { mutableStateOf(false) } // rotation keeps the sheet
+    // v36: the Browser button opens the FULL-SCREEN Iris Browser page
+    // directly — no floating sheet in between (user's explicit order).
     // v26: tapping the IRIS brand pill (or +) opens the full Chat Hub
     // page — chat, photo, files, voice note and video edit in one place.
     // (v25's small profile/chat sheets are replaced by that page.)
-    val onBrowserPillTap = {
-        when (browserLaunchAction(browserQuickLaunch)) {
-            BrowserLaunchAction.OPEN_DIRECTLY -> onOpenBrowser()
-            BrowserLaunchAction.SHOW_SHEET -> showBrowserSheet = true
-        }
-    }
+    val onBrowserPillTap = { onOpenBrowser() }
 
     // Status-bar inset: the app is edge-to-edge (MainActivity), and Home is
     // the one tab that does not sit in AuraScreenScaffold — its frosted
@@ -448,6 +431,17 @@ fun AuraHomeScreen(
                                         }
                                     }
                                     if (orbTheme ==
+                                        com.aura.aura_ui.ui.theme.OrbTheme.HUD_CORE
+                                    ) {
+                                        // v36 HUD Core: command-core Orb,
+                                        // same tap, same sole voice control.
+                                        com.aura.aura_ui.hud.HudCoreOrb(
+                                            state = orbState,
+                                            level = audioLevelState,
+                                            onTap = onOrbTap,
+                                            size = orbSize * 1.18f,
+                                        )
+                                    } else if (orbTheme ==
                                         com.aura.aura_ui.ui.theme.OrbTheme.CHARACTER
                                     ) {
                                         // v20 default: Iris herself inside
@@ -475,7 +469,9 @@ fun AuraHomeScreen(
                                     // duplicate the character Orb, so it
                                     // only rides beside Classic/HUD.
                                     if (characterModeOn && orbTheme !=
-                                        com.aura.aura_ui.ui.theme.OrbTheme.CHARACTER
+                                        com.aura.aura_ui.ui.theme.OrbTheme.CHARACTER &&
+                                        orbTheme !=
+                                        com.aura.aura_ui.ui.theme.OrbTheme.HUD_CORE
                                     ) {
                                         com.aura.aura_ui.presence.character.IrisCharacter(
                                             persona = com.aura.aura_ui.data.preferences
@@ -641,7 +637,7 @@ fun AuraHomeScreen(
                     AuraBrowserButton(
                         cs = cs,
                         onClick = onBrowserPillTap,
-                        onLongClick = { showBrowserSheet = true },
+                        onLongClick = onBrowserPillTap,
                     )
                     CircleIconButton(
                         icon = Icons.Outlined.Add,
@@ -674,112 +670,10 @@ fun AuraHomeScreen(
                 }
             }
         }
-        if (showBrowserSheet) {
-            IrisBrowserSheet(
-                cs = cs,
-                quickLaunch = browserQuickLaunch,
-                onQuickLaunchChange = { BrowserQuickLaunchStore.setEnabled(context, it) },
-                onLaunch = {
-                    showBrowserSheet = false
-                    onOpenBrowser()
-                },
-                onDismiss = { showBrowserSheet = false },
-            )
-        }
     }
 }
 
-/**
- * Iris Browser bottom sheet: what the browser is, the Quick Launch
- * toggle, and the Launch button that opens the real WebView browser
- * (MainActivity.openAuraBrowser via [onLaunch]). Quick Launch ON skips
- * this sheet on future Browser-pill taps — that skip is its entire
- * effect, and the copy says so. Nothing is kept warm in the background.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun IrisBrowserSheet(
-    cs: CapsuleScheme,
-    quickLaunch: Boolean,
-    onQuickLaunchChange: (Boolean) -> Unit,
-    onLaunch: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = LiquidGlass.Sheet,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 22.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                AuraWhiteLogo(size = 26.dp)
-                Text(
-                    text = "Iris Browser",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 21.sp,
-                    ),
-                    color = cs.ink,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Iris's built-in browser. Pages open inside Iris, " +
-                    "and Iris can read and act on them when you ask.",
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
-                color = cs.sub,
-            )
-            Spacer(Modifier.height(18.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Quick Launch",
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
-                        ),
-                        color = cs.ink,
-                    )
-                    Text(
-                        text = "Skip this sheet and open the browser straight " +
-                            "from the Browser button. Long-press the Browser " +
-                            "button to change this later.",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                        color = cs.sub,
-                    )
-                }
-                AuraSwitch(
-                    checked = quickLaunch,
-                    onCheckedChange = onQuickLaunchChange,
-                    showStateLabel = true,
-                )
-            }
-            Spacer(Modifier.height(20.dp))
-            GlassActionButton(
-                text = "Launch Browser",
-                onClick = onLaunch,
-                primary = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-/** Branded entry point for the visible Iris WebView browser. */
+/** Branded entry point for the full-screen Iris Browser page. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AuraBrowserButton(
