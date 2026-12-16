@@ -75,6 +75,8 @@ fun CommandCenterScreen(
     onOpenFileTools: () -> Unit = {},
     onOpenBackgroundJobs: () -> Unit = {},
     onOpenVideoEdit: () -> Unit = {},
+    // v36 HUD Command Center; optional so existing call sites stay valid.
+    onOpenHudCenter: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scheme = rememberMonoScheme()
@@ -136,6 +138,19 @@ fun CommandCenterScreen(
                         )
                     }
                 }
+            }
+        }
+
+        item { EcoSectionLabel("Command core") }
+        item {
+            MonoCardGroup(scheme) {
+                MonoRow(
+                    icon = Icons.Outlined.Hub,
+                    title = "HUD Command Center",
+                    subtitle = "Stocks, daily briefing, calendar, YouTube, " +
+                        "meeting notes, tasks, memory — live status",
+                    onClick = onOpenHudCenter,
+                )
             }
         }
 
