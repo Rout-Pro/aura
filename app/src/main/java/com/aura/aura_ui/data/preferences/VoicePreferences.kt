@@ -105,7 +105,7 @@ object VoicePreferences {
      * (Settings shows the saved copy), so without a version an upgraded character would never
      * reach existing installs until the user happened to move a slider.
      */
-    private const val PERSONA_PROMPT_VERSION = 6 // v23: Ruby natural andaaz + R2 cue
+    private const val PERSONA_PROMPT_VERSION = 7 // v40: Emotion Pad tone dial
     // Owned by VoiceSettingsScreen / CompanionConfig; written here only to keep engines in sync.
     private const val KEY_SELECTED_VOICE = "selected_voice_id"
     private const val KEY_GEMINI_VOICE = "gemini_live_voice"
@@ -361,7 +361,8 @@ object VoicePreferences {
         return Persona.modeInstruction(
             mode, personaIntensity(context), style,
             assistantName = com.aura.aura_ui.personal.AssistantIdentity.current(context),
-        ) + address
+        ) + address + "\n" +
+            com.aura.aura_ui.irisos.EmotionPadPrefs.current(context).promptLine()
     }
 
     /** Same untrusted-name guard as Persona: letters/spaces only, short, few words. */
