@@ -212,7 +212,8 @@ private fun IrisBrowserScreen(startUrl: String?, onClose: () -> Unit) {
         runCatching {
             val arr = JSONArray()
             tabs.forEach { t ->
-                t.webView?.let { t.scrollY = it.scrollY }
+                // Only loaded tabs report scroll; restored lazy tabs keep theirs.
+                if (t.loaded) t.webView?.let { t.scrollY = it.scrollY }
                 arr.put(JSONObject().apply {
                     put("url", t.url)
                     put("title", t.title)
