@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.aura.aura_ui.presentation.components.OrbReaction
@@ -54,6 +55,10 @@ fun OrbReactionsScreen(onBack: () -> Unit) {
         mutableStateOf<Map<ReactionKind, ReactionMediaAssignment>>(emptyMap())
     }
     var pendingKind by remember { mutableStateOf<ReactionKind?>(null) }
+    var pendingIsPhoto by remember { mutableStateOf(true) }
+    var preview by remember {
+        mutableStateOf<Pair<ReactionKind, ReactionMediaStore.PreparedPhoto>?>(null)
+    }
     var removeBg by remember { mutableStateOf(true) }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -71,10 +76,24 @@ fun OrbReactionsScreen(onBack: () -> Unit) {
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         val kind = pendingKind
+        val isPhoto = pendingIsPhoto
         pendingKind = null
         if (uri == null || kind == null) return@rememberLauncherForActivityResult
         busy = true
         scope.launch {
+            if (isPhoto) {
+                // v36: auto-fit first (face/subject detection, whole
+                // subject inside the circle), preview, then save.
+                val prepared = ReactionMediaStore.preparePhoto(context, uri, removeBg)
+                busy = false
+                prepared.fold(
+                    onSuccess = { preview = kind to it },
+                    onFailure = { e ->
+                        status = "Nahi laga: ${e.message ?: "file ki dikkat"}"
+                    },
+                )
+                return@launch
+            }
             val result = ReactionMediaStore.import(context, kind, uri, removeBg)
             busy = false
             status = result.fold(
@@ -165,7 +184,10 @@ fun OrbReactionsScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     EcoBody(
                         "Har reaction par Assign Photo ya Assign Video dabao aur apni " +
-                            "gallery se file chuno. Photo ka background phone par hi " +
+                            "gallery se file chuno. Photo khud Orb ke andar fit ho jati hai " +
+                            "(face/subject pehchankar, poora subject circle ke andar, " +
+                            "sir nahi katega) aur save se pehle preview dikhta hai jahan " +
+                            "zoom/pan khud bhi badal sakte ho. Photo ka background phone par hi " +
                             "hataya jata hai (saade/plain background par sabse saaf), " +
                             "photo Orb mein sthir dikhti hai — hilti nahi. Video bina " +
                             "awaaz loop chalta hai. Jo reaction khaali hai, usmein " +
@@ -361,10 +383,12 @@ fun OrbReactionsScreen(onBack: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         EcoButton("Assign Photo") {
                             pendingKind = kind
+                            pendingIsPhoto = true
                             picker.launch(arrayOf("image/*"))
                         }
                         EcoButton("Assign Video") {
                             pendingKind = kind
+                            pendingIsPhoto = false
                             picker.launch(arrayOf("video/*"))
                         }
                     }
@@ -473,5 +497,107 @@ fun OrbReactionsScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(8.dp))
         }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+
+    // v36 photo preview: auto-fitted circle preview + manual zoom/pan,
+    // saved only when the user taps Save.
+    preview?.let { (kind, prepared) ->
+        var zoom by remember(kind) { mutableStateOf(1f) }
+        var panX by remember(kind) { mutableStateOf(0f) }
+        var panY by remember(kind) { mutableStateOf(0f) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { preview = null },
+            title = { EcoTitle("${reactionLabel(kind)} — photo preview") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier
+                            .width(190.dp)
+                            .height(190.dp)
+                            .androidx.compose.ui.draw.clip(
+                                androidx.compose.foundation.shape.CircleShape,
+                            )
+                            .androidx.compose.foundation.background(
+                                androidx.compose.ui.graphics.Color(0xFF10131E),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.foundation.Image(
+                            bitmap = prepared.bitmap.asImageBitmap(),
+                            contentDescription = "Orb photo preview",
+                            contentScale =
+                                androidx.compose.ui.layout.ContentScale.Fit,
+                            modifier = Modifier
+                                .width(190.dp)
+                                .height(190.dp)
+                                .androidx.compose.ui.graphics.graphicsLayer {
+                                    scaleX = zoom
+                                    scaleY = zoom
+                                    translationX = panX * 190f * 0.35f
+                                    translationY = panY * 190f * 0.35f
+                                },
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    EcoBody(
+                        when {
+                            prepared.faceFound && prepared.bgRemoved ->
+                                "Face pehchana, background hata, poora subject " +
+                                    "circle ke andar fit hai."
+                            prepared.faceFound ->
+                                "Face pehchana, poora subject circle ke " +
+                                    "andar fit hai."
+                            prepared.subjectFound ->
+                                "Subject pehchankar fit kiya — poora " +
+                                    "circle ke andar hai."
+                            else ->
+                                "Poori photo circle ke andar fit ki hai."
+                        },
+                        dim = true,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    EcoBody("Zoom", dim = true)
+                    Slider(
+                        value = zoom,
+                        onValueChange = { zoom = it },
+                        valueRange = 0.5f..3f,
+                    )
+                    EcoBody("Left – Right", dim = true)
+                    Slider(
+                        value = panX,
+                        onValueChange = { panX = it },
+                        valueRange = -1f..1f,
+                    )
+                    EcoBody("Up – Down", dim = true)
+                    Slider(
+                        value = panY,
+                        onValueChange = { panY = it },
+                        valueRange = -1f..1f,
+                    )
+                }
+            },
+            confirmButton = {
+                EcoPrimaryButton("Save photo") {
+                    val toSave = preview
+                    preview = null
+                    if (toSave != null) {
+                        busy = true
+                        scope.launch {
+                            ReactionMediaStore.savePreparedPhoto(
+                                context, toSave.first, toSave.second,
+                                zoom, panX, panY,
+                            )
+                            busy = false
+                            status = "${reactionLabel(toSave.first)} — photo " +
+                                "lag gayi, Orb mein poori fit dikhegi."
+                            refresh()
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                EcoButton("Cancel") { preview = null }
+            },
+        )
     }
 }
