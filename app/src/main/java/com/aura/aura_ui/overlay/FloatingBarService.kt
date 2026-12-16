@@ -49,6 +49,7 @@ import com.aura.aura_ui.presentation.components.PodMode
 import com.aura.aura_ui.presentation.components.PodSfx
 import com.aura.aura_ui.presentation.components.PodVoicePhase
 import com.aura.aura_ui.presentation.components.podBarLabel
+import com.aura.aura_ui.presentation.components.podBarSubLabel
 import com.aura.aura_ui.presentation.components.podChipPrompt
 import com.aura.aura_ui.presentation.components.podGlowStrength
 import com.aura.aura_ui.presentation.components.podHeightDp
@@ -103,6 +104,8 @@ class FloatingBarService : Service() {
     private var toastText: TextView? = null
     private var orbView: PodOrbView? = null
     private var barLabel: TextView? = null
+    private var barSubLabel: TextView? = null
+    private var waveView: PodWaveView? = null
     private var plusBtn: ImageButton? = null
     private var videoBtn: ImageButton? = null
     private var micBtn: ImageButton? = null
@@ -177,11 +180,22 @@ class FloatingBarService : Service() {
             }
             orbView?.level = VoiceStatusRegistry.audioLevel.value
             barLabel?.text = podBarLabel(mode, phase(), muted)
+            barSubLabel?.text = podBarSubLabel(mode, phase(), muted)
+            waveView?.apply {
+                val showWave = mode == PodMode.VOICE && !muted &&
+                    phase() != PodVoicePhase.THINKING
+                visibility = if (showWave) View.VISIBLE else View.GONE
+                podPhase = phase()
+                fromColor = if (phase() == PodVoicePhase.SPEAKING) {
+                    Color.rgb(94, 234, 212)
+                } else {
+                    Color.rgb(52, 255, 170)
+                }
+                toColor = fromColor
+                midColor = null
+            }
             micSlash?.visibility = if (muted) View.VISIBLE else View.GONE
-            micBtn?.background = circleBg(
-                if (muted) Color.rgb(71, 85, 79) else stateColor(state),
-                Color.argb(120, 217, 255, 236),
-            )
+            micBtn?.background = micBg(muted)
             micRing?.apply {
                 ringColor = stateColor(state)
                 level = VoiceStatusRegistry.audioLevel.value
@@ -235,13 +249,36 @@ class FloatingBarService : Service() {
     private fun stateColor(state: PodLiveState): Int = when (state) {
         // Plasma Core idle is emerald (preview orb #10B981), not blue.
         PodLiveState.IDLE -> Color.rgb(16, 185, 129)
-        PodLiveState.LISTENING -> Color.rgb(0, 213, 232)
-        PodLiveState.THINKING -> Color.rgb(217, 70, 239)
-        PodLiveState.SPEAKING -> Color.rgb(245, 158, 11)
+        PodLiveState.LISTENING -> Color.rgb(52, 255, 170)
+        PodLiveState.THINKING -> Color.rgb(245, 158, 11)
+        PodLiveState.SPEAKING -> Color.rgb(45, 212, 191)
         PodLiveState.PAUSE -> Color.rgb(229, 231, 235)
         PodLiveState.SCREEN -> Color.rgb(34, 197, 94)
         PodLiveState.CAMERA -> Color.rgb(244, 63, 94)
     }
+
+    /** Plasma Core mic: radial #34D399 → #10B981 → #0B8A63 (grey muted). */
+    private fun micBg(muted: Boolean): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (muted) {
+                intArrayOf(
+                    Color.rgb(107, 122, 114), Color.rgb(71, 85, 79),
+                    Color.rgb(46, 58, 53),
+                )
+            } else {
+                intArrayOf(
+                    Color.rgb(52, 211, 153), Color.rgb(16, 185, 129),
+                    Color.rgb(11, 138, 99),
+                )
+            },
+        ).apply {
+            shape = GradientDrawable.OVAL
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            gradientRadius = dp(30).toFloat()
+            setGradientCenter(0.32f, 0.28f)
+            setStroke(dp(1), Color.argb(89, 52, 255, 170))
+        }
 
     private fun circleBg(color: Int, stroke: Int = Color.TRANSPARENT): GradientDrawable =
         GradientDrawable().apply {
@@ -366,7 +403,7 @@ class FloatingBarService : Service() {
         }
         toastView?.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_check)
-            setColorFilter(Color.rgb(0, 213, 232))
+            setColorFilter(Color.rgb(52, 255, 170))
             layoutParams = LinearLayout.LayoutParams(dp(15), dp(15))
         })
         toastText = TextView(this).apply {
@@ -395,7 +432,7 @@ class FloatingBarService : Service() {
         // Minimized restore orb (64dp, hidden until X on the compact bar).
         orbView = PodOrbView(this).apply {
             visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54)).apply {
                 gravity = Gravity.END
             }
             setOnClickListener { setMode(PodMode.COMPACT) }
@@ -404,7 +441,7 @@ class FloatingBarService : Service() {
 
         val pod = FlowPillView(this)
         podView = pod
-        pod.layoutParams = LinearLayout.LayoutParams(barWidthPx, dp(62))
+        pod.layoutParams = LinearLayout.LayoutParams(barWidthPx, dp(58))
 
         val podColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -422,51 +459,21 @@ class FloatingBarService : Service() {
         }
         podColumn.addView(contentBox)
 
-        // Persistent bottom bar: + · video · "Ask Iris..." · mic · X.
-        // Plasma Core spacing (preview: 56px bar, 6px padding/gaps):
-        // 60dp row inside the 62dp compact pill, nothing oversized.
+        // Persistent Plasma Core bar (preview dito, everywhere the
+        // floating voice bar appears): 58dp, 6dp padding — 44dp
+        // emerald mic (white vector icon) · title/sub · waveform ·
+        // + · video · X. Nothing oversized.
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), 0, dp(8), 0)
+            setPadding(dp(6), 0, dp(6), 0)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(60),
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(58),
             )
         }
-        plusBtn = iconButton(R.drawable.ic_add, "Add tools") {
-            setMode(if (mode == PodMode.TOOLS) PodMode.COMPACT else PodMode.TOOLS)
-        }
-        bar.addView(plusBtn)
-        videoBtn = iconButton(R.drawable.ic_videocam, "Camera Vision") {
-            setMode(if (mode == PodMode.CAMERA) PodMode.COMPACT else PodMode.CAMERA)
-        }
-        bar.addView(videoBtn)
-        barLabel = TextView(this).apply {
-            text = "Ask Iris..."
-            setTextColor(Color.rgb(217, 255, 236))
-            textSize = 15f
-            setTypeface(typeface, Typeface.BOLD)
-            letterSpacing = 0.01f
-            gravity = Gravity.CENTER_VERTICAL
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(dp(8), dp(12), dp(6), dp(12))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener {
-                setMode(
-                    when {
-                        mode == PodMode.ASK -> PodMode.COMPACT
-                        mode == PodMode.COMPACT &&
-                            phase() == PodVoicePhase.SPEAKING -> PodMode.VOICE
-                        else -> PodMode.ASK
-                    },
-                )
-            }
-        }
-        bar.addView(barLabel)
-        // Mic: 44dp emerald/state circle (preview orb size) with the new
-        // vector mic icon, a level-reactive listening ring behind it and
-        // the red mute slash overlay. 48dp wrap keeps the touch target.
+        // Mic: 44dp emerald circle with white vector icon, a
+        // level-reactive listening ring behind it and the red mute
+        // slash overlay. 48dp wrap keeps the touch target.
         val micWrap = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
         }
@@ -476,7 +483,7 @@ class FloatingBarService : Service() {
         micWrap.addView(micRing)
         micBtn = iconButton(
             R.drawable.ic_mic_plasma, "Live Voice",
-            sizeDp = 44, iconDp = 23, tint = false,
+            sizeDp = 44, iconDp = 21, tint = false,
         ) {
             if (mode == PodMode.VOICE) {
                 setMode(PodMode.COMPACT)
@@ -486,9 +493,7 @@ class FloatingBarService : Service() {
                 AuraOverlayService.showAndListen(this@FloatingBarService, "floating_pod")
             }
         }
-        micBtn?.background = circleBg(
-            Color.rgb(16, 185, 129), Color.argb(120, 217, 255, 236),
-        )
+        micBtn?.background = micBg(muted = false)
         micBtn?.layoutParams = FrameLayout.LayoutParams(
             dp(44), dp(44), Gravity.CENTER,
         )
@@ -505,7 +510,61 @@ class FloatingBarService : Service() {
         }
         micWrap.addView(micSlash)
         bar.addView(micWrap)
-        bar.addView(iconButton(R.drawable.ic_close, "Close") {
+        // Title + sub-label (preview .ask strong/small).
+        val labelColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(6), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f,
+            )
+            setOnClickListener {
+                setMode(
+                    when {
+                        mode == PodMode.ASK -> PodMode.COMPACT
+                        mode == PodMode.COMPACT &&
+                            phase() == PodVoicePhase.SPEAKING -> PodMode.VOICE
+                        else -> PodMode.ASK
+                    },
+                )
+            }
+        }
+        barLabel = TextView(this).apply {
+            text = "Ask Iris…"
+            setTextColor(Color.rgb(217, 255, 236)) // #D9FFEC
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        labelColumn.addView(barLabel)
+        barSubLabel = TextView(this).apply {
+            text = "Tap mic, or type here"
+            setTextColor(Color.argb(184, 217, 255, 236))
+            textSize = 10.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        labelColumn.addView(barSubLabel)
+        bar.addView(labelColumn)
+        // Waveform: 5 bars while listening/speaking (preview .wave).
+        waveView = PodWaveView(this).apply {
+            bars = 5
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(22))
+        }
+        bar.addView(waveView)
+        plusBtn = iconButton(R.drawable.ic_add, "Add tools", sizeDp = 36, iconDp = 19) {
+            setMode(if (mode == PodMode.TOOLS) PodMode.COMPACT else PodMode.TOOLS)
+        }
+        bar.addView(plusBtn)
+        videoBtn = iconButton(
+            R.drawable.ic_videocam, "Camera Vision", sizeDp = 36, iconDp = 19,
+        ) {
+            setMode(if (mode == PodMode.CAMERA) PodMode.COMPACT else PodMode.CAMERA)
+        }
+        bar.addView(videoBtn)
+        bar.addView(iconButton(R.drawable.ic_close, "Close", sizeDp = 36, iconDp = 19) {
             val next = podModeOnClose(mode)
             if (next == PodMode.MINIMIZED) {
                 RomanticNiNiSound.muted = true
@@ -1014,7 +1073,7 @@ class FloatingBarService : Service() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(12).toFloat()
-                setColor(Color.rgb(0, 213, 232))
+                setColor(Color.rgb(52, 255, 170))
             }
             setPadding(dp(12), dp(12), dp(12), dp(12))
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
@@ -1365,7 +1424,7 @@ class FloatingBarService : Service() {
                         if (i == 1) setTypeface(null, Typeface.BOLD)
                         background = pillBg(
                             if (i == 1) {
-                                Color.argb(89, 217, 70, 239)
+                                Color.argb(89, 245, 158, 11)
                             } else {
                                 Color.rgb(20, 42, 33)
                             },
@@ -1713,9 +1772,9 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
 
     private fun stateArgb(state: PodLiveState): Int = when (state) {
         PodLiveState.IDLE -> Color.rgb(16, 185, 129) // Plasma Core emerald
-        PodLiveState.LISTENING -> Color.rgb(0, 213, 232)
-        PodLiveState.THINKING -> Color.rgb(217, 70, 239)
-        PodLiveState.SPEAKING -> Color.rgb(245, 158, 11)
+        PodLiveState.LISTENING -> Color.rgb(52, 255, 170)
+        PodLiveState.THINKING -> Color.rgb(245, 158, 11)
+        PodLiveState.SPEAKING -> Color.rgb(45, 212, 191)
         PodLiveState.PAUSE -> Color.rgb(203, 213, 225)
         PodLiveState.SCREEN -> Color.rgb(52, 211, 153)
         PodLiveState.CAMERA -> Color.rgb(244, 63, 94)
@@ -1863,9 +1922,9 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
             wavePaint.shader = LinearGradient(
                 0f, 0f, w, 0f,
                 intArrayOf(
-                    Color.argb((34 * a).toInt(), 253, 230, 138),
-                    Color.argb((40 * a).toInt(), 249, 115, 22),
-                    Color.argb((34 * a).toInt(), 236, 72, 153),
+                    Color.argb((34 * a).toInt(), 153, 246, 228),
+                    Color.argb((40 * a).toInt(), 45, 212, 191),
+                    Color.argb((34 * a).toInt(), 52, 211, 153),
                 ),
                 null, Shader.TileMode.CLAMP,
             )
@@ -1917,7 +1976,7 @@ private class MicRingView(context: Context) : View(context) {
             if (value) ensureAnimating()
             else if (changed) { stopAnimating(); invalidate() }
         }
-    var ringColor: Int = Color.rgb(0, 213, 232)
+    var ringColor: Int = Color.rgb(52, 255, 170)
     var level: Float = 0f
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -2008,7 +2067,7 @@ private class MicRingView(context: Context) : View(context) {
 /** ~17 waveform bars, centre tallest, real level, colour ramp across bars. */
 private class PodWaveView(context: Context) : View(context) {
     var podPhase: PodVoicePhase = PodVoicePhase.LISTENING
-    var fromColor: Int = Color.rgb(0, 213, 232)
+    var fromColor: Int = Color.rgb(52, 255, 170)
     var midColor: Int? = null
     var toColor: Int = Color.rgb(16, 185, 129)
     var bars: Int = 17
@@ -2136,8 +2195,8 @@ private class ThinkOrbView(context: Context) : View(context) {
         paint.shader = RadialGradient(
             cx, cy, r,
             intArrayOf(
-                Color.argb(128, 217, 70, 239),
-                Color.argb(64, 124, 58, 237),
+                Color.argb(128, 245, 158, 11),
+                Color.argb(64, 217, 119, 6),
                 Color.TRANSPARENT,
             ),
             null, Shader.TileMode.CLAMP,
@@ -2146,9 +2205,9 @@ private class ThinkOrbView(context: Context) : View(context) {
         paint.shader = RadialGradient(
             cx, cy * 0.85f, r * 0.62f,
             intArrayOf(
-                Color.rgb(245, 208, 254),
-                Color.rgb(217, 70, 239),
-                Color.rgb(88, 28, 135),
+                Color.rgb(254, 243, 199),
+                Color.rgb(245, 158, 11),
+                Color.rgb(146, 64, 14),
             ),
             null, Shader.TileMode.CLAMP,
         )
