@@ -6,8 +6,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.util.Calendar
 
+@RunWith(RobolectricTestRunner::class)
 class HudV36Test {
 
     // ── Stocks ───────────────────────────────────────────────────────────
@@ -171,6 +174,33 @@ class HudV36Test {
             com.aura.aura_ui.browser.normalizeUrl("https://youtube.com"),
         )
         assertEquals("", com.aura.aura_ui.browser.normalizeUrl("  "))
+    }
+
+    @Test
+    fun orbPhotoFitMathKeepsSubjectInside() {
+        val subject = android.graphics.RectF(200f, 100f, 600f, 900f)
+        val (scale, tx, ty) =
+            com.aura.aura_ui.presentation.components.OrbPhotoFit
+                .fitTransform(subject, 1024)
+        assertEquals(1024f * 0.88f, subject.height() * scale, 1f)
+        assertEquals(512f, subject.centerX() * scale + tx, 1f)
+        val headY = subject.top * scale + ty
+        assertTrue(headY > 40f)
+        assertTrue(subject.bottom * scale + ty < 1024f)
+        assertTrue(subject.left * scale + tx > 0f)
+        assertTrue(subject.right * scale + tx < 1024f)
+    }
+
+    @Test
+    fun expandFaceCoversHeadAndShoulders() {
+        val face = android.graphics.RectF(400f, 200f, 600f, 450f)
+        val expanded =
+            com.aura.aura_ui.presentation.components.OrbPhotoFit
+                .expandFace(face, 1000f, 1600f)
+        assertTrue(expanded.top < face.top)
+        assertTrue(expanded.left < face.left)
+        assertTrue(expanded.right > face.right)
+        assertTrue(expanded.bottom > face.bottom + 400f)
     }
 
     @Test
