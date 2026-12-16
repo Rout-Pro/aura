@@ -46,7 +46,6 @@ import com.aura.aura_ui.accessibility.AuraAccessibilityService
 import com.aura.aura_ui.agent.mcpbridge.client.McpOAuthCoordinator
 import com.aura.aura_ui.data.preferences.OnboardingPreferences
 import com.aura.aura_ui.data.preferences.ThemeManager
-import com.aura.aura_ui.mcp.bridge.AppBrowserBridge
 import com.aura.aura_ui.presentation.navigation.AuraAppShell
 import com.aura.aura_ui.presentation.navigation.AuraRoutes
 import com.aura.aura_ui.presentation.permissions.PermissionRegistry
@@ -647,18 +646,14 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    /** Open AURA's own interactive WebView browser over the home screen. */
+    /**
+     * Open the Iris Browser FULL SCREEN (v36): a real browser page with
+     * tabs and an address bar. No floating sheet, no overlay window, and
+     * no overlay permission needed. Close returns here.
+     */
     private fun openAuraBrowser() {
-        if (!Settings.canDrawOverlays(this)) {
-            fixFirstBrokenPermission()
-            return
-        }
-        // The browser is an overlay over the still-visible Home Activity. Unlike the
-        // chat path, we do not move this Activity behind another task, so making the
-        // Activity FLAG_NOT_TOUCHABLE would leave Home's buttons dead after Browser
-        // closes. Clear any stale flag left by a previous task transition instead.
         setMainWindowTouchPassthrough(false)
-        AppBrowserBridge.shared(this).showUserBrowser()
+        com.aura.aura_ui.browser.IrisBrowserActivity.open(this)
     }
 
     /**
@@ -704,6 +699,24 @@ class MainActivity : FragmentActivity() {
                 showAppShell(
                     startDestination = AuraRoutes.SETTINGS,
                     deepRoute = AuraRoutes.SETTINGS_API_KEYS,
+                )
+                true
+            }
+            "hud_center" -> {
+                showingSettings = true
+                com.aura.aura_ui.overlay.AuraOverlayService.temporarilyHide(this)
+                showAppShell(
+                    startDestination = AuraRoutes.AGENT,
+                    deepRoute = AuraRoutes.AGENT_HUD_CENTER,
+                )
+                true
+            }
+            "voice_guardian" -> {
+                showingSettings = true
+                com.aura.aura_ui.overlay.AuraOverlayService.temporarilyHide(this)
+                showAppShell(
+                    startDestination = AuraRoutes.SETTINGS,
+                    deepRoute = AuraRoutes.SETTINGS_VOICE_GUARDIAN,
                 )
                 true
             }
