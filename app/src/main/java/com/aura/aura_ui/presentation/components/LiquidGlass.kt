@@ -238,15 +238,15 @@ fun Modifier.dockTintedGlass(
                     // + sheen below so it reads as glass everywhere,
                     // while blurred content still shows through.
                     listOf(
-                        Color(196, 212, 240).copy(alpha = 0.42f),
-                        Color(150, 170, 208).copy(alpha = 0.30f),
+                        Color(150, 170, 210).copy(alpha = 0.86f),
+                        Color(96, 116, 160).copy(alpha = 0.80f),
                     )
                 } else {
                     // Pre-Android-12 fallback: deeper frosted tint so
                     // content behind never reads as sharp text.
                     listOf(
-                        Color(90, 108, 150).copy(alpha = 0.72f),
-                        Color(52, 66, 102).copy(alpha = 0.66f),
+                        Color(90, 108, 150).copy(alpha = 0.94f),
+                        Color(52, 66, 102).copy(alpha = 0.92f),
                     )
                 },
                 start = GeoOffset(0f, 0f),
@@ -259,7 +259,7 @@ fun Modifier.dockTintedGlass(
             )
             val topSheen = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.28f),
+                    Color.White.copy(alpha = 0.20f),
                     Color.White.copy(alpha = 0.04f),
                     Color.Transparent,
                 ),
@@ -278,11 +278,11 @@ fun Modifier.dockTintedGlass(
             onDrawBehind {
                 if (canBlur && backdrop != null) {
                     if (backdrop.renderEffect == null) {
-                        val radius = 18.dp.toPx()
+                        val radius = 34.dp.toPx()
                         backdrop.renderEffect =
                             BlurEffect(radius, radius, TileMode.Clamp)
                         backdrop.colorFilter = ColorFilter.colorMatrix(
-                            ColorMatrix().apply { setToSaturation(1.85f) },
+                            ColorMatrix().apply { setToSaturation(1.15f) },
                         )
                     }
                     val origin = backdropOrigin()
