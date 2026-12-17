@@ -202,7 +202,7 @@ object AuraRoutes {
     // AURA 4.0 ecosystem — all inside the Agent section, no new bottom tab.
     const val AGENT_COMMAND_CENTER = "agent/command_center"
     const val AGENT_HUD_CENTER = "agent/hud_center"
-    const val AGENT_IRIS_OS = "agent/iris_os"
+    const val AGENT_STUDIO_TOOLS = "agent/studio_tools"
     const val AGENT_NETWORK = "agent/network"
     const val AGENT_WORKSPACE = "agent/workspace"
     const val AGENT_KNOWLEDGE_HUB = "agent/knowledge_hub"
@@ -550,7 +550,7 @@ fun AuraAppShell(
                     onOpenVoice = { navController.navigate(AuraRoutes.AGENT_VOICE) },
                     onOpenApiKeys = { navController.navigate(AuraRoutes.SETTINGS_API_KEYS) },
                     onOpenOrbReactions = { navController.navigate(AuraRoutes.SETTINGS_ORB_REACTIONS) },
-                    onOpenIrisOs = { navController.navigate(AuraRoutes.AGENT_IRIS_OS) },
+                    onOpenStudioTools = { navController.navigate(AuraRoutes.AGENT_STUDIO_TOOLS) },
                     onOpenCharacter = { navController.navigate(AuraRoutes.AGENT_CHARACTER) },
                     onOpenEvalSuite = if (BuildConfig.DEBUG) {
                         { navController.navigate(AuraRoutes.EVAL_SUITE) }
@@ -688,10 +688,10 @@ fun AuraAppShell(
                     },
                 )
             }
-            // v40 Iris OS: Now Bar, Spotlight, Emotion Pad, Focus,
-            // Glass Studio, telemetry, Quick Actions (original build).
-            composable(AuraRoutes.AGENT_IRIS_OS) {
-                com.aura.aura_ui.irisos.IrisOsScreen(
+            // v42: Iris OS screen removed; useful cards live in
+            // Studio Tools (Emotion, Focus, Glass, Linux).
+            composable(AuraRoutes.AGENT_STUDIO_TOOLS) {
+                com.aura.aura_ui.irisos.StudioToolsScreen(
                     onBack = { navController.navigateUp() },
                     onOpenRoute = { route -> navController.navigate(route) },
                     onRunCommand = { command -> onStartChat(command) },
@@ -1016,7 +1016,7 @@ private val routeTitles = mapOf(
     AuraRoutes.AGENT_R2 to "R2 Companion",
     AuraRoutes.AGENT_VOICE to "Voice",
     AuraRoutes.AGENT_COMMAND_CENTER to "Command Center",
-    AuraRoutes.AGENT_IRIS_OS to "Iris OS",
+    AuraRoutes.AGENT_STUDIO_TOOLS to "Studio Tools",
     AuraRoutes.AGENT_NETWORK to "Agent Network",
     AuraRoutes.AGENT_WORKSPACE to "Workspace",
     AuraRoutes.AGENT_KNOWLEDGE_HUB to "Knowledge Hub",
