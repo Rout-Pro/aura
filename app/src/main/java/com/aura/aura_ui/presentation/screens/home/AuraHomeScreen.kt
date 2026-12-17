@@ -543,35 +543,17 @@ fun AuraHomeScreen(
                                     TrySayingLine(onPromptTap = onStartChat)
                                 }
                             }
-                            // Real history beats example prompts: once the
-                            // user has said anything, their last commands sit
-                            // right under the hero, tap to run again. Hidden
-                            // entirely while empty — no placeholder card.
-                            if (recentCommands.isNotEmpty()) {
-                                Spacer(Modifier.height(16.dp))
-                                RecentCommandsSection(
-                                    cs = cs,
-                                    commands = recentCommands.take(RecentCommandsStore.HOME_LIMIT),
-                                    onCommand = onStartChat,
-                                )
-                            }
                         }
 
                         // Now Bar on Home (persona +
-                        // real toggles + Spotlight) + Quick Actions
-                        // bento. v41: Now Brief rail removed from Home
+                        // real toggles + Spotlight). v42 clean Home: Quick
+                        // Actions/Today/Recent removed. Now Brief removed
                         // at Gyan's order ("home page clean chahiye") —
                         // it lives in Studio Tools.
                         var spotlightOpen by remember { mutableStateOf(false) }
                         Spacer(Modifier.height(16.dp))
                         com.aura.aura_ui.irisos.IrisNowBar(
                             onOpenSpotlight = { spotlightOpen = true },
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        com.aura.aura_ui.irisos.IrisQuickActions(
-                            onOpenRoute = onOpenRoute,
-                            onRunCommand = { onStartChat(it) },
-                            onOpenBrowser = onOpenBrowser,
                         )
                         if (spotlightOpen) {
                             com.aura.aura_ui.irisos.IrisSpotlightDialog(
@@ -581,10 +563,6 @@ fun AuraHomeScreen(
                                 onOpenBrowser = onOpenBrowser,
                             )
                         }
-                        Spacer(Modifier.height(16.dp))
-                        // v24 Today at a glance: real battery + storage,
-                        // read from Android, no fake numbers.
-                        TodayAtGlanceCard()
                         // ── App flow: the user's own apps drifting past,
                         // tap to open; edge fades melt icons into the
                         // canvas at both ends of the strip.
