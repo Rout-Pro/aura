@@ -114,6 +114,8 @@ import com.aura.aura_ui.ecosystem.EcosystemStore
 import com.aura.aura_ui.hud.CalendarAwareness
 import com.aura.aura_ui.hud.DailyBriefing
 import com.aura.aura_ui.presentation.components.AuraScreenScaffold
+import com.aura.aura_ui.presentation.components.auraPressScale
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.aura.aura_ui.presentation.components.LiquidGlass
 import com.aura.aura_ui.presentation.components.liquidGlass
 import com.aura.aura_ui.services.AuraStatus
@@ -843,11 +845,15 @@ fun IrisQuickActions(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 row.forEach { action ->
+                    // v41 bento polish (Iris OS HTML): tactile press
+                    // scale on every tile, same as dock/rows.
+                    val tileInteraction = remember { MutableInteractionSource() }
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .auraPressScale(tileInteraction, pressedScale = 0.96f)
                             .liquidGlass(RoundedCornerShape(22.dp))
-                            .clickable {
+                            .clickable(interactionSource = tileInteraction, indication = null) {
                                 when {
                                     action.browser -> onOpenBrowser()
                                     action.route != null -> onOpenRoute(action.route)
