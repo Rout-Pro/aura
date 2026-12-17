@@ -334,6 +334,66 @@ fun Modifier.dockTintedGlass(
 }
 
 /**
+ * v41 dock-matching ice glass for floating chrome that sits INSIDE the
+ * recorded NavHost content (the Settings search bar/chips/results), where
+ * re-drawing the dock backdrop layer would feed back into itself. Same
+ * Look 10 Clear Ice Rim identity as [dockTintedGlass] — ice tint, white
+ * rim, ice glow, Glass Studio rim/glow — but with no backdrop blur, so
+ * the tint alpha is clamped to 0.92+ : content scrolling behind stays a
+ * soft colour hint, its text never readable (v41 screenshot: the old
+ * dark search pill let "Terms of Service" read through the chips).
+ * Pair with dark ink ([LiquidGlass.HomeDockSelectedBg] /
+ * [LiquidGlass.HomeDockIcon]), exactly like the dock's own labels.
+ */
+@Composable
+fun Modifier.dockIceGlass(shape: Shape): Modifier {
+    val glassContext = androidx.compose.ui.platform.LocalContext.current
+    remember(glassContext) { com.aura.aura_ui.irisos.GlassStudioPrefs.hydrate(glassContext) }
+    val glass by com.aura.aura_ui.irisos.GlassStudioPrefs.settings
+        .collectAsStateWithLifecycle()
+    val topAlpha = glass.opacity.coerceIn(0.92f, 0.97f)
+    return this
+        .shadow(
+            elevation = 16.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = Color(150, 210, 230).copy(alpha = 0.26f * glass.glow),
+            spotColor = Color(150, 210, 230).copy(alpha = 0.26f * glass.glow),
+        )
+        .clip(shape)
+        .drawWithCache {
+            val tintBrush = Brush.linearGradient(
+                colors = listOf(
+                    Color(214, 232, 238).copy(alpha = topAlpha),
+                    Color(196, 222, 232).copy(alpha = (topAlpha - 0.02f).coerceAtLeast(0.90f)),
+                ),
+                start = GeoOffset(0f, 0f),
+                end = GeoOffset(size.width, size.height),
+            )
+            val topSheen = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.22f),
+                    Color.White.copy(alpha = 0.04f),
+                    Color.Transparent,
+                ),
+                startY = 0f,
+                endY = size.height * 0.65f,
+            )
+            onDrawBehind {
+                drawRect(brush = tintBrush)
+                drawRect(brush = topSheen)
+                drawLine(
+                    color = Color.White.copy(alpha = 0.35f + glass.rim * 0.60f),
+                    start = GeoOffset(size.height / 2f, 0.75.dp.toPx()),
+                    end = GeoOffset(size.width - size.height / 2f, 0.75.dp.toPx()),
+                    strokeWidth = 1.5.dp.toPx(),
+                )
+            }
+        }
+        .border(1.dp, Color.White.copy(alpha = 0.35f + glass.rim * 0.55f), shape)
+}
+
+/**
  * Floating dock geometry — one place only. v23 final design (user's
  * "Ruby App Fixed Dock #06: Split Liquid Island (Zero-Clip)"): two
  * frosted liquid-glass islands — a wide left pill (Home/Agent/MCP) and
@@ -507,6 +567,21 @@ fun Modifier.ambientGlow(): Modifier = this
         val iceBrush = glowBrush(
             iceCenter, iceRadius, Color(150, 210, 230).copy(alpha = 0.10f),
         )
+        // v41 aurora lobes (from Gyan's Iris OS HTML, original static
+        // version): faint cobalt top-left + violet mid-right drifting
+        // colour behind the glass. Static cached gradients — the HTML's
+        // animated drift would repaint the full screen every frame and
+        // fight scrolling, so the lobes are placed, not animated.
+        val cobaltCenter = Offset(size.width * 0.08f, size.height * 0.18f)
+        val cobaltRadius = size.width * 0.66f
+        val cobaltBrush = glowBrush(
+            cobaltCenter, cobaltRadius, Color(59, 130, 246).copy(alpha = 0.055f),
+        )
+        val violetCenter = Offset(size.width * 1.02f, size.height * 0.52f)
+        val violetRadius = size.width * 0.58f
+        val violetBrush = glowBrush(
+            violetCenter, violetRadius, Color(139, 92, 246).copy(alpha = 0.045f),
+        )
         // Faint emerald glow, bottom-left (matches Plasma Core).
         val emeraldCenter = Offset(-size.width * 0.08f, size.height * 1.04f)
         val emeraldRadius = size.width * 0.72f
@@ -515,6 +590,8 @@ fun Modifier.ambientGlow(): Modifier = this
         )
         onDrawBehind {
             drawRect(brush = baseBrush)
+            drawCircle(brush = cobaltBrush, radius = cobaltRadius, center = cobaltCenter)
+            drawCircle(brush = violetBrush, radius = violetRadius, center = violetCenter)
             drawCircle(brush = iceBrush, radius = iceRadius, center = iceCenter)
             drawCircle(
                 brush = emeraldBrush, radius = emeraldRadius, center = emeraldCenter,
