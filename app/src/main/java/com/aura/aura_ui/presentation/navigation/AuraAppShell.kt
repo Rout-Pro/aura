@@ -8,6 +8,9 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -283,6 +286,20 @@ private val bottomTabs = listOf(
     BottomTab(AuraRoutes.SETTINGS, "Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
+/** Dock order index for a route (subpages count as their parent tab),
+ *  used only to pick the tab-switch slide direction. */
+private fun tabIndex(route: String?): Int = when {
+    route == null -> 0
+    route == AuraRoutes.HOME || route == AuraRoutes.CHAT_HUB -> 0
+    route == AuraRoutes.SETTINGS_MCP_CENTER -> 2
+    route.startsWith("settings") -> 3
+    else -> 1 // agent + everything under it
+}
+
+/** +1 when moving to a right-hand tab, -1 to a left-hand one. */
+private fun tabDirection(from: String?, to: String?): Int =
+    if (tabIndex(to) >= tabIndex(from)) 1 else -1
+
 /**
  * @param onStartChat open the chat overlay (optionally seeded with an example command).
  * @param onRequestScreenCapture launch the MediaProjection consent (needs the Activity).
@@ -377,6 +394,7 @@ fun AuraAppShell(
         // (Settings text doubling/smearing while scrolling) and the
         // blur geometry never actually drew. Content draws directly;
         // the dock's frosted material carries the glass look.
+        val reducedMotion = rememberReducedMotion()
         Column(modifier = Modifier.fillMaxSize()) {
             if (state is GateState.UpdateAvailable && state.updateUrl.isNotBlank() && !updateDismissed) {
                 UpdateBanner(
@@ -398,21 +416,56 @@ fun AuraAppShell(
                     }
                     drawContent()
                 },
-            // Instant swap, no fade (v16): the old 140ms fadeIn started the
-            // incoming screen at alpha 0 over the near-black ambient
-            // backdrop, so every tab switch flashed through a dim/black
-            // frame (v15 video) and forced a full-screen alpha layer to
-            // composite on top of the incoming screen's first, heaviest
-            // frame. Crossfading both screens instead is what caused the
-            // 2026-12-12 text-over-text ghosting. So: neither screen ever
-            // fades — the new screen is simply there at full opacity on
-            // its first frame, like an iOS tab bar, and the dock pill
-            // spring + icon pop carry the sense of motion. This is also
-            // the reduced-motion behaviour, so no special case is needed.
-            enterTransition = { EnterTransition.None },
-            exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None },
-            popExitTransition = { ExitTransition.None },
+            // v41 tab switch, new look (Gyan: "tab switch or new look
+            // or animation"): directional micro-slide — the incoming
+            // screen glides in from the side of the tapped tab (right
+            // tabs from the right, left tabs from the left) over 260ms
+            // with a shallow fade from 55% (never from 0: the v15
+            // black-flash lesson), while the outgoing screen slips
+            // 1/32 width the other way and fades in 140ms. The overlap
+            // window is short and mostly opaque, so no text-over-text
+            // ghosting (2026-12-12 lesson); layer-phase only, no
+            // relayout. Reduced motion = instant swap, as before.
+            enterTransition = {
+                if (reducedMotion) EnterTransition.None else {
+                    val dir = tabDirection(
+                        initialState.destination.route,
+                        targetState.destination.route,
+                    )
+                    slideInHorizontally(
+                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                        initialOffsetX = { full -> dir * full / 18 },
+                    ) + fadeIn(tween(200), initialAlpha = 0.55f)
+                }
+            },
+            exitTransition = {
+                if (reducedMotion) ExitTransition.None else {
+                    val dir = tabDirection(
+                        initialState.destination.route,
+                        targetState.destination.route,
+                    )
+                    slideOutHorizontally(
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        targetOffsetX = { full -> -dir * full / 32 },
+                    ) + fadeOut(tween(140))
+                }
+            },
+            popEnterTransition = {
+                if (reducedMotion) EnterTransition.None else {
+                    slideInHorizontally(
+                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                        initialOffsetX = { full -> -full / 18 },
+                    ) + fadeIn(tween(200), initialAlpha = 0.55f)
+                }
+            },
+            popExitTransition = {
+                if (reducedMotion) ExitTransition.None else {
+                    slideOutHorizontally(
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        targetOffsetX = { full -> full / 32 },
+                    ) + fadeOut(tween(140))
+                }
+            },
         ) {
             // ── Top level ──────────────────────────────────────────────
             composable(AuraRoutes.HOME) {
@@ -1059,7 +1112,16 @@ private fun MonoBottomBar(
     ) {
         androidx.compose.animation.AnimatedContent(
             targetState = isTabLevel,
-            transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+            transitionSpec = {
+                // v41: dock morphs between tabs/context with a soft
+                // rise+fade instead of an instant swap.
+                (fadeIn(tween(220)) + androidx.compose.animation.slideInVertically(
+                    tween(260, easing = FastOutSlowInEasing),
+                ) { it / 4 }) togetherWith
+                    (fadeOut(tween(140)) + androidx.compose.animation.slideOutVertically(
+                        tween(200, easing = FastOutSlowInEasing),
+                    ) { it / 4 })
+            },
             label = "dockMode",
         ) { tabLevel ->
             if (tabLevel) {
