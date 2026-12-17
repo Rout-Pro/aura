@@ -212,7 +212,10 @@ fun ColumnScopeMarker.MonoRow(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
                     color = contentColor,
-                    maxLines = 1,
+                    // v41: titles wrap to a second line instead of
+                    // truncating ("Automation edge gl…" in Gyan's
+                    // screenshot, squeezed by the ON pill + switch).
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (subtitle != null) {
