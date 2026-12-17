@@ -160,7 +160,7 @@ fun MonoSettingsScreen(
     onOpenVoice: () -> Unit = {},
     onOpenApiKeys: () -> Unit = {},
     onOpenOrbReactions: () -> Unit = {},
-    onOpenIrisOs: () -> Unit = {},
+    onOpenStudioTools: () -> Unit = {},
     onOpenCharacter: () -> Unit = {},
     /**
      * Debug builds only. Null in release, which is what keeps the eval cockpit out of a shipped
@@ -247,7 +247,7 @@ fun MonoSettingsScreen(
             SettingsSearchTarget.WEB_SEARCH -> onOpenTavilyKey()
             SettingsSearchTarget.API_KEYS -> onOpenApiKeys()
             SettingsSearchTarget.ORB_REACTIONS -> onOpenOrbReactions()
-            SettingsSearchTarget.IRIS_OS -> onOpenIrisOs()
+            SettingsSearchTarget.STUDIO_TOOLS -> onOpenStudioTools()
             SettingsSearchTarget.NOTES -> onOpenNotes()
             SettingsSearchTarget.INTELLIGENCE -> onOpenIntelligence()
             SettingsSearchTarget.ASSISTANT_NAME -> onOpenAssistantName()
@@ -337,9 +337,9 @@ fun MonoSettingsScreen(
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.GridView,
-                title = "Iris OS — Now Bar, Spotlight, Glass Studio",
-                subtitle = "Emotion Pad, Focus Timer, dock glass apne hisaab se, asal system values.",
-                onClick = onOpenIrisOs,
+                title = "Studio Tools — Emotion, Focus, Glass, Linux",
+                subtitle = "Emotion Pad, Focus Timer, dock glass, Kali Linux guide.",
+                onClick = onOpenStudioTools,
             )
             MonoDivider()
             MonoRow(
@@ -954,7 +954,7 @@ private fun shortChipLabel(id: String, title: String): String = when (id) {
     "permissions" -> "Permissions"
     "backup" -> "Backup"
     "api_keys" -> "API Keys"
-    "iris_os" -> "Iris OS"
+    "studio_tools" -> "Studio"
     "orb_reactions" -> "Reactions"
     "edge_light" -> "Edge Light"
     "web_search" -> "Web Search"
