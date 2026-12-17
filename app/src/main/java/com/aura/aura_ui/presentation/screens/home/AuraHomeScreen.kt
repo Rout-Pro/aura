@@ -558,19 +558,16 @@ fun AuraHomeScreen(
                         }
 
                         // v40 Iris OS on Home: Now Bar (persona +
-                        // real toggles + Spotlight), Now Brief rail
-                        // (real data), Quick Actions bento.
+                        // real toggles + Spotlight) + Quick Actions
+                        // bento. v41: Now Brief rail removed from Home
+                        // at Gyan's order ("home page clean chahiye") —
+                        // it still lives on the Iris OS screen.
                         var spotlightOpen by remember { mutableStateOf(false) }
                         Spacer(Modifier.height(16.dp))
                         com.aura.aura_ui.irisos.IrisNowBar(
                             onOpenSpotlight = { spotlightOpen = true },
                         )
-                        Spacer(Modifier.height(16.dp))
-                        com.aura.aura_ui.irisos.IrisNowBrief(
-                            onRunCommand = { onStartChat(it) },
-                            onOpenTasks = { onOpenRoute("agent/hud_center") },
-                        )
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(14.dp))
                         com.aura.aura_ui.irisos.IrisQuickActions(
                             onOpenRoute = onOpenRoute,
                             onRunCommand = { onStartChat(it) },
