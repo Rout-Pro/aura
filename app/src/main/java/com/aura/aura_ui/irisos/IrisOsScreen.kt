@@ -134,7 +134,7 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 
 // ============================================================================
-// IRIS OS (v40) — the honestly-addable UI ideas from the user's Iris OS
+// Studio components (v40, Iris OS screen removed v42) — honestly-addable UI ideas
 // reference, rebuilt original inside the existing Iris: Now Bar, Spotlight,
 // Emotion XY Pad, Now Brief, Focus Timer + generated soundscape, Glass
 // Studio, real telemetry tiles, Quick Actions bento and workflow launcher.
@@ -497,9 +497,9 @@ fun IrisSpotlightDialog(
             )
             add(
                 SpotlightItem(
-                    "Iris OS", "Now Bar, Emotion Pad, Focus, Glass Studio",
-                    "iris os now bar emotion focus glass studio spotlight",
-                    route = "agent/iris_os",
+                    "Studio Tools", "Emotion Pad, Focus, Glass Studio, Linux",
+                    "studio tools emotion focus glass linux kali terminal spotlight",
+                    route = "agent/studio_tools",
                 ),
             )
             add(
@@ -853,8 +853,8 @@ fun IrisQuickActions(
         IrisOsAction(Icons.Outlined.Explore, "Explore", route = "agent/explore"),
         IrisOsAction(Icons.Outlined.Hub, "Command Center", route = "agent/hud_center"),
         IrisOsAction(Icons.Outlined.Key, "API Keys", route = "settings/api_keys"),
-        IrisOsAction(Icons.Outlined.Timer, "Focus Timer", route = "agent/iris_os"),
-        IrisOsAction(Icons.Outlined.Palette, "Glass Studio", route = "agent/iris_os"),
+        IrisOsAction(Icons.Outlined.Timer, "Focus Timer", route = "agent/studio_tools"),
+        IrisOsAction(Icons.Outlined.Palette, "Glass Studio", route = "agent/studio_tools"),
     )
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -1919,10 +1919,11 @@ private fun LinuxCard() {
     }
 }
 
-// ── Iris OS screen ───────────────────────────────────────────────────────────
+// ── Studio Tools (v42: Iris OS screen removed at Gyan's order; the
+// useful cards live here under Settings/Agent, no Iris OS branding) ──
 
 @Composable
-fun IrisOsScreen(
+fun StudioToolsScreen(
     onBack: () -> Unit,
     onOpenRoute: (String) -> Unit,
     onRunCommand: (String) -> Unit,
@@ -1930,25 +1931,10 @@ fun IrisOsScreen(
 ) {
     var spotlightOpen by remember { mutableStateOf(false) }
     AuraScreenScaffold(
-        title = "Iris OS",
-        subtitle = "Apex · Now Bar · Spotlight · Emotion · Focus · Glass · Linux",
+        title = "Studio Tools",
+        subtitle = "Emotion · Focus · Glass · Linux",
         onBack = onBack,
     ) {
-        IrisNowBar(onOpenSpotlight = { spotlightOpen = true })
-        Spacer(Modifier.height(16.dp))
-        ApexPlasmaCard()
-        Spacer(Modifier.height(16.dp))
-        IrisNowBrief(
-            onRunCommand = onRunCommand,
-            onOpenTasks = { onOpenRoute("agent/hud_center") },
-        )
-        Spacer(Modifier.height(16.dp))
-        IrisQuickActions(
-            onOpenRoute = onOpenRoute,
-            onRunCommand = onRunCommand,
-            onOpenBrowser = onOpenBrowser,
-        )
-        Spacer(Modifier.height(6.dp))
         EmotionPadCard()
         Spacer(Modifier.height(16.dp))
         FocusTimerCard()
