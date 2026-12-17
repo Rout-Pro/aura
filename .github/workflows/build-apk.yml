@@ -54,7 +54,7 @@ on:
 
 # Least privilege: this workflow only reads the repo and uploads an artifact.
 permissions:
-  contents: read
+  contents: write
 
 # One build at a time; a second dispatch queues instead of racing the first
 # (both would upload an artifact with the same name).
@@ -187,3 +187,10 @@ jobs:
           path: app/build/outputs/apk/release/app-arm64-v8a-release.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Publish to R2 Store release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk Iris-arm64.apk
+          gh release view store >/dev/null 2>&1 || gh release create store --title "R2 Store" --notes "Iris download for R2 Store"
+          gh release upload store Iris-arm64.apk --clobber
