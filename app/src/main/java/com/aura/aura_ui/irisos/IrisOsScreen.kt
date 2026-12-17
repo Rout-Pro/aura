@@ -1739,6 +1739,15 @@ private fun LinuxCard() {
             "nethunter kex &",
         ),
     )
+    val linuxPrefs = remember {
+        context.getSharedPreferences("linux_setup", android.content.Context.MODE_PRIVATE)
+    }
+    var doneSteps by remember {
+        mutableStateOf(
+            linuxPrefs.getStringSet("done", emptySet())!!.mapNotNull { it.toIntOrNull() }.toSet(),
+        )
+    }
+    val nextStep = steps.indices.firstOrNull { it !in doneSteps }
     IrisOsCard(
         title = "Linux — Kali NetHunter Rootless",
         subtitle = "Root nahi chahiye, warranty wala jhanjhat nahi — stock phone par chalta hai.",
@@ -1834,15 +1843,155 @@ private fun LinuxCard() {
             }
         }
         Spacer(Modifier.height(16.dp))
-        steps.forEach { step ->
-            Column(modifier = Modifier.padding(vertical = 7.dp)) {
-                Text(
-                    step.title,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = LiquidGlass.Ink,
+        // v42 auto-suggest: next command based on completed steps.
+        val suggested = nextStep?.let { steps[it] }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(EmeraldAccent.copy(alpha = 0.12f))
+                .border(1.dp, EmeraldAccent.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                .padding(14.dp),
+        ) {
+            Text(
+                if (suggested != null) "Next step — ye karo" else "Setup complete",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = EmeraldAccent,
+            )
+            Text(
+                suggested?.title ?: "Sab step ho gaye. Terminal kholo aur nethunter chalao.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = LiquidGlass.Ink,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            if (suggested?.command != null) {
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(EmeraldAccent)
+                        .clickable {
+                            clipboard.setText(AnnotatedString(suggested.command))
+                            Toast.makeText(context, "Next command copy ho gaya", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                ) {
+                    Text(
+                        "Copy: " + suggested.command,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFF04241A),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Common commands — tap to copy",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = LiquidGlass.Ink,
+        )
+        Spacer(Modifier.height(8.dp))
+        listOf(
+            "pkg update" to "Termux packages fresh karo",
+            "termux-setup-storage" to "Storage permission do",
+            "nethunter" to "Kali terminal chalao",
+            "nethunter kex &" to "Kali desktop start karo",
+            "nethunter kex stop" to "Kali desktop band karo",
+            "sudo apt update" to "Kali ke andar update check karo",
+        ).forEach { (cmd, explain) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.05f))
+                    .clickable {
+                        clipboard.setText(AnnotatedString(cmd))
+                        Toast.makeText(context, "Command copy ho gaya", Toast.LENGTH_SHORT).show()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        cmd,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontSize = 13.sp,
+                        ),
+                        color = Color(0xFF9FF5D2),
+                    )
+                    Text(
+                        explain,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidGlass.InkDim,
+                    )
+                }
+                Icon(
+                    Icons.Outlined.ContentCopy,
+                    contentDescription = "Copy command",
+                    tint = EmeraldAccent,
+                    modifier = Modifier.size(16.dp),
                 )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        steps.forEachIndexed { index, step ->
+            Column(
+                modifier = Modifier
+                    .padding(vertical = 7.dp)
+                    .then(
+                        if (index == nextStep) {
+                            Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, EmeraldAccent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                                .padding(10.dp)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (index in doneSteps) EmeraldAccent
+                                else Color.White.copy(alpha = 0.08f),
+                            )
+                            .border(1.dp, EmeraldAccent.copy(alpha = 0.5f), CircleShape)
+                            .clickable {
+                                doneSteps = if (index in doneSteps) {
+                                    doneSteps - index
+                                } else {
+                                    doneSteps + index
+                                }
+                                linuxPrefs.edit()
+                                    .putStringSet("done", doneSteps.map { it.toString() }.toSet())
+                                    .apply()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (index in doneSteps) {
+                            Text(
+                                "✓",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = Color(0xFF04241A),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        step.title + if (index == nextStep) "  ← next" else "",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = if (index in doneSteps) LiquidGlass.InkDim else LiquidGlass.Ink,
+                    )
+                }
                 if (step.body.isNotEmpty()) {
                     Text(
                         step.body,
