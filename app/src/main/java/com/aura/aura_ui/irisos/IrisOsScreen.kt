@@ -69,6 +69,13 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import android.widget.Toast
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Waves
@@ -146,7 +153,27 @@ private fun IrisOsCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidGlass(LiquidGlass.ShapeCard)
+            // v41 Apex look (Gyan approved the Apex preview): OLED-deep
+            // heavy frosted glass — near-opaque dark emerald-tinted
+            // base, emerald rim, soft emerald glow. Nothing behind a
+            // card is readable; no fake SAMPLE numbers anywhere.
+            .shadow(
+                elevation = 14.dp,
+                shape = LiquidGlass.ShapeCard,
+                clip = false,
+                ambientColor = EmeraldAccent.copy(alpha = 0.16f),
+                spotColor = EmeraldAccent.copy(alpha = 0.16f),
+            )
+            .clip(LiquidGlass.ShapeCard)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF10201B).copy(alpha = 0.94f),
+                        Color(0xFF070F0D).copy(alpha = 0.96f),
+                    ),
+                ),
+            )
+            .border(1.dp, EmeraldAccent.copy(alpha = 0.30f), LiquidGlass.ShapeCard)
             .padding(18.dp),
     ) {
         Text(
@@ -181,12 +208,12 @@ private fun ChipRow(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(
-                        if (selected) Color(0xFF17333F) else Color.White.copy(alpha = 0.08f),
+                        if (selected) EmeraldAccent else Color.White.copy(alpha = 0.06f),
                     )
                     .border(
                         1.dp,
-                        if (selected) IceAccent.copy(alpha = 0.7f)
-                        else Color.White.copy(alpha = 0.14f),
+                        if (selected) EmeraldAccent
+                        else Color.White.copy(alpha = 0.16f),
                         CircleShape,
                     )
                     .clickable { onPick(index) }
@@ -197,7 +224,7 @@ private fun ChipRow(
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.SemiBold,
                     ),
-                    color = if (selected) Color(0xFFEAF6FA) else LiquidGlass.InkDim,
+                    color = if (selected) Color(0xFF04241A) else LiquidGlass.InkDim,
                 )
             }
         }
@@ -261,7 +288,7 @@ fun IrisNowBar(
                     ),
                 ),
             )
-            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(26.dp))
+            .border(1.dp, EmeraldAccent.copy(alpha = 0.35f), RoundedCornerShape(26.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Row(
@@ -1511,6 +1538,387 @@ private fun WorkflowLauncherCard(
     }
 }
 
+
+// ── Apex plasma + Linux (v41) ────────────────────────────────────────────────
+
+/**
+ * Apex plasma orb card: emerald plasma core on OLED black with the
+ * preview's state pills. The highlighted pill is Iris's REAL voice
+ * state from VoiceStatusRegistry — Screen/Camera/Pause stay dim unless
+ * that state is genuinely active; tapping a pill never fakes a state.
+ */
+@Composable
+private fun ApexPlasmaCard() {
+    val voiceStatus by VoiceStatusRegistry.status.collectAsStateWithLifecycle()
+    val (stateLabel, stateColor) = when (voiceStatus) {
+        AuraStatus.Idle -> "Idle" to EmeraldAccent
+        AuraStatus.Listening -> "Listening" to Color(0xFF34FFAA)
+        AuraStatus.Thinking -> "Thinking" to Color(0xFFF59E0B)
+        AuraStatus.Speaking -> "Speaking" to Color(0xFF2DD4BF)
+        AuraStatus.Acting -> "Working" to IceAccent
+        AuraStatus.Verifying -> "Verifying" to IceAccent
+    }
+    IrisOsCard(
+        title = "Iris Apex",
+        subtitle = "Plasma state asal voice se badalta hai — abhi: $stateLabel",
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.size(190.dp)) {
+                val c = center
+                val r = size.minDimension / 2f
+                // OLED core disc
+                drawCircle(color = Color(0xFF030807), radius = r, center = c)
+                // Plasma lobes: layered radial glows, state-tinted
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            stateColor.copy(alpha = 0.85f),
+                            stateColor.copy(alpha = 0.35f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(c.x - r * 0.18f, c.y - r * 0.10f),
+                        radius = r * 0.95f,
+                    ),
+                    radius = r,
+                    center = c,
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.90f),
+                            stateColor.copy(alpha = 0.45f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(c.x - r * 0.22f, c.y - r * 0.16f),
+                        radius = r * 0.52f,
+                    ),
+                    radius = r * 0.72f,
+                    center = c,
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF0EA5A4).copy(alpha = 0.40f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(c.x + r * 0.42f, c.y + r * 0.38f),
+                        radius = r * 0.70f,
+                    ),
+                    radius = r,
+                    center = c,
+                )
+                // Emerald rim
+                drawCircle(
+                    color = EmeraldAccent.copy(alpha = 0.45f),
+                    radius = r - 1f,
+                    center = c,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f),
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        val pills = listOf("Idle", "Listening", "Thinking", "Speaking", "Screen", "Camera", "Pause")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            pills.chunked(4).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    row.forEach { label ->
+                        val active = label == stateLabel
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (active) EmeraldAccent
+                                    else Color.White.copy(alpha = 0.06f),
+                                )
+                                .border(
+                                    1.dp,
+                                    if (active) EmeraldAccent
+                                    else Color.White.copy(alpha = 0.16f),
+                                    CircleShape,
+                                )
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = if (active) Color(0xFF04241A) else LiquidGlass.InkDim,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class LinuxStep(val title: String, val body: String, val command: String? = null)
+
+/**
+ * Linux section (v41, Gyan's order): terminal launcher + official Kali
+ * NetHunter Rootless install guide. Iris does not run a fake terminal
+ * and ships no attack tools — it opens Termux if installed (honest
+ * message if not) and gives the official rootless steps with
+ * copy-command buttons. Commands verified against
+ * https://www.kali.org/docs/nethunter/nethunter-rootless/ (2026-12-17).
+ */
+@Composable
+private fun LinuxCard() {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val termuxInstalled = remember {
+        context.packageManager.getLaunchIntentForPackage("com.termux") != null
+    }
+    val freeGb = remember {
+        runCatching {
+            val stat = StatFs(Environment.getDataDirectory().path)
+            stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
+        }.getOrNull()
+    }
+    fun openUrl(url: String) {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        }.onFailure {
+            Toast.makeText(context, "Link nahi khula — browser check karo", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val steps = listOf(
+        LinuxStep(
+            "1. NetHunter Store lagao",
+            "store.nethunter.com se NetHunter Store app install karo.",
+        ),
+        LinuxStep(
+            "2. Store se teen app lagao",
+            "NetHunter Store se Termux, NetHunter-KeX client aur Hacker's Keyboard install karo. Pehli baar Termux \"installing\" par atke to Enter dabao.",
+        ),
+        LinuxStep(
+            "3. Termux mein storage permission",
+            "Termux kholo aur ye command chalao, permission Allow karo.",
+            "termux-setup-storage",
+        ),
+        LinuxStep(
+            "4. wget lagao",
+            "Installer download karne ke liye.",
+            "pkg install wget",
+        ),
+        LinuxStep(
+            "5. Official installer download karo",
+            "Kali ke official docs wala installer script.",
+            "wget -O install-nethunter-termux https://offs.ec/2MceZWr",
+        ),
+        LinuxStep(
+            "6. Installer ko chalane layak banao",
+            "",
+            "chmod +x install-nethunter-termux",
+        ),
+        LinuxStep(
+            "7. Install chalao",
+            "Download bada hoga, time lagega. Beech mein Termux band mat karna.",
+            "./install-nethunter-termux",
+        ),
+        LinuxStep(
+            "8. Kali chalao",
+            "Install ke baad Termux mein ye likho. Chhota naam: nh",
+            "nethunter",
+        ),
+        LinuxStep(
+            "9. Desktop (KeX) pehli baar",
+            "Pehle password set karo, phir desktop chalao aur KeX client app se connect karo.",
+            "nethunter kex passwd",
+        ),
+        LinuxStep(
+            "10. Desktop start / stop",
+            "Start ke liye pehli, band karne ke liye dusri command.",
+            "nethunter kex &",
+        ),
+    )
+    IrisOsCard(
+        title = "Linux — Kali NetHunter Rootless",
+        subtitle = "Root nahi chahiye, warranty wala jhanjhat nahi — stock phone par chalta hai.",
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Filled.Terminal,
+                contentDescription = null,
+                tint = EmeraldAccent,
+                modifier = Modifier.size(26.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    if (termuxInstalled) "Termux is phone par hai"
+                    else "Termux is phone par nahi hai",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = LiquidGlass.Ink,
+                )
+                Text(
+                    if (freeGb != null) {
+                        "Free storage abhi: ${"%.1f".format(freeGb)} GB — Kali install ke liye kai GB free rakho, pura desktop aur bada hota hai."
+                    } else {
+                        "Kali install ke liye kai GB free storage rakho."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LiquidGlass.InkDim,
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(EmeraldAccent)
+                    .clickable {
+                        val launch = context.packageManager
+                            .getLaunchIntentForPackage("com.termux")
+                        if (launch != null) {
+                            context.startActivity(launch)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "Termux nahi mila — pehle NetHunter Store se lagao",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                            openUrl("https://store.nethunter.com")
+                        }
+                    }
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "Terminal kholo",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = Color(0xFF04241A),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.07f))
+                    .border(1.dp, EmeraldAccent.copy(alpha = 0.45f), CircleShape)
+                    .clickable {
+                        openUrl("https://www.kali.org/docs/nethunter/nethunter-rootless/")
+                    }
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Official guide",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = LiquidGlass.Ink,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        Icons.Outlined.OpenInNew,
+                        contentDescription = null,
+                        tint = EmeraldAccent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        steps.forEach { step ->
+            Column(modifier = Modifier.padding(vertical = 7.dp)) {
+                Text(
+                    step.title,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = LiquidGlass.Ink,
+                )
+                if (step.body.isNotEmpty()) {
+                    Text(
+                        step.body,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LiquidGlass.InkDim,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                if (step.command != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF030807).copy(alpha = 0.92f))
+                            .border(
+                                1.dp,
+                                EmeraldAccent.copy(alpha = 0.30f),
+                                RoundedCornerShape(14.dp),
+                            )
+                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            step.command,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                fontSize = 13.sp,
+                            ),
+                            color = Color(0xFF9FF5D2),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(EmeraldAccent.copy(alpha = 0.16f))
+                                .clickable {
+                                    clipboard.setText(AnnotatedString(step.command))
+                                    Toast.makeText(
+                                        context,
+                                        "Command copy ho gaya — Termux mein paste karo",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Outlined.ContentCopy,
+                                    contentDescription = "Copy command",
+                                    tint = EmeraldAccent,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    "Copy",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = EmeraldAccent,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Desktop band karna ho to: nethunter kex stop · Update ke liye Kali ke andar: sudo apt update && sudo apt full-upgrade -y",
+            style = MaterialTheme.typography.bodySmall,
+            color = LiquidGlass.InkDim,
+        )
+    }
+}
+
 // ── Iris OS screen ───────────────────────────────────────────────────────────
 
 @Composable
@@ -1523,10 +1931,12 @@ fun IrisOsScreen(
     var spotlightOpen by remember { mutableStateOf(false) }
     AuraScreenScaffold(
         title = "Iris OS",
-        subtitle = "Now Bar · Spotlight · Emotion · Focus · Glass",
+        subtitle = "Apex · Now Bar · Spotlight · Emotion · Focus · Glass · Linux",
         onBack = onBack,
     ) {
         IrisNowBar(onOpenSpotlight = { spotlightOpen = true })
+        Spacer(Modifier.height(16.dp))
+        ApexPlasmaCard()
         Spacer(Modifier.height(16.dp))
         IrisNowBrief(
             onRunCommand = onRunCommand,
@@ -1548,6 +1958,8 @@ fun IrisOsScreen(
         TelemetryCard()
         Spacer(Modifier.height(16.dp))
         WorkflowLauncherCard(onOpenRoute = onOpenRoute, onRunCommand = onRunCommand)
+        Spacer(Modifier.height(16.dp))
+        LinuxCard()
         Spacer(Modifier.height(16.dp))
         Row(
             modifier = Modifier
