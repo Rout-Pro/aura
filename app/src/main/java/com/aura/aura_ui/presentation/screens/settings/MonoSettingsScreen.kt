@@ -897,7 +897,6 @@ fun MonoSettingsScreen(
                 Spacer(Modifier.size(4.dp))
             }
         }
-        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
