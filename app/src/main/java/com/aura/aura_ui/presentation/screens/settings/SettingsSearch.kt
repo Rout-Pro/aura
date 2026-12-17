@@ -55,7 +55,7 @@ object SettingsSearchIndex {
             "Now Bar, Spotlight, Emotion Pad, Focus Timer, Glass Studio",
             listOf("iris os", "now bar", "spotlight", "emotion pad", "focus timer",
                 "glass studio", "dock glass", "dock blur", "telemetry", "quick actions",
-                "mood", "tone dial"),
+                "mood", "tone dial", "linux", "kali", "nethunter", "termux", "terminal", "apex"),
             SettingsSearchTarget.IRIS_OS,
         ),
         SettingsSearchEntry(
