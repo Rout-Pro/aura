@@ -687,32 +687,6 @@ fun MonoSettingsScreen(
             }
         }
 
-        // ── Community ────────────────────────────────────────────────────────
-        MonoSectionLabel("Community", scheme)
-        MonoCardGroup(scheme) {
-            MonoRow(
-                icon = Icons.Outlined.Forum,
-                title = "Join the Iris Discord",
-                subtitle = "Chat with us, leave a review, report bugs.",
-                onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(DISCORD_INVITE))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    }
-                },
-                trailing = {
-                    Icon(
-                        Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = null,
-                        tint = scheme.textSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-            )
-        }
-
         // ── About ────────────────────────────────────────────────────────────
         MonoSectionLabel("About", scheme, modifier = sectionModifier(SettingsSearchTarget.IN_PAGE_ABOUT))
         MonoCardGroup(scheme) {
