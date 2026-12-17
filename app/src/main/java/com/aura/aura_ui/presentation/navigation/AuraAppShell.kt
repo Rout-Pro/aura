@@ -952,7 +952,8 @@ fun AuraAppShell(
         )
     }
     }
-    ShellEdgeLight()
+    // v42: no edge glow inside Iris itself (Gyan order) —
+    // Edge Light overlay over other apps is unchanged.
     }
         }
     }
