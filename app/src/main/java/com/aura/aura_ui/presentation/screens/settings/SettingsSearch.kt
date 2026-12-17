@@ -15,7 +15,7 @@ enum class SettingsSearchTarget {
     CALL_CONTROL, REMOTE_SMS, WEB_SEARCH, NOTES, INTELLIGENCE,
     ASSISTANT_NAME, ROUTINES, GUIDED_SETUP, RESTRICTED_APPS, PRIVACY,
     IN_PAGE_ACCESS, IN_PAGE_PREFERENCES, IN_PAGE_PRIVACY, IN_PAGE_BACKUP,
-    IN_PAGE_ABOUT, API_KEYS, ORB_REACTIONS, IRIS_OS,
+    IN_PAGE_ABOUT, API_KEYS, ORB_REACTIONS, STUDIO_TOOLS,
 }
 
 data class SettingsSearchEntry(
@@ -51,12 +51,12 @@ object SettingsSearchIndex {
             SettingsSearchTarget.ORB_REACTIONS,
         ),
         SettingsSearchEntry(
-            "iris_os", "Iris OS",
-            "Now Bar, Spotlight, Emotion Pad, Focus Timer, Glass Studio",
-            listOf("iris os", "now bar", "spotlight", "emotion pad", "focus timer",
+            "studio_tools", "Studio Tools",
+            "Emotion Pad, Focus Timer, Glass Studio, Linux terminal",
+            listOf("studio", "studio tools", "now bar", "spotlight", "emotion pad", "focus timer",
                 "glass studio", "dock glass", "dock blur", "telemetry", "quick actions",
                 "mood", "tone dial", "linux", "kali", "nethunter", "termux", "terminal", "apex"),
-            SettingsSearchTarget.IRIS_OS,
+            SettingsSearchTarget.STUDIO_TOOLS,
         ),
         SettingsSearchEntry(
             "brain", "Brain — model provider",
