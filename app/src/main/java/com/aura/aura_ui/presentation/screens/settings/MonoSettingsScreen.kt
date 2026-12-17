@@ -105,7 +105,13 @@ import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.presentation.components.AuraSwitch
 import com.aura.aura_ui.presentation.components.LiquidGlass
-import com.aura.aura_ui.presentation.components.frostedGlass
+import com.aura.aura_ui.presentation.components.dockIceGlass
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import com.aura.aura_ui.presentation.components.liquidGlass
 import com.aura.aura_ui.presentation.components.MonoCardGroup
 import com.aura.aura_ui.presentation.components.MonoDivider
@@ -272,9 +278,11 @@ fun MonoSettingsScreen(
         // BOTH heights (v25: v24 reserved only the bar, so the chips
         // row covered the last cards — user's v24 video). Overlay top
         // sits at navInset + 82 (dock offset) + 54 (bar) + 8 (gap) +
-        // ~34 (chips); dock clearance already covers navInset + 94, so
-        // 108 extra leaves a calm gap above the chips.
-        extraBottomClearance = 108.dp,
+        // ~36 (chips); dock clearance already covers navInset + 94, so
+        // 122 extra leaves a calm gap above the chips (v41: bar sits
+        // 88 above nav, chips 10 above the bar — last card must clear
+        // the whole floating stack, Gyan's overlap screenshot).
+        extraBottomClearance = 122.dp,
         externalScrollState = settingsScroll,
     ) {
         // ── Profile — the real account, not a placeholder ────────────────────
@@ -772,24 +780,36 @@ fun MonoSettingsScreen(
             .navigationBarsPadding()
             .imePadding()
             .padding(horizontal = 16.dp)
-            .padding(bottom = if (imeBottomDp > 0.dp) 10.dp else 82.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            // v41: dock top edge is nav + 10 + 60 = 70; 88 leaves an
+            // 18dp breathing gap so the ice search pill never touches
+            // or crowds the ice dock. Keyboard open: sit 12dp above
+            // the keyboard (dock is behind it), no floating void.
+            .padding(bottom = if (imeBottomDp > 0.dp) 12.dp else 88.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val results = remember(searchQuery) { SettingsSearchIndex.search(searchQuery) }
-        if (searchQuery.isNotBlank()) {
+        // v41: search chrome wears the dock's Look 10 Clear Ice Rim
+        // material (dockIceGlass) with dark dock ink, so bar, chips,
+        // results and dock read as one family and nothing behind them
+        // is readable. Results/chips rise+fade instead of popping.
+        AnimatedVisibility(
+            visible = searchQuery.isNotBlank(),
+            enter = fadeIn(tween(180)) + expandVertically(tween(240)),
+            exit = fadeOut(tween(140)) + shrinkVertically(tween(200)),
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
+                    .heightIn(max = if (imeBottomDp > 0.dp) 240.dp else 320.dp)
                     .verticalScroll(rememberScrollState())
-                    .frostedGlass(RoundedCornerShape(20.dp))
+                    .dockIceGlass(RoundedCornerShape(24.dp))
                     .padding(vertical = 6.dp),
             ) {
                 if (results.isEmpty()) {
                     Text(
                         "No setting found for \"$searchQuery\" — try \"voice\", \"wallpaper\" or \"permission\".",
                         style = MaterialTheme.typography.bodySmall,
-                        color = scheme.textSecondary,
+                        color = LiquidGlass.HomeDockIcon,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     )
                 }
@@ -805,7 +825,7 @@ fun MonoSettingsScreen(
                         Icon(
                             Icons.Outlined.Search,
                             contentDescription = null,
-                            tint = scheme.textSecondary,
+                            tint = LiquidGlass.HomeDockIcon,
                             modifier = Modifier.size(18.dp),
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -813,27 +833,31 @@ fun MonoSettingsScreen(
                                 entry.title,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = scheme.textPrimary,
+                                color = LiquidGlass.HomeDockSelectedBg,
                                 maxLines = 1,
                             )
                             Text(
                                 entry.subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = scheme.textSecondary,
+                                color = LiquidGlass.HomeDockIcon,
                                 maxLines = 1,
                             )
                         }
                         Icon(
                             Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = null,
-                            tint = scheme.textSecondary,
+                            tint = LiquidGlass.HomeDockIcon,
                             modifier = Modifier.size(18.dp),
                         )
                     }
                 }
             }
         }
-        if (searchQuery.isEmpty()) {
+        AnimatedVisibility(
+            visible = searchQuery.isEmpty(),
+            enter = fadeIn(tween(180)) + expandVertically(tween(240)),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(180)),
+        ) {
             val suggestionIds = (recentSearchIds +
                 listOf("voice", "wallpaper", "permissions", "backup"))
                 .distinct().take(4)
@@ -849,26 +873,36 @@ fun MonoSettingsScreen(
                     if (entry != null) {
                         Box(
                             modifier = Modifier
-                                .frostedGlass(RoundedCornerShape(999.dp))
+                                .dockIceGlass(RoundedCornerShape(999.dp))
                                 .clickable { openSearchTarget(entry.target, entry.id) }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
                         ) {
                             Text(
-                                entry.title,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = scheme.textPrimary,
+                                // v41 short chip labels: full titles
+                                // ("Character & Live Wallpaper", "Check
+                                // Permissions") clipped mid-word at the
+                                // screen edge in Gyan's screenshot.
+                                shortChipLabel(entry.id, entry.title),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = LiquidGlass.HomeDockSelectedBg,
                                 maxLines = 1,
                             )
                         }
                     }
                 }
+                // End breathing room so the last chip can scroll fully
+                // clear of the edge instead of ending mid-word.
+                Spacer(Modifier.size(4.dp))
             }
+        }
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
-                .frostedGlass(RoundedCornerShape(999.dp))
+                .height(56.dp)
+                .dockIceGlass(RoundedCornerShape(999.dp))
                 .padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -876,7 +910,7 @@ fun MonoSettingsScreen(
             Icon(
                 Icons.Outlined.Search,
                 contentDescription = null,
-                tint = scheme.textSecondary,
+                tint = LiquidGlass.HomeDockIcon,
                 modifier = Modifier.size(20.dp),
             )
             Box(modifier = Modifier.weight(1f)) {
@@ -884,7 +918,7 @@ fun MonoSettingsScreen(
                     Text(
                         "Search settings",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.textSecondary,
+                        color = LiquidGlass.HomeDockIcon.copy(alpha = 0.75f),
                     )
                 }
                 BasicTextField(
@@ -892,9 +926,9 @@ fun MonoSettingsScreen(
                     onValueChange = { searchQuery = it },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = scheme.textPrimary,
+                        color = LiquidGlass.HomeDockSelectedBg,
                     ),
-                    cursorBrush = SolidColor(androidx.compose.ui.graphics.Color(0xFF2FD68F)),
+                    cursorBrush = SolidColor(LiquidGlass.HomeDockSelectedBg),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -902,7 +936,7 @@ fun MonoSettingsScreen(
                 Icon(
                     Icons.Filled.Close,
                     contentDescription = "Clear search",
-                    tint = scheme.textSecondary,
+                    tint = LiquidGlass.HomeDockIcon,
                     modifier = Modifier
                         .size(20.dp)
                         .clickable { searchQuery = "" },
@@ -911,6 +945,21 @@ fun MonoSettingsScreen(
         }
     }
     }
+}
+
+/** Short suggestion-chip labels (v41): full entry titles clipped at the
+ *  screen edge; chips show the short form, search still matches full. */
+private fun shortChipLabel(id: String, title: String): String = when (id) {
+    "voice" -> "Voice"
+    "wallpaper" -> "Wallpaper"
+    "permissions" -> "Permissions"
+    "backup" -> "Backup"
+    "api_keys" -> "API Keys"
+    "iris_os" -> "Iris OS"
+    "orb_reactions" -> "Reactions"
+    "edge_light" -> "Edge Light"
+    "web_search" -> "Web Search"
+    else -> title.substringBefore(" —").take(18)
 }
 
 /**
