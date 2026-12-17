@@ -557,11 +557,11 @@ fun AuraHomeScreen(
                             }
                         }
 
-                        // v40 Iris OS on Home: Now Bar (persona +
+                        // Now Bar on Home (persona +
                         // real toggles + Spotlight) + Quick Actions
                         // bento. v41: Now Brief rail removed from Home
                         // at Gyan's order ("home page clean chahiye") —
-                        // it still lives on the Iris OS screen.
+                        // it lives in Studio Tools.
                         var spotlightOpen by remember { mutableStateOf(false) }
                         Spacer(Modifier.height(16.dp))
                         com.aura.aura_ui.irisos.IrisNowBar(
