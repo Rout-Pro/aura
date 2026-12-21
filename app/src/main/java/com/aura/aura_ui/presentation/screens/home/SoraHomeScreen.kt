@@ -145,6 +145,7 @@ fun SoraHomeScreen(
     onOpenChatHub: () -> Unit,
     onOpenRoute: (String) -> Unit,
     initialPanel: SoraPanel = SoraPanel.HOME,
+    onPermissionFullScreen: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("sora_ui", 0) }
@@ -213,10 +214,14 @@ fun SoraHomeScreen(
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     LaunchedEffect(panel) { if (panel == SoraPanel.VOICE) { voiceSecs = 0; while (true) { delay(1000); voiceSecs++ } } }
+    // Permission onboarding is a standalone full screen: shell hides its dock.
+    LaunchedEffect(panel) { onPermissionFullScreen(panel == SoraPanel.PERMISSION) }
+    DisposableEffect(Unit) { onDispose { onPermissionFullScreen(false) } }
 
     Box(Modifier.fillMaxSize().background(Ink.Paper)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            // Header 54dp
+            // Header 54dp (hidden on the standalone permission screen)
+            if (panel != SoraPanel.PERMISSION) {
             Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 InkIconBtn(Icons.Filled.Menu, "History") { drawer = true }
                 Spacer(Modifier.weight(1f))
@@ -231,6 +236,7 @@ fun SoraHomeScreen(
                 InkIconBtn(Icons.Filled.Layers, "Floating bar") { toggleFloat() }
             }
             HorizontalDivider(color = Ink.InkC, thickness = 1.5.dp)
+            }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp),
@@ -503,7 +509,8 @@ fun SoraHomeScreen(
                 }
             }
 
-            // Composer
+            // Composer (hidden on the standalone permission screen)
+            if (panel != SoraPanel.PERMISSION)
             Column(Modifier.padding(horizontal = 14.dp).padding(bottom = 84.dp)) {
                 attachment?.let { name ->
                     Row(Modifier.background(Ink.AmberSoft, RoundedCornerShape(50)).border(1.5.dp, Ink.InkC, RoundedCornerShape(50))
