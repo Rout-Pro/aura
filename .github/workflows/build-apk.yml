@@ -13,11 +13,15 @@ name: Build Aura APK (crash-fix, no R8)
 # encrypted API-key store — the user had to re-type the Gemini key on
 # every single update.
 #
-# Fix: if the four repository secrets below exist, every build is signed
-# with the SAME release key and installs over the previous build with all
-# keys/settings intact. If none exist, the build still succeeds with the
-# old debug signing (nothing breaks). A partial set fails loudly instead
-# of silently shipping another one-off signature.
+# Fix (2026-12-21): the four repository secrets below are set with one
+# permanent release key (kept in the private workspace, never in this
+# repo), so every build is signed with the SAME key and installs over
+# the previous build with all keys/settings intact — no uninstall.
+# The signing step FAILS HARD when any secret is missing: there is no
+# debug-signing fallback, because one debug-signed publish would break
+# every later in-place update. Builds up to v47 were debug-signed, so
+# v48 needs a one-time uninstall (after Backup export); every update
+# after that installs over the top.
 #   KEYSTORE_BASE64    base64 of the .jks keystore file (one line)
 #   KEYSTORE_PASSWORD  keystore password
 #   KEY_ALIAS          key alias inside the keystore
@@ -108,26 +112,18 @@ jobs:
         # today but silent if a module ever renames its variant.
         run: gradle :app:testDebugUnitTest :mcp-server:testDebugUnitTest --stacktrace
 
-      - name: Configure release signing (only if secrets are set)
+      - name: Configure release signing (secrets required, fail hard)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ] && [ -z "$KEYSTORE_PASSWORD" ] && [ -z "$KEY_ALIAS" ] && [ -z "$KEY_PASSWORD" ]; then
-            echo "::warning::No signing secrets configured - building with debug signing. This APK will not install over a previous build."
-            echo "This APK will NOT install over a previous build; uninstalling"
-            echo "first wipes saved API keys. Add KEYSTORE_BASE64,"
-            echo "KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD repository"
-            echo "secrets for stable signing (see workflow header)."
-            exit 0
-          fi
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Signing secrets are only partially set. Set all four:"
+            echo "::error::Signing secrets missing. All four are required:"
             echo "::error::KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD"
-            echo "::error::(or none, for a debug-signed build). Refusing to ship"
-            echo "::error::a one-off signature by accident."
+            echo "::error::No debug-signing fallback: one debug-signed publish"
+            echo "::error::would break every later in-place update. Refusing to build."
             exit 1
           fi
           # Decode onto the runner temp dir — never into the workspace/repo.
@@ -175,8 +171,8 @@ jobs:
           CODE="$("$AAPT" dump badging app/build/outputs/apk/release/app-arm64-v8a-release.apk \
             | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
           echo "APK versionCode: $CODE"
-          if [ -z "$CODE" ] || [ "$CODE" -le 11400 ]; then
-            echo "::error::versionCode $CODE does not install over v42 (11400). Bump aura.versionFloor."
+          if [ -z "$CODE" ] || [ "$CODE" -le 12000 ]; then
+            echo "::error::versionCode $CODE does not install over v47 (12000). Bump aura.versionFloor."
             exit 1
           fi
 
