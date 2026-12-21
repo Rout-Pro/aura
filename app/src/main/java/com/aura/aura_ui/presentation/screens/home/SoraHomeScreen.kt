@@ -41,6 +41,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -74,15 +75,17 @@ enum class SoraPanel { HOME, INCOGNITO, CHAT, VOICE, PROJECTS, AGENT, CODE, BROW
 
 /** Neo-brutalist card: white fill, 2px ink border, hard offset shadow. */
 @Composable
-fun Modifier.inkCard(radius: Int = 18, shadow: Int = 4): Modifier = this
-    .background(Ink.InkC, RoundedCornerShape(radius.dp))
-    .padding(top = shadow.dp)
+fun Modifier.inkCard(radius: Int = 26, shadow: Int = 4): Modifier = this
+    // Ink Paper Claymorphism: puffy inflated clay card, soft layered shadow,
+    // crisp ink rim, warm inner tint at the base.
+    .shadow(elevation = (10 + shadow * 2).dp, shape = RoundedCornerShape(radius.dp),
+        ambientColor = Ink.InkC.copy(alpha = 0.35f), spotColor = Ink.Amber.copy(alpha = 0.45f))
     .background(Ink.Card, RoundedCornerShape(radius.dp))
     .border(2.dp, Ink.InkC, RoundedCornerShape(radius.dp))
 
 @Composable
 private fun InkIconBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).background(Ink.Card, CircleShape).border(2.dp, Ink.InkC, CircleShape)
+    Box(Modifier.size(42.dp).shadow(8.dp, CircleShape, ambientColor = Ink.InkC.copy(alpha=0.3f), spotColor = Ink.Amber.copy(alpha=0.4f)).background(Ink.Card, CircleShape).border(2.dp, Ink.InkC, CircleShape)
         .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, desc, tint = Ink.InkC, modifier = Modifier.size(19.dp))
     }
