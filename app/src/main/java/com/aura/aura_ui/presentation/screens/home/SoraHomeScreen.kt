@@ -215,6 +215,8 @@ fun SoraHomeScreen(
         } catch (e: Exception) { toast("Floating bar ke liye overlay permission chahiye") }
     }
 
+    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
     fun startVoice() {
         // Real listening, not a fake state cycle: overlay voice session
         // (Gemini Live -> ElevenLabs -> Piper, never device voice).
@@ -235,8 +237,6 @@ fun SoraHomeScreen(
         if (uri != null) attachment = uri.lastPathSegment?.substringAfterLast('/') ?: "file" }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
         if (bmp != null) attachment = "camera-photo.jpg" }
-    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
-    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
