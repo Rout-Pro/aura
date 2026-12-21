@@ -150,7 +150,7 @@ fun SoraHomeScreen(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("sora_ui", 0) }
     var panel by remember { mutableStateOf(
-        if (initialPanel == SoraPanel.HOME && !prefs.getBoolean("ink_perm_done", false)) SoraPanel.PERMISSION else initialPanel) }
+        if (initialPanel == SoraPanel.HOME && !prefs.getBoolean("ink_onboarding_done_v48", false)) SoraPanel.PERMISSION else initialPanel) }
     var drawer by remember { mutableStateOf(false) }
     var plusSheet by remember { mutableStateOf(false) }
     var modelSheet by remember { mutableStateOf(false) }
@@ -239,7 +239,7 @@ fun SoraHomeScreen(
             }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp),
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 16.dp).padding(bottom = if (panel == SoraPanel.PERMISSION) 24.dp else 0.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when (panel) {
                         SoraPanel.PERMISSION -> {
@@ -284,11 +284,11 @@ fun SoraHomeScreen(
                                 trailing = { InkSwitch(a11yOk) { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }) {
                                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                             Box(Modifier.fillMaxWidth().background(Ink.InkC, RoundedCornerShape(50))
-                                .clickable { save("ink_perm_done", true); panel = SoraPanel.HOME }.padding(vertical = 16.dp),
+                                .clickable { save("ink_onboarding_done_v48", true); panel = SoraPanel.HOME }.padding(vertical = 16.dp),
                                 contentAlignment = Alignment.Center) {
                                 Text("Continue to Sora →", color = Ink.Paper, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                             }
-                            TextButton(onClick = { save("ink_perm_done", true); panel = SoraPanel.HOME },
+                            TextButton(onClick = { save("ink_onboarding_done_v48", true); panel = SoraPanel.HOME },
                                 modifier = Modifier.align(Alignment.CenterHorizontally)) {
                                 Text("Skip for now", color = Ink.Muted) }
                         }
