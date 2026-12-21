@@ -36,14 +36,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ripple
@@ -281,10 +282,10 @@ private val tabRoutes: Set<String?> = setOf(
 
 // Sora preview dock: Chat · Projects · Code · Artifacts (single dark glass pill look).
 private val bottomTabs = listOf(
-    BottomTab(AuraRoutes.HOME, "Chat", Icons.Outlined.Home, Icons.Filled.Home),
-    BottomTab(AuraRoutes.SORA_PROJECTS, "Projects", Icons.Outlined.SmartToy, Icons.Filled.SmartToy),
-    BottomTab(AuraRoutes.SORA_CODE, "Code", Icons.Outlined.Hub, Icons.Filled.Hub),
-    BottomTab(AuraRoutes.SORA_ARTIFACTS, "Artifacts", Icons.Outlined.Settings, Icons.Filled.Settings),
+    BottomTab(AuraRoutes.HOME, "Chat", Icons.Outlined.Forum, Icons.Filled.Forum),
+    BottomTab(AuraRoutes.SORA_PROJECTS, "Projects", Icons.Outlined.Inventory2, Icons.Filled.Inventory2),
+    BottomTab(AuraRoutes.SORA_CODE, "Code", Icons.Outlined.Code, Icons.Filled.Code),
+    BottomTab(AuraRoutes.SORA_ARTIFACTS, "Artifacts", Icons.Outlined.Layers, Icons.Filled.Layers),
 )
 
 /** Dock order index for a route (subpages count as their parent tab),
@@ -1307,60 +1308,17 @@ private fun CapsuleTabs(
     backdrop: GraphicsLayer? = null,
     backdropOrigin: () -> Offset = { Offset.Zero },
 ) {
-    val reducedMotion = rememberReducedMotion()
-    val flexSpec = if (reducedMotion) {
-        androidx.compose.animation.core.snap()
-    } else {
-        // v31 fluid: sliding liquid-glass indicator stretch + spring
-        // overshoot on tab switch (layout/design unchanged).
-        spring<Float>(dampingRatio = 0.72f, stiffness = 210f)
-    }
-    val flexes = bottomTabs.map { tab ->
-        val flex by animateFloatAsState(
-            targetValue = DockGeometry.flexFor(tab.route == currentRoute),
-            animationSpec = flexSpec,
-            label = "dockFlex-${tab.label}",
-        )
-        flex
-    }
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
-    ) {
-        // Design width centred; only narrower screens scale down.
-        val totalWidth = minOf(maxWidth.value, DockGeometry.DesignWidth)
-        val (leftWidth, rightWidth) = DockGeometry.islandWidths(totalWidth, flexes)
-        Row(
-            modifier = Modifier.width(totalWidth.dp),
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement
-                .spacedBy(DockGeometry.IslandGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DockIsland(modifier = Modifier.width(leftWidth.dp), backdrop = backdrop, backdropOrigin = backdropOrigin) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    bottomTabs.take(3).forEachIndexed { index, tab ->
-                        CapsuleTabItem(
-                            tab = tab,
-                            selected = tab.route == currentRoute,
-                            capsule = capsule,
-                            onSelect = onSelect,
-                            modifier = Modifier.width(
-                                DockGeometry.tabWidth(totalWidth, flexes, index).dp,
-                            ),
-                        )
-                    }
-                }
-            }
-            DockIsland(modifier = Modifier.width(rightWidth.dp), backdrop = backdrop, backdropOrigin = backdropOrigin) {
-                val tab = bottomTabs[3]
+    // Preview dito: one floating frosted pill, 4 equal icon tabs,
+    // active tab in a lighter pill capsule, no labels, no split island.
+    DockIsland(modifier = Modifier.fillMaxWidth(), backdrop = backdrop, backdropOrigin = backdropOrigin) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            bottomTabs.forEach { tab ->
                 CapsuleTabItem(
                     tab = tab,
                     selected = tab.route == currentRoute,
                     capsule = capsule,
                     onSelect = onSelect,
-                    modifier = Modifier.width(
-                        DockGeometry.tabWidth(totalWidth, flexes, 3).dp,
-                    ),
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -1424,28 +1382,11 @@ private fun CapsuleTabItem(
     ) {
         Icon(
             // Outlined thin-line vector icons in both states (design #06).
-            imageVector = tab.icon,
+            imageVector = if (selected) tab.selectedIcon else tab.icon,
             // Null: merged tab semantics announce the label once.
             contentDescription = null,
             tint = tint,
             modifier = Modifier.size(22.dp),
         )
-        AnimatedVisibility(
-            visible = selected,
-            enter = fadeIn(tween(240)) + expandHorizontally(tween(320)),
-            exit = fadeOut(tween(160)) + shrinkHorizontally(tween(240)),
-        ) {
-            Text(
-                text = tab.label,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = tint,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.padding(start = 6.dp),
-            )
-        }
     }
 }
