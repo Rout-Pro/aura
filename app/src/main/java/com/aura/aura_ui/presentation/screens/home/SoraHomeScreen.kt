@@ -204,6 +204,20 @@ fun SoraHomeScreen(
         } catch (e: Exception) { toast("Floating bar ke liye overlay permission chahiye") }
     }
 
+    fun startVoice() {
+        // Real listening, not a fake state cycle: overlay voice session
+        // (Gemini Live -> ElevenLabs -> Piper, never device voice).
+        val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!micOk) { toast("Microphone permission do, phir Sora sunegi"); return }
+        if (!Settings.canDrawOverlays(context)) {
+            toast("Floating Bar permission do, phir Sora bolegi")
+            context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName)))
+            return
+        }
+        voiceState = "Listening"
+        com.aura.aura_ui.overlay.AuraOverlayService.showAndListen(context, "sora_voice")
+    }
+
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) attachment = uri.lastPathSegment?.substringAfterLast('/') ?: "photo" }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -213,7 +227,7 @@ fun SoraHomeScreen(
     val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    LaunchedEffect(panel) { if (panel == SoraPanel.VOICE) { voiceSecs = 0; while (true) { delay(1000); voiceSecs++ } } }
+    LaunchedEffect(panel) { if (panel == SoraPanel.VOICE) { startVoice(); voiceSecs = 0; while (true) { delay(1000); voiceSecs++ } } }
     // Permission onboarding is a standalone full screen: shell hides its dock.
     LaunchedEffect(panel) { onPermissionFullScreen(panel == SoraPanel.PERMISSION) }
     DisposableEffect(Unit) { onDispose { onPermissionFullScreen(false) } }
@@ -243,9 +257,9 @@ fun SoraHomeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when (panel) {
                         SoraPanel.PERMISSION -> {
-                            Column(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                InkOrb(72)
-                                Spacer(Modifier.height(16.dp)); Eyebrow("13 · INK PAPER")
+                            Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                InkOrb(56)
+                                Spacer(Modifier.height(10.dp)); Eyebrow("13 · INK PAPER")
                                 Spacer(Modifier.height(8.dp))
                                 Text("Enable Sora Access", color = Ink.InkC, fontSize = 28.sp,
                                     fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
@@ -348,11 +362,7 @@ fun SoraHomeScreen(
                                 InkIconBtn(Icons.Filled.KeyboardArrowDown, "Float") { toggleFloat(); panel = SoraPanel.HOME }
                             }
                             Column(Modifier.fillMaxWidth().padding(top = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.clickable {
-                                    voiceState = when (voiceState) { "Listening" -> "Hearing you..."; "Hearing you..." -> "Thinking...";
-                                        "Thinking..." -> "Speaking"; else -> "Listening" }
-                                    if (voiceState == "Hearing you...") onStartChat(null)
-                                }) { InkOrb(210, voiceState) }
+Box(Modifier.clickable { startVoice() }) { InkOrb(210, voiceState) }
                                 Spacer(Modifier.height(26.dp))
                                 Text(voiceState, color = Ink.InkC, fontSize = 21.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
                                 Spacer(Modifier.height(8.dp))
