@@ -84,14 +84,14 @@ fun SoraStarburst(size: androidx.compose.ui.unit.Dp = 64.dp, color: Color = Sora
 }
 
 @Composable
-private fun GlassIconBtn(icon: ImageVector, desc: String, onClick: () -> Unit, tint: Color = SoraColors.Ink) {
+private fun GlassIconBtn(icon: ImageVector, desc: String, tint: Color = SoraColors.Ink, onClick: () -> Unit) {
     Box(Modifier.size(44.dp).soraGlass(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, desc, tint = tint, modifier = Modifier.size(20.dp))
     }
 }
 
 @Composable
-private fun RowCard(icon: ImageVector, title: String, sub: String, onClick: () -> Unit, trailing: @Composable (() -> Unit)? = null) {
+private fun RowCard(icon: ImageVector, title: String, sub: String, trailing: @Composable (() -> Unit)? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().soraGlass(RoundedCornerShape(20.dp), 0.85f).clickable(onClick = onClick).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = SoraColors.CoralSoft, modifier = Modifier.size(22.dp))
@@ -118,6 +118,7 @@ private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> U
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SoraHomeScreen(
     onStartChat: (String?) -> Unit,
@@ -319,12 +320,8 @@ fun SoraHomeScreen(
                                 RowCard(Icons.Filled.SmartToy, "Sora 5.0 Agent", "Phone control · Screen Vision · MCP") { onOpenRoute("agent") }
                                 RowCard(Icons.Filled.Extension, "Capabilities", "App control, browser, memory, voice") { onOpenRoute("agent/tools") }
                                 RowCard(Icons.Filled.MenuBook, "Knowledge Base", "Saved collections, on-device") { onOpenRoute("agent/knowledge_hub") }
-                                RowCard(Icons.Filled.Shield, "Confirm before acting", "Posting, sending, deleting, purchases", onClick = {}) {
-                                    RowCardTrailingSwitch(confirmFirst) { confirmFirst = it; save("confirm", it) }
-                                }
-                                RowCard(Icons.Filled.AutoAwesome, "Butler Mode", "Proactive help, quiet hours respected", onClick = {}) {
-                                    RowCardTrailingSwitch(butler) { butler = it; save("butler", it) }
-                                }
+                                RowCard(Icons.Filled.Shield, "Confirm before acting", "Posting, sending, deleting, purchases", trailing = { RowCardTrailingSwitch(confirmFirst) { confirmFirst = it; save("confirm", it) } }) {}
+                                RowCard(Icons.Filled.AutoAwesome, "Butler Mode", "Proactive help, quiet hours respected", trailing = { RowCardTrailingSwitch(butler) { butler = it; save("butler", it) } }) {}
                             }
                         }
                         SoraPanel.CODE, SoraPanel.BROWSER, SoraPanel.MCP, SoraPanel.LOGS -> {
@@ -467,9 +464,7 @@ fun SoraHomeScreen(
                                     }
                                 }
                             }
-                            RowCard(Icons.Filled.Language, "Browser Glass", "Frosted dock on every page", onClick = {}) {
-                                RowCardTrailingSwitch(browserGlass) { browserGlass = it; save("browser_glass", it) }
-                            }
+                            RowCard(Icons.Filled.Language, "Browser Glass", "Frosted dock on every page", trailing = { RowCardTrailingSwitch(browserGlass) { browserGlass = it; save("browser_glass", it) } }) {}
                             RowCard(Icons.Filled.Face, "Orb Reactions / Character", "Apna approved character Orb yahan hai") { onOpenRoute("settings/orb_reactions") }
                         }
                     }
