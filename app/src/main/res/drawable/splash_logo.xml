@@ -1,14 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Splash badge: the COLORED AURA mark on an ink circle. The system masks this
-     to a circle on the splash. -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:top="32dp"
-        android:bottom="32dp"
-        android:left="32dp"
-        android:right="32dp">
-        <bitmap
-            android:src="@mipmap/ic_launcher_foreground"
-            android:gravity="fill" />
-    </item>
-</layer-list>
+<!-- Sora Ink Paper splash badge: white paper circle, ink ring, amber ring,
+     charcoal core — matches the in-app InkOrb. Replaces the old Aura mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="240dp"
+    android:viewportWidth="240"
+    android:viewportHeight="240">
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#151513"
+        android:strokeWidth="5"
+        android:pathData="M120,18 a102,102 0 1,0 0.001,0 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E58E26"
+        android:strokeWidth="7"
+        android:pathData="M120,48 a72,72 0 1,0 0.001,0 Z" />
+    <path
+        android:fillColor="#151513"
+        android:pathData="M120,84 a36,36 0 1,0 0.001,0 Z" />
+    <path
+        android:fillColor="#E58E26"
+        android:pathData="M120,108 a12,12 0 1,0 0.001,0 Z" />
+</vector>
