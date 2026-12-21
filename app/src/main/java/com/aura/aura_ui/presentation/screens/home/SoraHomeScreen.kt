@@ -131,6 +131,10 @@ private fun InkOrb(size: Int, state: String = "Listening") {
             drawLine(Ink.InkC, Offset(c.x + (r1 * cos(a)).toFloat(), c.y + (r1 * sin(a)).toFloat()),
                 Offset(c.x + (r2 * cos(a)).toFloat(), c.y + (r2 * sin(a)).toFloat()), strokeWidth = 4f, cap = StrokeCap.Round)
         }
+        if (state == "Speaking") for (i in 1..3)
+            drawCircle(Ink.Amber.copy(alpha = 0.35f / i), r * (0.5f + 0.14f * i) * pulse, c, style = Stroke(3f))
+        if (state == "Thinking...") drawArc(Ink.Amber, rot * 2f, 120f, false,
+            Offset(c.x - r * 0.55f, c.y - r * 0.55f), androidx.compose.ui.geometry.Size(r * 1.1f, r * 1.1f), style = Stroke(5f, cap = StrokeCap.Round))
         drawCircle(Ink.InkC, r * 0.42f * pulse, c)
         drawCircle(Ink.Amber, r * 0.14f, c)
     }
@@ -170,6 +174,7 @@ fun SoraHomeScreen(
     var searchQ by remember { mutableStateOf("") }
     var permTick by remember { mutableIntStateOf(0) }
     var grantStep by remember { mutableIntStateOf(-1) }
+    var onboardingKey by remember { mutableStateOf("") }
     val sent = remember { mutableStateListOf<String>() }
     val todos = remember { mutableStateListOf<String>().apply { addAll(prefs.getStringSet("ink_todos", emptySet()) ?: emptySet()) } }
     val notes = remember { mutableStateListOf<String>().apply { addAll(prefs.getStringSet("ink_notes", emptySet()) ?: emptySet()) } }
@@ -291,7 +296,7 @@ fun SoraHomeScreen(
             }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 16.dp).padding(bottom = if (panel == SoraPanel.PERMISSION) 24.dp else 176.dp),
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 16.dp).padding(bottom = if (panel == SoraPanel.PERMISSION) 24.dp else 168.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when (panel) {
                         SoraPanel.PERMISSION -> {
@@ -323,27 +328,39 @@ fun SoraHomeScreen(
                                     Text(if (grantStep >= 0) "Granting…" else "Grant All", color = Ink.InkC, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 }
                             }
-                            InkRow(Icons.Filled.Mic, "Microphone", "Real-time voice & wake word", sh,
+                            InkRow(Icons.Filled.Mic, "Microphone", if (micOk) "Real-time voice & wake word" else "Tap karke grant karo — voice & wake word", sh,
                                 trailing = { InkSwitch(micOk) { if (it) micPerm.launch(Manifest.permission.RECORD_AUDIO) } }) {
                                 micPerm.launch(Manifest.permission.RECORD_AUDIO) }
-                            InkRow(Icons.Filled.Layers, "Floating Bar", "Display over other apps", sh,
+                            InkRow(Icons.Filled.Layers, "Floating Bar", if (overlayOk) "Display over other apps" else "Tap karke grant karo — floating bar", sh,
                                 trailing = { InkSwitch(overlayOk) {
                                     context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))) } }) {
                                 context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))) }
-                            InkRow(Icons.Filled.Notifications, "Notifications", "Live task updates & replies", sh,
+                            InkRow(Icons.Filled.Notifications, "Notifications", if (notifOk) "Live task updates & replies" else "Tap karke grant karo — task updates", sh,
                                 trailing = { InkSwitch(notifOk) { if (it && Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) } }) {
                                 if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                            InkRow(Icons.Filled.Visibility, "Accessibility", "Read & tap UI safely on device", sh,
+                            InkRow(Icons.Filled.Visibility, "Accessibility", if (a11yOk) "Read & tap UI safely on device" else "Tap karke grant karo — screen read & tap", sh,
                                 trailing = { InkSwitch(a11yOk) { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }) {
                                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                            Eyebrow("API KEY · GEMINI")
+                            OutlinedTextField(onboardingKey, { onboardingKey = it },
+                                placeholder = { Text("Gemini API key paste karo (app ke andar encrypted rahegi)", color = Ink.Muted, fontSize = 13.sp) },
+                                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), singleLine = true,
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink.InkC, unfocusedTextColor = Ink.InkC,
+                                    focusedBorderColor = Ink.InkC, unfocusedBorderColor = Ink.InkC, focusedContainerColor = Ink.Card, unfocusedContainerColor = Ink.Card))
+                            Text("Key baad mein Settings → API Keys se bhi badal sakte ho. Chat mein kabhi mat bhejna.",
+                                color = Ink.Muted, fontSize = 12.sp)
                             Box(Modifier.fillMaxWidth().background(Ink.InkC, RoundedCornerShape(50))
-                                .clickable { save("ink_onboarding_done_v48", true); panel = SoraPanel.HOME }.padding(vertical = 16.dp),
+                                .clickable {
+                                    if (onboardingKey.isNotBlank()) try {
+                                        com.aura.aura_ui.mcp.bridge.ProviderKeyStore(context).apply {
+                                            setKey("gemini", onboardingKey.trim()); setSelectedEndpointId("gemini") }
+                                        onboardingKey = ""; toast("API key save ho gayi")
+                                    } catch (_: Exception) { toast("Key save nahi hui — Settings se try karo") }
+                                    save("ink_onboarding_done_v48", true); panel = SoraPanel.HOME }.padding(vertical = 16.dp),
                                 contentAlignment = Alignment.Center) {
                                 Text("Continue to Sora →", color = Ink.Paper, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                             }
-                            TextButton(onClick = { save("ink_onboarding_done_v48", true); panel = SoraPanel.HOME },
-                                modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                                Text("Skip for now", color = Ink.Muted) }
                         }
                         SoraPanel.HOME, SoraPanel.INCOGNITO, SoraPanel.CHAT -> {
                             if (sent.isEmpty()) {
@@ -560,7 +577,7 @@ Box(Modifier.clickable { startVoice() }) { InkOrb(210, voiceState) }
 
             // Composer (hidden on the standalone permission screen)
             if (panel != SoraPanel.PERMISSION && !drawer)
-            Column(Modifier.imePadding().padding(horizontal = 14.dp).padding(bottom = 80.dp)) {
+            Column(Modifier.imePadding().padding(horizontal = 14.dp).padding(bottom = 76.dp)) {
                 attachment?.let { name ->
                     Row(Modifier.background(Ink.AmberSoft, RoundedCornerShape(50)).border(1.5.dp, Ink.InkC, RoundedCornerShape(50))
                         .padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
