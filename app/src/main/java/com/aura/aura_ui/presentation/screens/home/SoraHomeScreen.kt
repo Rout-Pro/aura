@@ -245,7 +245,10 @@ fun SoraHomeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when (panel) {
                         SoraPanel.HOME, SoraPanel.INCOGNITO -> {
-                            Column(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp))
+                                .background(Brush.verticalGradient(listOf(Color(0xFF3A241A), Color(0xFF241610), Color(0xFF17100C))))
+                                .border(1.dp, SoraColors.Rim, RoundedCornerShape(36.dp))
+                                .padding(top = 54.dp, bottom = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 if (incognito) {
                                     Icon(Icons.Filled.VisibilityOff, null, tint = SoraColors.Ink, modifier = Modifier.size(52.dp))
                                     Spacer(Modifier.height(16.dp))
@@ -258,51 +261,49 @@ fun SoraHomeScreen(
                                     SoraStarburst(56.dp)
                                     Spacer(Modifier.height(12.dp))
                                     Text("$greeting, Gyan", color = SoraColors.Ink, fontSize = 28.sp, fontFamily = FontFamily.Serif)
-                                    Spacer(Modifier.height(14.dp))
+                                    Spacer(Modifier.height(6.dp))
                                     Box {
-                                        Row(Modifier.soraGlass(RoundedCornerShape(50)).clickable { butlerMenu = true }.padding(horizontal = 16.dp, vertical = 9.dp),
-                                            verticalAlignment = Alignment.CenterVertically) {
-                                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (butler) SoraColors.Green else SoraColors.Muted))
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(if (butler) "Free plan" else "Professional Mode", color = SoraColors.Ink, fontSize = 13.sp)
-                                            Icon(Icons.Filled.KeyboardArrowDown, null, tint = SoraColors.Muted)
-                                        }
+                                        Text(if (butler) "Butler Mode" else "Professional Mode", color = SoraColors.Muted, fontSize = 14.sp,
+                                            modifier = Modifier.clickable { butlerMenu = true }.padding(horizontal = 16.dp, vertical = 6.dp))
                                         DropdownMenu(expanded = butlerMenu, onDismissRequest = { butlerMenu = false }) {
                                             DropdownMenuItem(text = { Text("Butler Mode — proactive help") }, onClick = { butler = true; save("butler", true); butlerMenu = false })
                                             DropdownMenuItem(text = { Text("Professional Mode") }, onClick = { butler = false; save("butler", false); butlerMenu = false })
                                             DropdownMenuItem(text = { Text("Ruby / Character settings") }, onClick = { butlerMenu = false; onOpenRoute("agent/character") })
                                         }
                                     }
-                                    Spacer(Modifier.height(16.dp))
-                                    Text("Ask Sora to open an app, search, or remember something",
-                                        color = SoraColors.Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 36.dp))
                                 }
                             }
                             if (!incognito) {
-                                Spacer(Modifier.height(10.dp))
-                                Text("YOUR APPS", color = SoraColors.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    listOf(
-                                        Triple("WhatsApp", "com.whatsapp", Color(0xFF25D366)),
-                                        Triple("YouTube", "com.google.android.youtube", Color(0xFFFF3B30)),
-                                        Triple("Gmail", "com.google.android.gm", Color(0xFFEA4335)),
-                                        Triple("Instagram", "com.instagram.android", Color(0xFFE1306C)),
-                                        Triple("Telegram", "org.telegram.messenger", Color(0xFF2AABEE)),
-                                    ).forEach { (name, pkg, col) ->
-                                        Column(Modifier.width(56.dp).soraGlass(RoundedCornerShape(20.dp), 0.85f)
-                                            .clickable { launchApp(pkg, name) }.padding(vertical = 10.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally) {
-BrandedAppIcon(name)
-                                            Spacer(Modifier.height(7.dp))
-                                            Text(name, color = SoraColors.Ink, fontSize = 11.sp, maxLines = 1)
+                                // Design 7 Split Screen: 2x2 action cards
+                                listOf(
+                                    listOf(Triple(Icons.Filled.Language, "Browser", 0), Triple(Icons.Filled.GridView, "Projects", 1)),
+                                    listOf(Triple(Icons.Filled.FavoriteBorder, "Memory", 2), Triple(Icons.Filled.Code, "Code", 3)),
+                                ).forEach { row ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        row.forEach { (icon, label, act) ->
+                                            Row(Modifier.weight(1f).soraGlass(RoundedCornerShape(24.dp), 0.85f)
+                                                .clickable { when (act) { 0 -> onOpenBrowser(); 1 -> panel = SoraPanel.PROJECTS; 2 -> panel = SoraPanel.MEMORY; else -> panel = SoraPanel.CODE } }
+                                                .padding(horizontal = 18.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(icon, label, tint = SoraColors.Ink, modifier = Modifier.size(20.dp))
+                                                Spacer(Modifier.width(12.dp))
+                                                Text(label, color = SoraColors.Ink, fontSize = 15.sp)
+                                            }
                                         }
                                     }
-                                    Column(Modifier.width(56.dp).soraGlass(RoundedCornerShape(20.dp), 0.85f)
-                                        .clickable { onOpenBrowser() }.padding(vertical = 10.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally) {
-                                        SoraStarburst(26.dp)
-                                        Spacer(Modifier.height(7.dp))
-                                        Text("Browser", color = SoraColors.Ink, fontSize = 11.sp)
+                                }
+                                // App icon row (preview: 5 colourful squares, no labels)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    listOf(
+                                        Triple(Icons.Filled.ChatBubbleOutline, "WhatsApp", "com.whatsapp") to Color(0xFF25D366),
+                                        Triple(Icons.Filled.PlayArrow, "YouTube", "com.google.android.youtube") to Color(0xFFFF3B30),
+                                        Triple(Icons.Filled.Description, "Gmail", "com.google.android.gm") to Color.White,
+                                        Triple(Icons.Filled.PhotoCamera, "Instagram", "com.instagram.android") to Color(0xFFE1306C),
+                                        Triple(Icons.Filled.Send, "Telegram", "org.telegram.messenger") to Color(0xFF2AABEE),
+                                    ).forEach { (app, bg) ->
+                                        Box(Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(bg)
+                                            .clickable { launchApp(app.third, app.second) }, contentAlignment = Alignment.Center) {
+                                            Icon(app.first, app.second, tint = if (bg == Color.White) Color(0xFFEA4335) else Color.White, modifier = Modifier.size(26.dp))
+                                        }
                                     }
                                 }
                             }
