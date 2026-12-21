@@ -284,7 +284,7 @@ class FloatingBarService : Service() {
         GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(color)
-            if (stroke != Color.TRANSPARENT) setStroke(dp(1), stroke)
+            if (stroke != Color.TRANSPARENT) setStroke(dp(2), stroke)
         }
 
     private fun pillBg(color: Int, stroke: Int = Color.rgb(21, 21, 19)): GradientDrawable =
@@ -654,24 +654,24 @@ class FloatingBarService : Service() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(28).toFloat()
-                setColor(Color.argb(235, 28, 28, 34))
-                setStroke(1, Color.argb(70, 255, 255, 255))
+                setColor(Color.rgb(255, 255, 255))
+                setStroke(dp(2), Color.rgb(21, 21, 19))
             }
             setPadding(dp(6), dp(6), dp(6), dp(6))
             elevation = dp(8).toFloat()
         }
         val closeBtn = ImageButton(this).apply {
             setImageResource(R.drawable.ic_close)
-            setColorFilter(Color.WHITE)
-            background = circleBg(Color.argb(40, 255, 255, 255))
+            setColorFilter(Color.rgb(21, 21, 19))
+            background = circleBg(Color.rgb(237, 232, 220), Color.rgb(21, 21, 19))
             contentDescription = "Minimise FF bar"
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             setPadding(dp(9), dp(9), dp(9), dp(9))
         }
         val input = EditText(this).apply {
             hint = "Ask anything"
-            setHintTextColor(Color.rgb(154, 154, 163))
-            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(110, 106, 97))
+            setTextColor(Color.rgb(21, 21, 19))
             textSize = 15f
             background = null
             isSingleLine = true
@@ -685,7 +685,7 @@ class FloatingBarService : Service() {
         val logo = ImageView(this).apply {
             setImageResource(R.drawable.iris_orb_character)
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = circleBg(Color.rgb(20, 20, 28))
+            background = circleBg(Color.rgb(253, 240, 222), Color.rgb(229, 142, 38))
             clipToOutline = true
             outlineProvider = object : android.view.ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: android.graphics.Outline) {
