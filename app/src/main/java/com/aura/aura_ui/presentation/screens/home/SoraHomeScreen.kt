@@ -12,6 +12,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -258,7 +260,9 @@ fun SoraHomeScreen(
                                         color = SoraColors.Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 30.dp))
                                     TextButton(onClick = { onOpenRoute("settings/privacy") }) { Text("Learn more", color = SoraColors.Ink) }
                                 } else {
-                                    SoraStarburst(56.dp)
+                                    val pulse = rememberInfiniteTransition(label = "hero")
+                                    val scale by pulse.animateFloat(1f, 1.08f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
+                                    Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.clickable { panel = SoraPanel.VOICE }) { SoraStarburst(56.dp) }
                                     Spacer(Modifier.height(12.dp))
                                     Text("$greeting, Gyan", color = SoraColors.Ink, fontSize = 28.sp, fontFamily = FontFamily.Serif)
                                     Spacer(Modifier.height(6.dp))
