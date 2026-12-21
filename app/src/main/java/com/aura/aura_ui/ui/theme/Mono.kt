@@ -17,33 +17,33 @@ import androidx.compose.ui.unit.dp
 
 object Mono {
     // --- Canvas (white world) ---
-    val Canvas = Color(0xFF000000)          // deep navy-black; sync: LiquidGlass.Bg/Capsule.canvas/Theme.background
-    val CanvasHigh = Color(0xFF141416)      // elevated glass surface
-    val Outline = Color(0x24FFFFFF)         // preview hairline: white 14%
-    val TextPrimary = Color(0xFFF4F4F6)     // preview --ink
-    val TextSecondary = Color(0xFF9E9EA6)   // preview --ink-dim (62%)
+    val Canvas = Color(0xFFF7F4EC)          // deep navy-black; sync: LiquidGlass.Bg/Capsule.canvas/Theme.background
+    val CanvasHigh = Color(0xFFFFFFFF)      // elevated glass surface
+    val Outline = Color(0xFF151513)         // preview hairline: white 14%
+    val TextPrimary = Color(0xFF151513)     // preview --ink
+    val TextSecondary = Color(0xFF6E6A61)   // preview --ink-dim (62%)
 
     // --- Ink (black world) ---
-    val Ink = Color(0xFF1C1C20)             // dark glass cards/pills on black
-    val InkSoft = Color(0xFF242428)         // nested glass surface
-    val InkPressed = Color(0xFF2C2C30)      // pressed glass
-    val TextOnInk = Color(0xFFF5F5F7)       // primary text on glass
-    val TextOnInkDim = Color(0xFF98989F)    // secondary text on glass
-    val OutlineOnInk = Color(0x24FFFFFF)    // white 14% hairline
+    val Ink = Color(0xFFFFFFFF)             // dark glass cards/pills on black
+    val InkSoft = Color(0xFFEDE8DC)         // nested glass surface
+    val InkPressed = Color(0xFFFDF0DE)      // pressed glass
+    val TextOnInk = Color(0xFF151513)       // primary text on glass
+    val TextOnInkDim = Color(0xFF6E6A61)    // secondary text on glass
+    val OutlineOnInk = Color(0xFF151513)    // white 14% hairline
 
     // --- Blood (semantic attention only) ---
-    val Blood = Color(0xFFFF453A)           // live dot, destructive, broken-permission
+    val Blood = Color(0xFFD14343)           // live dot, destructive, broken-permission
     val BloodPressed = Color(0xFFD70015)
     val BloodContainer = Color(0x24FF453A)  // soft red field behind warning banners
 
     // --- Toggle green (the ONE sanctioned color exception) ---
     // iOS system green for the "on" state of switches, per the Settings-screen brief.
     // Used ONLY as a switch checked-track fill — never as content, canvas, or accent.
-    val ToggleGreen = Color(0xFF22C55E)         // preview ON track (green gradient mid)
+    val ToggleGreen = Color(0xFFE58E26)         // preview ON track (green gradient mid)
     // OFF track is an OPAQUE dark grey (preview #33333a): a translucent white
     // track + white thumb vanished on light strips and washed out on glass.
-    val ToggleTrackOff = Color(0xFF33333A)
-    val ToggleTrackOffDark = Color(0xFF33333A)
+    val ToggleTrackOff = Color(0xFFEDE8DC)
+    val ToggleTrackOffDark = Color(0xFFEDE8DC)
 
     // --- Spacing scale (one rhythm app-wide) ---
     val ScreenH = 18.dp                     // preview screen padding                     // standard horizontal screen padding
@@ -97,27 +97,27 @@ data class MonoScheme(
 // greige/charcoal Capsule palette. Mono.Ink/Blood constants are unchanged —
 // the overlay (frozen) keeps its exact colors.
 private val LightScheme = MonoScheme(
-    canvas = Color(0xFF000000), // deep navy-black canvas (see Mono.Canvas)
-    card = Color(0x12FFFFFF),          // white 7% glass fill
-    chip = Color(0x17FFFFFF),          // white 9% icon well
-    chipContent = Color(0xFFF5F5F7),
-    textPrimary = Color(0xFFF5F5F7),
-    textSecondary = Color(0xFF98989F),
-    divider = Color(0x0FFFFFFF),       // white 6% row divider
-    outline = Color(0x24FFFFFF),
+    canvas = Color(0xFFF7F4EC), // deep navy-black canvas (see Mono.Canvas)
+    card = Color(0xFFFFFFFF),          // white 7% glass fill
+    chip = Color(0xFFEDE8DC),          // white 9% icon well
+    chipContent = Color(0xFF151513),
+    textPrimary = Color(0xFF151513),
+    textSecondary = Color(0xFF6E6A61),
+    divider = Color(0xFF151513),       // white 6% row divider
+    outline = Color(0xFF151513),
     bloodContainer = Color(0x24FF453A),
     isDark = true,
 )
 
 private val DarkScheme = MonoScheme(
-    canvas = Color(0xFF000000), // deep navy-black canvas (see Mono.Canvas)
-    card = Color(0x12FFFFFF),          // white 7% glass fill
-    chip = Color(0x17FFFFFF),          // white 9% icon well
-    chipContent = Color(0xFFF5F5F7),
-    textPrimary = Color(0xFFF5F5F7),
-    textSecondary = Color(0xFF98989F),
-    divider = Color(0x0FFFFFFF),       // white 6% row divider
-    outline = Color(0x24FFFFFF),
+    canvas = Color(0xFFF7F4EC), // deep navy-black canvas (see Mono.Canvas)
+    card = Color(0xFFFFFFFF),          // white 7% glass fill
+    chip = Color(0xFFEDE8DC),          // white 9% icon well
+    chipContent = Color(0xFF151513),
+    textPrimary = Color(0xFF151513),
+    textSecondary = Color(0xFF6E6A61),
+    divider = Color(0xFF151513),       // white 6% row divider
+    outline = Color(0xFF151513),
     bloodContainer = Color(0x24FF453A),
     isDark = true,
 )
