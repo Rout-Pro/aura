@@ -110,13 +110,13 @@ fun CompanionScreen(
                     ownerName = entered
                     PersonaOwner.set(context, entered)
                 },
-                label = { Text("What should Iris call you?") },
+                label = { Text("What should Sora call you?") },
                 supportingText = {
                     Text(
                         if (ownerName.isBlank()) {
-                            "Optional. Leave empty and Iris just speaks to you directly."
+                            "Optional. Leave empty and Sora just speaks to you directly."
                         } else {
-                            "Iris will address you as \"${ownerName.trim()}\". Applies next session."
+                            "Sora will address you as \"${ownerName.trim()}\". Applies next session."
                         },
                     )
                 },

@@ -110,7 +110,7 @@ object VisionModelClient {
             Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         }
         val prompt = buildString {
-            append("Tum Iris ho, user ke phone ki camera photo dekh rahi ho. ")
+            append("Tum Sora ho, user ke phone ki camera photo dekh rahi ho. ")
             append("User ka sawaal: \"").append(question.ifBlank { "Ye kya hai?" }).append("\". ")
             append(
                 "Photo mein jo sach mein dikh raha hai, sirf wahi batao — cheez ka " +

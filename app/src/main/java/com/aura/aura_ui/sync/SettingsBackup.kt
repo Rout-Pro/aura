@@ -163,7 +163,7 @@ object SettingsBackupCodec {
                 if (payload == null) {
                     SettingsBackupImportResult.Unsupported(
                         "This file decrypted but is not a settings backup this " +
-                            "version of Iris understands. Update Iris and try again.",
+                            "version of Sora understands. Update Sora and try again.",
                     )
                 } else {
                     SettingsBackupImportResult.Success(payload)

@@ -15,14 +15,14 @@ class PersonaNameTest {
     fun `default name keeps the persona byte-identical`() {
         assertEquals(
             Persona.text(ownerName = "Gyan"),
-            Persona.text(ownerName = "Gyan", assistantName = "Iris"),
+            Persona.text(ownerName = "Gyan", assistantName = "Sora"),
         )
         assertEquals(
             Persona.modeInstruction(PersonaMode.FEMALE, style = PersonaStyle.PROFESSIONAL),
             Persona.modeInstruction(
                 PersonaMode.FEMALE,
                 style = PersonaStyle.PROFESSIONAL,
-                assistantName = "Iris",
+                assistantName = "Sora",
             ),
         )
     }
@@ -32,7 +32,7 @@ class PersonaNameTest {
         val text = Persona.text(ownerName = "Gyan", assistantName = "Zoya")
         assertTrue(text.contains(Persona.SENTINEL))
         assertTrue(text.contains("your name is now Zoya"))
-        assertTrue(text.contains("\"Wake up Iris\" still wakes you"))
+        assertTrue(text.contains("\"Wake up Sora\" wakes you"))
 
         val professional = Persona.modeInstruction(
             PersonaMode.FEMALE,
@@ -40,7 +40,7 @@ class PersonaNameTest {
             assistantName = "Zoya",
         )
         assertTrue(professional.contains("your name is Zoya"))
-        assertFalse(professional.contains("your name is Iris"))
+        assertFalse(professional.contains("your name is Sora"))
     }
 
     @Test

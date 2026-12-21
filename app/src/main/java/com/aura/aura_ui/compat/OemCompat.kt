@@ -119,7 +119,7 @@ object OemCompat {
     fun overlayFixStepItems(oem: Oem): List<OemFixStep>? = when (oem) {
         Oem.XIAOMI -> listOf(
             OemFixStep(
-                "Open Settings → Apps → Manage apps → Iris",
+                "Open Settings → Apps → Manage apps → Sora",
                 OemStepAction.OVERLAY_SETTINGS,
             ),
             OemFixStep("Tap \"Other permissions\""),
@@ -132,36 +132,36 @@ object OemCompat {
         )
         Oem.OPPO -> listOf(
             OemFixStep(
-                "Open Settings → Apps → Iris → Allow floating windows",
+                "Open Settings → Apps → Sora → Allow floating windows",
                 OemStepAction.OVERLAY_SETTINGS,
             ),
             OemFixStep("Turn ON \"Allow floating windows\" and \"Display over other apps\""),
-            OemFixStep("Open Settings → Battery → App battery usage → Iris → Allow background activity"),
+            OemFixStep("Open Settings → Battery → App battery usage → Sora → Allow background activity"),
             OemFixStep(
-                "In the Phone Manager app, enable \"Auto-launch\" for Iris",
+                "In the Phone Manager app, enable \"Auto-launch\" for Sora",
                 OemStepAction.AUTOSTART_SETTINGS,
             ),
         )
         Oem.VIVO -> listOf(
             OemFixStep(
-                "Open Settings → Apps → Iris → Permissions → Floating windows → Allow",
+                "Open Settings → Apps → Sora → Permissions → Floating windows → Allow",
                 OemStepAction.OVERLAY_SETTINGS,
             ),
             OemFixStep(
-                "Open i Manager → App manager → Autostart manager → turn ON Iris",
+                "Open i Manager → App manager → Autostart manager → turn ON Sora",
                 OemStepAction.AUTOSTART_SETTINGS,
             ),
             // Battery step stays text-only: no intent opens vivo's
             // "High background power consumption" list for this app.
-            OemFixStep("Open Settings → Battery → High background power consumption → allow Iris"),
+            OemFixStep("Open Settings → Battery → High background power consumption → allow Sora"),
         )
         Oem.HUAWEI, Oem.HONOR -> listOf(
             OemFixStep(
-                "Open Settings → Apps → Iris → Permissions → turn ON \"Display over other apps\"",
+                "Open Settings → Apps → Sora → Permissions → turn ON \"Display over other apps\"",
                 OemStepAction.OVERLAY_SETTINGS,
             ),
             OemFixStep(
-                "Open Settings → Battery → App launch → Iris → switch to \"Manage manually\"",
+                "Open Settings → Battery → App launch → Sora → switch to \"Manage manually\"",
                 OemStepAction.AUTOSTART_SETTINGS,
             ),
             OemFixStep("Enable all three: Auto-launch, Secondary launch, Run in background"),

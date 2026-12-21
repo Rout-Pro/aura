@@ -155,7 +155,7 @@ fun PersonalAiIdentitySection(
                 if (state.voiceOptions.isEmpty()) {
                     Spacer(Modifier.height(10.dp))
                     AmbientBody(
-                        "Add a voice in Voice Settings. Until then Iris replies " +
+                        "Add a voice in Voice Settings. Until then Sora replies " +
                             "in text and never pretends a voice is set up.",
                         dim = true,
                     )
@@ -244,7 +244,7 @@ fun PersonalAiIdentitySection(
                     Column(modifier = Modifier.weight(1f)) {
                         AmbientTitle("Proactive help")
                         AmbientBody(
-                            "What Iris may start on its own. Turning any of " +
+                            "What Sora may start on its own. Turning any of " +
                                 "these on also turns the proactive master switch " +
                                 "on; presence and quiet hours still apply.",
                             dim = true,
@@ -261,7 +261,7 @@ fun PersonalAiIdentitySection(
                 AmbientRowDivider()
                 IdentityToggleRow(
                     title = "Reminders",
-                    detail = "Follow-ups on things you asked Iris to track",
+                    detail = "Follow-ups on things you asked Sora to track",
                     checked = state.proactiveReminders,
                     onCheckedChange = onProactiveRemindersToggle,
                 )
@@ -277,7 +277,7 @@ fun PersonalAiIdentitySection(
                     GlassIconWell(icon = Icons.Outlined.Tune)
                     Spacer(Modifier.size(13.dp))
                     AmbientBody(
-                        "Turning all three off makes Iris purely reactive — " +
+                        "Turning all three off makes Sora purely reactive — " +
                             "it only speaks when spoken to.",
                         dim = true,
                         modifier = Modifier.weight(1f),
@@ -328,7 +328,7 @@ fun PersonalAiIdentityScreen(
 ) {
     AuraScreenScaffold(
         title = "Personal AI Identity",
-        subtitle = "How Iris sounds, speaks and helps — your way.",
+        subtitle = "How Sora sounds, speaks and helps — your way.",
         onBack = onBack,
         modifier = modifier,
     ) {

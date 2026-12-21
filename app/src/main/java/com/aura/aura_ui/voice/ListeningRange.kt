@@ -23,7 +23,7 @@ import android.content.Context
  *    _POSSIBLY_COMPLETE_ (honoured by some recognizers, ignored by others —
  *    the Settings copy says so).
  *  - [wakeThreshold] lowers the sherpa-onnx keyword-spotter trigger
- *    threshold so "Wake up Iris" triggers from farther away, at the cost
+ *    threshold so "Wake up Sora" triggers from farther away, at the cost
  *    of more false accepts in noise (also stated in Settings).
  *  - Mic sensitivity (0..100, default 50) fine-tunes the same VAD scale
  *    multiplicatively; it is not a separate hardware gain.

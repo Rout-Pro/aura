@@ -558,7 +558,7 @@ fun IrisChatHubScreen(
             style = style,
             assistantName = com.aura.aura_ui.personal.AssistantIdentity.current(context),
         ) + "\n\n" + VoicePreferences.promptInstruction(context) +
-            "\n\nThis is a typed text chat inside the Iris app, not a voice call. " +
+            "\n\nThis is a typed text chat inside the Sora app, not a voice call. " +
             "Write naturally for reading; short paragraphs are fine. The user can also " +
             "send photos, files and voice notes here, and open the video editor from here. " +
             "If the user uses abusive or foul language, stay completely calm, never " +
@@ -707,7 +707,7 @@ fun IrisChatHubScreen(
         val framed = com.aura.aura_ui.overlay.ScreenShareSession.start(context)
         podShowToast(
             if (framed) {
-                "Screen Share on — green frame shows Iris can see"
+                "Screen Share on — green frame shows Sora can see"
             } else {
                 "Screen Vision on — banking/password screens stay private"
             },
@@ -752,7 +752,7 @@ fun IrisChatHubScreen(
                     podMode = PodMode.VOICE
                 } else {
                     // Honest: thinking only happens while Iris works.
-                    podShowToast("Thinking tab aayega jab Iris kaam karegi — kuch bhejo")
+                    podShowToast("Thinking tab aayega jab Sora kaam karegi — kuch bhejo")
                     podMode = PodMode.ASK
                 }
             }
@@ -760,7 +760,7 @@ fun IrisChatHubScreen(
                 if (podSpeaking || voiceStatus == AuraStatus.Speaking) {
                     podMode = PodMode.VOICE
                 } else {
-                    podShowToast("Abhi Iris bol nahi rahi — kuch poochho, jawab bolegi")
+                    podShowToast("Abhi Sora bol nahi rahi — kuch poochho, jawab bolegi")
                     podMode = PodMode.ASK
                 }
             }
@@ -1067,7 +1067,7 @@ fun IrisChatHubScreen(
                 }
                 Column {
                     Text(
-                        "Iris",
+                        "Sora",
                         color = LiquidGlass.Ink, fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -1162,7 +1162,7 @@ fun IrisChatHubScreen(
                     ) {
                         AuraLogoAvatar(size = 64.dp)
                         Spacer(Modifier.height(14.dp))
-                        Text("Chat with Iris", color = LiquidGlass.Ink, fontSize = 19.sp,
+                        Text("Chat with Sora", color = LiquidGlass.Ink, fontSize = 19.sp,
                             fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -1207,7 +1207,7 @@ fun IrisChatHubScreen(
                             Modifier.liquidGlass(RoundedCornerShape(20.dp))
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                         ) {
-                            Text("Iris is typing…", color = LiquidGlass.InkDim, fontSize = 13.sp)
+                            Text("Sora is typing…", color = LiquidGlass.InkDim, fontSize = 13.sp)
                         }
                     }
                 }
@@ -1231,11 +1231,11 @@ fun IrisChatHubScreen(
                     .frostedGlass(RoundedCornerShape(24.dp))
                     .padding(vertical = 6.dp),
             ) {
-                AttachRow(Icons.Outlined.PhotoCamera, "Camera", "Take a photo for Iris") {
+                AttachRow(Icons.Outlined.PhotoCamera, "Camera", "Take a photo for Sora") {
                     showAttach = false
                     launchCamera()
                 }
-                AttachRow(Icons.Outlined.ScreenShare, "Screen share", "Let Iris see your screen") {
+                AttachRow(Icons.Outlined.ScreenShare, "Screen share", "Let Sora see your screen") {
                     showAttach = false
                     com.aura.aura_ui.data.preferences.ScreenVisionStore.hydrate(context)
                     val now = !com.aura.aura_ui.data.preferences.ScreenVisionStore.enabled.value
@@ -1429,7 +1429,7 @@ fun IrisChatHubScreen(
                 ) {
                     AuraLogoAvatar(size = 36.dp)
                     Column(Modifier.weight(1f)) {
-                        Text("Iris", color = LiquidGlass.Ink, fontSize = 17.sp,
+                        Text("Sora", color = LiquidGlass.Ink, fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold)
                         Text(modeLabel(style), color = LiquidGlass.InkFaint,
                             fontSize = 12.sp)
@@ -1611,7 +1611,7 @@ fun IrisChatHubScreen(
     if (showProfile) {
         AlertDialog(
             onDismissRequest = { showProfile = false },
-            title = { Text("Iris") },
+            title = { Text("Sora") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(modeLabel(style), fontWeight = FontWeight.SemiBold)
@@ -1894,7 +1894,7 @@ private fun ChatCharacterOrb(state: HubOrbState, reactionKind: com.aura.aura_ui.
             // the Orb, clean face crop, lossless, one circular clip.
             Image(
                 painter = painterResource(R.drawable.iris_chat_character),
-                contentDescription = "Iris character",
+                contentDescription = "Sora character",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.align(Alignment.TopCenter)
                     .size(faceSize)
@@ -1910,7 +1910,7 @@ private fun ChatCharacterOrb(state: HubOrbState, reactionKind: com.aura.aura_ui.
 }
 
 private enum class HubOrbState(val label: String) {
-    IDLE("Wake up, Iris"),
+    IDLE("Wake up, Sora"),
     LISTENING("Listening…"),
     THINKING("Thinking…"),
     SPEAKING("Speaking…"),

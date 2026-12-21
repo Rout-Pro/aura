@@ -81,7 +81,7 @@ object FeatureCommands {
                 // one so a following "wo active karo" asks which feature
                 // instead of switching on a stale one from long ago.
                 prefs(app).edit().remove(KEY_LAST_FEATURE).apply()
-                status("Listing Iris features")
+                status("Listing Sora features")
                 AuraFeatureCatalog.spokenList(liveConfiguredIds(app))
             }
             is FeatureQuery.Explain -> {
@@ -236,7 +236,7 @@ object FeatureCommands {
                     if (setup.isActive(context)) {
                         "Abhi ${setup.style(context).label} live wallpaper active hai — Android se check kiya."
                     } else {
-                        "Abhi Iris ka live wallpaper active nahi hai. Bolo \"live wallpaper active karo\" — main pehle poochhkar picker kholungi."
+                        "Abhi Sora ka live wallpaper active nahi hai. Bolo \"live wallpaper active karo\" — main pehle poochhkar picker kholungi."
                     }
                 }
                 "memory" -> {

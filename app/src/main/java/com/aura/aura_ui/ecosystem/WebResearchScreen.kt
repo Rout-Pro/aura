@@ -111,7 +111,7 @@ fun WebResearchScreen(onBack: () -> Unit, onOpenSearchKeySettings: () -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     if (!configured) {
                         EcoBody(
-                            "Web research needs your Tavily key. Without it Iris will not " +
+                            "Web research needs your Tavily key. Without it Sora will not " +
                                 "guess current information from memory.",
                         )
                         Spacer(Modifier.height(12.dp))

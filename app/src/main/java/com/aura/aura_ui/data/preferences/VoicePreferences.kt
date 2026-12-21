@@ -253,7 +253,7 @@ object VoicePreferences {
      * it (Devanagari would skip Piper and land on the system fallback).
      */
     const val PROFILE_PREVIEW_TEXT =
-        "Namaste, main Iris hoon. Main aapki madad ke liye yahan hoon."
+        "Namaste, main Sora hoon. Main aapki madad ke liye yahan hoon."
 
     /** Sample line for the ElevenLabs test button, in the chosen language. */
     fun previewText(context: Context): String {
@@ -263,11 +263,11 @@ object VoicePreferences {
                 if (name != null) "नमस्ते $name, मैं आइरिस हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?"
                 else "नमस्ते, मैं आइरिस हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?"
             VoiceLanguage.HINGLISH_AUTO ->
-                if (name != null) "Hi $name, main Iris hoon. Batao, aaj main tumhari kya help karoon?"
-                else "Hi, main Iris hoon. Batao, aaj main tumhari kya help karoon?"
+                if (name != null) "Hi $name, main Sora hoon. Batao, aaj main tumhari kya help karoon?"
+                else "Hi, main Sora hoon. Batao, aaj main tumhari kya help karoon?"
             VoiceLanguage.ENGLISH ->
-                if (name != null) "Hi $name, I'm Iris. Tell me what you need and I'll take care of it."
-                else "Hi, I'm Iris. Tell me what you need and I'll take care of it."
+                if (name != null) "Hi $name, I'm Sora. Tell me what you need and I'll take care of it."
+                else "Hi, I'm Sora. Tell me what you need and I'll take care of it."
         }
     }
 

@@ -51,7 +51,7 @@ class AuraApplication : Application() {
         runCatching { com.aura.aura_ui.voice.NaughtySoundSlots.hydrate(this) }
         runCatching { com.aura.aura_ui.gaming.FfMode.hydrate(this) }
         // v18: assistant name before first frame, so the wordmark/greeting
-        // never flash "Iris" on a renamed install.
+        // never flash "Sora" on a renamed install.
         runCatching { com.aura.aura_ui.personal.AssistantIdentity.hydrate(this) }
         // Before anything starts: the last kill switch / block / version verdict, from disk, so a
         // blocked install stays blocked from its first instant (see GateEnforcer).

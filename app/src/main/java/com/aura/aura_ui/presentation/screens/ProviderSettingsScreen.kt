@@ -345,7 +345,7 @@ fun ProviderSettingsScreen(
                 }
                 if (selectedIsNonVision) {
                     AttentionBanner(
-                        message = "This model has no vision support. Iris can't read the " +
+                        message = "This model has no vision support. Sora can't read the " +
                             "screen with it — pick a model marked with the eye icon.",
                         cs = cs,
                     )
@@ -486,7 +486,7 @@ fun ProviderSettingsScreen(
                     CapsuleNavRow(
                         icon = Icons.Filled.Block,
                         title = "Restricted Apps",
-                        subtitle = "Apps Iris declines to act in — banking, payments, auth",
+                        subtitle = "Apps Sora declines to act in — banking, payments, auth",
                         cs = cs,
                         onClick = onOpenRestrictedApps,
                     )
@@ -614,7 +614,7 @@ private fun LocalModelSection(
             Text(
                 text = "Active now: ${saved?.modelId ?: "local model"} on " +
                     "${saved?.config?.baseUrl ?: "your PC"}. If the PC is off or " +
-                    "you leave home Wi-Fi, Iris cannot think until you switch back below.",
+                    "you leave home Wi-Fi, Sora cannot think until you switch back below.",
                 color = cs.ok,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
@@ -704,7 +704,7 @@ private fun LocalModelSection(
                             active = true
                             hasPrevious = store.previousEndpointId != null
                             error = null
-                            status = "Active — Iris now thinks with $model on your PC. " +
+                            status = "Active — Sora now thinks with $model on your PC. " +
                                 "Keep the PC on and on the same Wi-Fi."
                             onBrainChanged()
                         }
@@ -725,7 +725,7 @@ private fun LocalModelSection(
             val picked = models.firstOrNull { it.id == selectedModel }
             if (picked != null && !picked.visionCapable) {
                 AttentionBanner(
-                    message = "This model has no vision support. Iris can't read the " +
+                    message = "This model has no vision support. Sora can't read the " +
                         "screen with it — pick a model marked with the eye icon.",
                     cs = cs,
                 )
@@ -1179,7 +1179,7 @@ private fun StatusBanner(cs: CapsuleScheme, providerName: String, isConfigured: 
  * Change together: the same note in `OnboardingScreen.GeminiKeyStep`.
  */
 private const val GEMINI_PRESET_NOTE =
-    "Gemini is just the starting preset. How well Iris completes tasks depends on the model you " +
+    "Gemini is just the starting preset. How well Sora completes tasks depends on the model you " +
         "pick here, and any provider works. We default to Gemini because the same free key also " +
         "unlocks Gemini Live, a natural voice assistant at no cost."
 

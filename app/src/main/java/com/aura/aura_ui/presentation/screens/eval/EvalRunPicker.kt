@@ -97,7 +97,7 @@ fun EvalRunPicker(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SuiteChip(
-                    label = "Iris suite · $auraCount",
+                    label = "Sora suite · $auraCount",
                     selected = !androidWorld,
                     onClick = { androidWorld = false },
                 )

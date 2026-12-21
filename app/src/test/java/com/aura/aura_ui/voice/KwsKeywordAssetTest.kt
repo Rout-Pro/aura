@@ -27,7 +27,7 @@ class KwsKeywordAssetTest {
     // encoder read the tail as an unknown token and abort() the process.
     // The only wake phrase is "Wake up AURA": "wake up" is a strong common-word anchor and the
     // "aura" tail is caught by the ▁A/▁OR/▁OUR spellings.
-    private val expectedLine = "▁WA KE ▁UP ▁I R IS"
+    private val expectedLine = "▁WA KE ▁UP ▁SO RA"
 
     @Test
     fun `keywords file exists and the first variant is the literal Wake up Iris tokenization`() {

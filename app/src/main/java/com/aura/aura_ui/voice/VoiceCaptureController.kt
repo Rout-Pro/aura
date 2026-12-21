@@ -487,12 +487,12 @@ class VoiceCaptureController(
                                 // the user chose Hindi expecting the private path.
                                 "Hindi on-device speech pack is not downloaded on " +
                                     "this phone yet, so offline Hindi commands cannot " +
-                                    "be heard. Download it from Iris Settings → Voice " +
+                                    "be heard. Download it from Sora Settings → Voice " +
                                     "or Android Settings, or switch the language there."
                             } else {
                                 "Hindi speech recognition isn't available on this phone yet. " +
                                     "Download the Hindi voice pack in Android Settings, or switch " +
-                                    "the language in Iris Settings → Voice."
+                                    "the language in Sora Settings → Voice."
                             }
                         else -> "Speech recognition error ($error)."
                     }

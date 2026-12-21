@@ -138,13 +138,13 @@ object R2Core {
     /** The honest answer, playful but truthful. Never claims to be human. */
     fun identityAnswer(mood: R2Mood): String = when (mood) {
         R2Mood.SHY ->
-            "Um… sach bolun? Main Iris hoon, ek AI companion — asli ladki nahi hoon. " +
+            "Um… sach bolun? Main Sora hoon, ek AI companion — asli ladki nahi hoon. " +
                 "Par squad ki madad poori dil se karungi!"
         R2Mood.TEASING ->
-            "Hehe, pakde gaye! Main Iris hoon, ek AI companion — asli ladki nahi. " +
+            "Hehe, pakde gaye! Main Sora hoon, ek AI companion — asli ladki nahi. " +
                 "Par game mein main tum sab ke saath hoon, pakka!"
         else ->
-            "Hehe, sach bolun? Main Iris hoon, ek AI companion — asli ladki nahi hoon. " +
+            "Hehe, sach bolun? Main Sora hoon, ek AI companion — asli ladki nahi hoon. " +
                 "Par squad ki madad poori dil se karungi!"
     }
 

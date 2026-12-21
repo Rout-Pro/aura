@@ -28,7 +28,7 @@ import com.aura.aura_ui.presentation.components.AuraScreenScaffold
 // ASSISTANT NAME (v18) — rename Iris. The name applies everywhere the
 // assistant names itself: wordmark, home greeting, persona and voice. The
 // wake-word limit is stated plainly here, before the user commits: the new
-// phrase is best-effort, "Wake up Iris" always keeps working.
+// phrase is best-effort, "Wake up Sora" always keeps working.
 // ============================================================================
 
 @Composable
@@ -83,7 +83,7 @@ fun AssistantNameScreen(onBack: () -> Unit) {
                         input = ""
                     }
                     if (currentName != AssistantIdentity.DEFAULT_NAME) {
-                        EcoButton(text = "Back to Iris") {
+                        EcoButton(text = "Back to Sora") {
                             status = MacroCommands.renameAssistant(
                                 context,
                                 AssistantIdentity.DEFAULT_NAME,
@@ -102,7 +102,7 @@ fun AssistantNameScreen(onBack: () -> Unit) {
         EcoCard {
             Column {
                 EcoBody(
-                    "\"Wake up Iris\" always works, whatever name you choose — " +
+                    "\"Wake up Sora\" always works (purane Wake up Iris/Aura bhi), whatever name you choose — " +
                         "it is the phrase the offline wake-word engine was tuned for.",
                 )
                 Spacer(Modifier.height(6.dp))
@@ -110,12 +110,12 @@ fun AssistantNameScreen(onBack: () -> Unit) {
                     if (currentName == AssistantIdentity.DEFAULT_NAME) {
                         "After renaming, \"Wake up <new name>\" is added as an " +
                             "extra phrase. Recognition of a custom name can be " +
-                            "weaker than \"Wake up Iris\", so if it ever misses, " +
+                            "weaker than \"Wake up Sora\", so if it ever misses, " +
                             "the original phrase is your reliable one."
                     } else {
                         "\"Wake up $currentName\" is active as an extra phrase, " +
                             "but its recognition can be weaker than " +
-                            "\"Wake up Iris\". If it misses, use the original."
+                            "\"Wake up Sora\". If it misses, use the original."
                     },
                     dim = true,
                 )

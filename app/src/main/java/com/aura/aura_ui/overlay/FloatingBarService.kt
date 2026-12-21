@@ -77,7 +77,7 @@ import kotlin.math.sin
 // emerald #10B981 mic, border rgba(52,255,170,.35), drifting plasma
 // core glow + fluid liquid ribbons inside, drawn originally with
 // Views/Canvas (same state logic as the Chat Hub Compose pod):
-// compact pill (+ · video · "Ask Iris..." · 44dp state-tint mic with
+// compact pill (+ · video · "Ask Sora..." · 44dp state-tint mic with
 // a proper vector icon · X, ~92% width, 60dp bar row) springing up
 // into the seven state faces — Listening
 // (cyan sonar), Thinking (magenta), Speaking (amber), Pause (frosted),
@@ -530,7 +530,7 @@ class FloatingBarService : Service() {
             }
         }
         barLabel = TextView(this).apply {
-            text = "Ask Iris…"
+            text = "Ask Sora…"
             setTextColor(Color.rgb(217, 255, 236)) // #D9FFEC
             textSize = 13.5f
             setTypeface(typeface, Typeface.BOLD)
@@ -692,7 +692,7 @@ class FloatingBarService : Service() {
                     outline.setOval(0, 0, view.width, view.height)
                 }
             }
-            contentDescription = "Send to Iris"
+            contentDescription = "Send to Sora"
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
         }
         fun speakTyped() {
@@ -927,7 +927,7 @@ class FloatingBarService : Service() {
                 if (phase() == PodVoicePhase.THINKING) {
                     setMode(PodMode.VOICE)
                 } else {
-                    showToast("Thinking tab aayega jab Iris kaam karegi — kuch bhejo")
+                    showToast("Thinking tab aayega jab Sora kaam karegi — kuch bhejo")
                     setMode(PodMode.ASK)
                 }
             }
@@ -935,7 +935,7 @@ class FloatingBarService : Service() {
                 if (phase() == PodVoicePhase.SPEAKING) {
                     setMode(PodMode.VOICE)
                 } else {
-                    showToast("Abhi Iris bol nahi rahi — kuch poochho, jawab bolegi")
+                    showToast("Abhi Sora bol nahi rahi — kuch poochho, jawab bolegi")
                     setMode(PodMode.ASK)
                 }
             }
@@ -1029,7 +1029,7 @@ class FloatingBarService : Service() {
             setPadding(dp(18), dp(10), dp(18), dp(6))
         }
         col.addView(TextView(this).apply {
-            text = "Ask Iris"
+            text = "Ask Sora"
             setTextColor(Color.rgb(233, 255, 244))
             textSize = 17f
             setTypeface(null, Typeface.BOLD)
@@ -1043,7 +1043,7 @@ class FloatingBarService : Service() {
             ).apply { topMargin = dp(12) }
         }
         inputField = EditText(this).apply {
-            hint = "Ask Iris anything..."
+            hint = "Ask Sora anything..."
             setHintTextColor(DIM)
             setTextColor(Color.WHITE)
             textSize = 15f
@@ -1461,7 +1461,7 @@ class FloatingBarService : Service() {
                     text = if (replyingTo.isNotBlank()) {
                         "Replying to: \"${replyingTo.take(60)}\""
                     } else {
-                        "Iris is speaking..."
+                        "Sora is speaking..."
                     }
                     setTextColor(Color.rgb(233, 255, 244))
                     textSize = 13f
@@ -1572,7 +1572,7 @@ class FloatingBarService : Service() {
         screenSinceMs = ScreenShareSession.startedAtMs.value
         showToast(
             if (framed) {
-                "Screen Share on — green frame shows Iris can see"
+                "Screen Share on — green frame shows Sora can see"
             } else {
                 "Screen Vision on — banking/password screens stay private"
             },

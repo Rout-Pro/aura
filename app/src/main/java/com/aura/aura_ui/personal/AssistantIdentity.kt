@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 //
 // One store, read everywhere the assistant names itself: wordmark, home
 // greeting line, persona prompts (Persona.text / modeInstruction via
-// VoicePreferences), and the wake-word keyword set. The default is "Iris";
-// renaming never removes the old wake phrase — "Wake up Iris" always keeps
+// VoicePreferences), and the wake-word keyword set. The default is "Sora";
+// renaming never removes the old wake phrase — "Wake up Sora" always keeps
 // working, and "Wake up <new name>" is added as a best-effort extra whose
 // recognition is honestly weaker (see [wakeKeywordLines]).
 //
@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 object AssistantIdentity {
 
-    const val DEFAULT_NAME = "Iris"
+    const val DEFAULT_NAME = "Sora"
 
     // Same prefs file PersonaOwner uses, so identity lives in one place.
     private const val PREFS = "aura_settings"
@@ -62,7 +62,7 @@ object AssistantIdentity {
     /**
      * Rename the assistant. Returns the saved name, or null when [raw] is
      * not a usable name (nothing is changed then). Passing the default name
-     * (or blank via [reset]) restores "Iris".
+     * (or blank via [reset]) restores "Sora".
      */
     @Synchronized
     fun rename(context: Context, raw: String?): String? {
@@ -111,7 +111,7 @@ object AssistantIdentity {
     /** Wake phrases to show the user, strongest first. */
     fun wakePhrases(name: String): List<String> =
         if (name == DEFAULT_NAME) {
-            listOf("Wake up $DEFAULT_NAME")
+            listOf("Wake up $DEFAULT_NAME", "Wake up Iris", "Wake up Aura")
         } else {
             listOf("Wake up $DEFAULT_NAME", "Wake up $name")
         }
@@ -119,12 +119,14 @@ object AssistantIdentity {
     // ── Wake-word keyword lines ──────────────────────────────────────────
 
     /**
-     * The shipped, hand-tuned keyword lines for "Wake up Iris" (plus the
+     * The shipped, hand-tuned keyword lines for "Wake up Sora" (plus the
      * legacy Aura variants). These ALWAYS stay in the set, renamed or not.
      * Must match assets/kws/keywords.txt — KwsKeywordAssetTest guards the
      * file; [AssistantIdentityTest] guards this copy against drift.
      */
     val BUILT_IN_KEYWORD_LINES: List<String> = listOf(
+        // Sora is primary; legacy Iris/Aura phrases stay as aliases.
+        "▁WA KE ▁UP ▁SO RA",
         "▁WA KE ▁UP ▁I R IS",
         "▁WA KE ▁UP ▁I RI S",
         "▁WA KE ▁UP ▁A UR A",
@@ -147,7 +149,7 @@ object AssistantIdentity {
      *
      * Honest limit: this approximation is not the model's own BPE merge
      * order, so recognition of a custom name is weaker than the tuned
-     * "Wake up Iris". The UI says so plainly.
+     * "Wake up Sora". The UI says so plainly.
      */
     fun wakeKeywordLines(name: String, vocab: Set<String>): List<String> {
         val builtIn = BUILT_IN_KEYWORD_LINES.filter { line ->

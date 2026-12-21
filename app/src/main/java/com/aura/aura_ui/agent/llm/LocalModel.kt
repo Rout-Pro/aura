@@ -75,7 +75,7 @@ data class LocalModelConfig(
     companion object {
         /** Shown wherever the address is entered — the no-key fact, said plainly. */
         const val NO_KEY_NOTE =
-            "No API key needed. Iris talks directly to your PC on the same Wi-Fi; " +
+            "No API key needed. Sora talks directly to your PC on the same Wi-Fi; " +
                 "nothing goes to the internet. The PC must stay on with Ollama / LM Studio running."
     }
 }
@@ -126,7 +126,7 @@ object LocalAddressValidator {
         }
         if (!isLocalHost(host)) {
             return fail(
-                "\"$host\" is not on your home network. Iris only talks to a local PC " +
+                "\"$host\" is not on your home network. Sora only talks to a local PC " +
                     "(like 192.168.x.x) over http — a public address would send your " +
                     "chats over the internet without encryption, so it is blocked. " +
                     "Use the PC's Wi-Fi address, or a cloud provider in Settings → Brain.",

@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.sp
 // IRIS LIVE QUICK STATE DECK + SFX (v31) — original Iris implementation of
 // the floating-pod design Gyan approved 2026-12-15 ("ye wala pura dito
 // chahiye, koi bhi chis miss na ho"): a dark navy glass card at the top
-// with "Iris Live • Ultra Pro Max", a real SFX On/Off pill, and seven
+// with "Sora Live • Ultra Pro Max", a real SFX On/Off pill, and seven
 // horizontally scrollable state pills (Idle / Listening / Thinking /
 // Speaking / Pause / Screen Share / Camera Vision) in their state
 // colours. Tapping a pill switches the pod to that state for real — the
@@ -257,7 +257,7 @@ fun IrisMark(sizeDp: Int = 22, tint: Color = Color.White) {
 
 /**
  * Quick State Deck: floating dark navy glass card (radius 22), row 1
- * Iris mark + "Iris Live • Ultra Pro Max" + SFX pill, row 2 the seven
+ * Iris mark + "Sora Live • Ultra Pro Max" + SFX pill, row 2 the seven
  * state pills (32dp, dot + label, active = brighter border + glow).
  */
 @Composable
@@ -300,7 +300,7 @@ fun IrisStateDeck(
             }
             Spacer(Modifier.width(9.dp))
             Text(
-                "Iris Live • Ultra Pro Max",
+                "Sora Live • Ultra Pro Max",
                 color = Color(0xFFF4F6FF),
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.SemiBold,

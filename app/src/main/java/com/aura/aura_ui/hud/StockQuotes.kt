@@ -173,7 +173,7 @@ object StockQuotes {
                 "https://query1.finance.yahoo.com/v8/finance/chart/$encoded" +
                     "?interval=1d&range=5d",
             )
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) Iris/36")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) Sora/36")
             .build()
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
@@ -223,7 +223,7 @@ object StockQuotes {
         }
         val request = Request.Builder()
             .url("https://stooq.com/q/l/?s=$stooqSymbol&f=sd2t2ohlcv&h&e=csv")
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) Iris/36")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) Sora/36")
             .build()
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null

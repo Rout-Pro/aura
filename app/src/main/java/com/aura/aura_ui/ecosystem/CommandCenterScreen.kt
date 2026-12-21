@@ -99,7 +99,7 @@ fun CommandCenterScreen(
 
     EcoScreen(
         title = "Command Center",
-        subtitle = "Iris 4.0 — your AI ecosystem, on this phone.",
+        subtitle = "Sora 4.0 — your AI ecosystem, on this phone.",
         onBack = onBack,
     ) {
         item {
@@ -178,7 +178,7 @@ fun CommandCenterScreen(
                 MonoRow(
                     icon = Icons.Outlined.Psychology,
                     title = "Brain",
-                    subtitle = "The model and provider Iris thinks with",
+                    subtitle = "The model and provider Sora thinks with",
                     onClick = onOpenBrain,
                 )
             }
@@ -272,7 +272,7 @@ fun CommandCenterScreen(
                 MonoRow(
                     icon = Icons.Outlined.Movie,
                     title = "Video Auto-Edit",
-                    subtitle = "Pick a video and Iris edits it on this phone",
+                    subtitle = "Pick a video and Sora edits it on this phone",
                     onClick = onOpenVideoEdit,
                 )
             }
@@ -319,7 +319,7 @@ fun CommandCenterScreen(
                 MonoRow(
                     icon = Icons.Outlined.SmartToy,
                     title = "Character & Wallpaper",
-                    subtitle = "Animated companion on Home + Iris live wallpaper",
+                    subtitle = "Animated companion on Home + Sora live wallpaper",
                     onClick = onOpenCharacter,
                 )
                 MonoDivider()

@@ -109,9 +109,9 @@ class StubWakeWordDetector : WakeWordDetector {
     override val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
 
     override val availableKeywords: List<String> = listOf(
-        "Hey Iris",
-        "OK Iris",
-        "Iris"
+        "Hey Sora",
+        "OK Sora",
+        "Sora"
     )
 
     private var onWakeWordCallback: ((String) -> Unit)? = null
@@ -149,7 +149,7 @@ class StubWakeWordDetector : WakeWordDetector {
      * Simulate wake word detection (for testing).
      * Call this to trigger the callback as if a wake word was detected.
      */
-    fun simulateWakeWord(keyword: String = "Hey Iris") {
+    fun simulateWakeWord(keyword: String = "Hey Sora") {
         Log.i(TAG, "🔊 Simulated wake word: $keyword")
         onWakeWordCallback?.invoke(keyword)
     }

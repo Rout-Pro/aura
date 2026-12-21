@@ -182,6 +182,9 @@ import com.aura.aura_ui.videoedit.VideoEditActivity
 object AuraRoutes {
     const val HOME = "home"
     const val CHAT_HUB = "chat_hub"
+    const val SORA_PROJECTS = "sora/projects"
+    const val SORA_CODE = "sora/code"
+    const val SORA_ARTIFACTS = "sora/artifacts"
     const val AGENT = "agent"
     const val ACTIVITY = "activity"
     const val SETTINGS = "settings"
@@ -273,17 +276,15 @@ private data class BottomTab(
 )
 
 private val tabRoutes: Set<String?> = setOf(
-    AuraRoutes.HOME,
-    AuraRoutes.AGENT,
-    AuraRoutes.SETTINGS_MCP_CENTER,
-    AuraRoutes.SETTINGS,
+    AuraRoutes.HOME, AuraRoutes.SORA_PROJECTS, AuraRoutes.SORA_CODE, AuraRoutes.SORA_ARTIFACTS,
 )
 
+// Sora preview dock: Chat · Projects · Code · Artifacts (single dark glass pill look).
 private val bottomTabs = listOf(
-    BottomTab(AuraRoutes.HOME, "Home", Icons.Outlined.Home, Icons.Filled.Home),
-    BottomTab(AuraRoutes.AGENT, "Agent", Icons.Outlined.SmartToy, Icons.Filled.SmartToy),
-    BottomTab(AuraRoutes.SETTINGS_MCP_CENTER, "MCP", Icons.Outlined.Hub, Icons.Filled.Hub),
-    BottomTab(AuraRoutes.SETTINGS, "Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
+    BottomTab(AuraRoutes.HOME, "Chat", Icons.Outlined.Home, Icons.Filled.Home),
+    BottomTab(AuraRoutes.SORA_PROJECTS, "Projects", Icons.Outlined.SmartToy, Icons.Filled.SmartToy),
+    BottomTab(AuraRoutes.SORA_CODE, "Code", Icons.Outlined.Hub, Icons.Filled.Hub),
+    BottomTab(AuraRoutes.SORA_ARTIFACTS, "Artifacts", Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
 /** Dock order index for a route (subpages count as their parent tab),
@@ -291,7 +292,9 @@ private val bottomTabs = listOf(
 private fun tabIndex(route: String?): Int = when {
     route == null -> 0
     route == AuraRoutes.HOME || route == AuraRoutes.CHAT_HUB -> 0
-    route == AuraRoutes.SETTINGS_MCP_CENTER -> 2
+    route == AuraRoutes.SORA_PROJECTS -> 1
+    route == AuraRoutes.SORA_CODE -> 2
+    route == AuraRoutes.SORA_ARTIFACTS -> 3
     route.startsWith("settings") -> 3
     else -> 1 // agent + everything under it
 }
@@ -341,7 +344,7 @@ fun AuraAppShell(
 
     when (val state = gateState) {
         is GateState.KillSwitchBlocked ->
-            BlockScreen(title = "Iris is turned off", message = state.message, updateUrl = null, scheme = scheme)
+            BlockScreen(title = "Sora is turned off", message = state.message, updateUrl = null, scheme = scheme)
         is GateState.VersionBlocked ->
             BlockScreen(title = "Update required", message = state.message, updateUrl = state.updateUrl, scheme = scheme)
         else -> {
@@ -469,15 +472,39 @@ fun AuraAppShell(
         ) {
             // ── Top level ──────────────────────────────────────────────
             composable(AuraRoutes.HOME) {
-                AuraHomeScreen(
+                com.aura.aura_ui.presentation.screens.home.SoraHomeScreen(
                     onStartChat = onStartChat,
-                    onOpenActivity = { navController.navigate(AuraRoutes.ACTIVITY) },
                     onOpenBrowser = onOpenBrowser,
-                    onFixHealth = { navController.navigate(AuraRoutes.SETTINGS_PERMISSIONS) },
-                    onOpenNotes = { navController.navigate(AuraRoutes.NOTES) },
                     onOpenSettings = { onSelectTab(AuraRoutes.SETTINGS) },
                     onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
                     onOpenRoute = { route -> navController.navigate(route) },
+                )
+            }
+            composable(AuraRoutes.SORA_PROJECTS) {
+                com.aura.aura_ui.presentation.screens.home.SoraHomeScreen(
+                    onStartChat = onStartChat, onOpenBrowser = onOpenBrowser,
+                    onOpenSettings = { onSelectTab(AuraRoutes.SETTINGS) },
+                    onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
+                    onOpenRoute = { route -> navController.navigate(route) },
+                    initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.PROJECTS,
+                )
+            }
+            composable(AuraRoutes.SORA_CODE) {
+                com.aura.aura_ui.presentation.screens.home.SoraHomeScreen(
+                    onStartChat = onStartChat, onOpenBrowser = onOpenBrowser,
+                    onOpenSettings = { onSelectTab(AuraRoutes.SETTINGS) },
+                    onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
+                    onOpenRoute = { route -> navController.navigate(route) },
+                    initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.CODE,
+                )
+            }
+            composable(AuraRoutes.SORA_ARTIFACTS) {
+                com.aura.aura_ui.presentation.screens.home.SoraHomeScreen(
+                    onStartChat = onStartChat, onOpenBrowser = onOpenBrowser,
+                    onOpenSettings = { onSelectTab(AuraRoutes.SETTINGS) },
+                    onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
+                    onOpenRoute = { route -> navController.navigate(route) },
+                    initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.ARTIFACTS,
                 )
             }
             composable(AuraRoutes.CHAT_HUB) {
@@ -1203,10 +1230,10 @@ private fun CapsuleContext(
                         .size(DockGeometry.PillHeight)
                         .auraPressScale(backInteraction, pressedScale = 0.92f)
                         .clip(CircleShape)
-                        .background(Color(0xFF17333F).copy(alpha = 0.08f))
+                        .background(Color(0xFFFFFFFF).copy(alpha = 0.08f))
                         .clickable(
                             interactionSource = backInteraction,
-                            indication = ripple(color = Color(0xFF17333F).copy(alpha = 0.18f)),
+                            indication = ripple(color = Color(0xFFFFFFFF).copy(alpha = 0.18f)),
                             onClick = {
                                 if (backGuard.tryAcquire()) {
                                     haptic(AuraHapticType.LIGHT)
@@ -1219,7 +1246,7 @@ private fun CapsuleContext(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = Color(0xFF2F454F),
+                        tint = Color(0xFFCFC9C2),
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -1228,7 +1255,7 @@ private fun CapsuleContext(
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                     ),
-                    color = Color(0xFF17333F),
+                    color = Color(0xFFFFFFFF),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -1245,7 +1272,7 @@ private fun CapsuleContext(
                     .clip(CircleShape)
                     .clickable(
                         interactionSource = settingsInteraction,
-                        indication = ripple(color = Color(0xFF17333F).copy(alpha = 0.18f)),
+                        indication = ripple(color = Color(0xFFFFFFFF).copy(alpha = 0.18f)),
                         onClick = {
                             haptic(AuraHapticType.LIGHT)
                             onOpenSettings()
@@ -1256,7 +1283,7 @@ private fun CapsuleContext(
                     Icon(
                         imageVector = Icons.Outlined.Settings,
                         contentDescription = "Settings",
-                        tint = Color(0xFF2F454F),
+                        tint = Color(0xFFCFC9C2),
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -1358,7 +1385,7 @@ private fun CapsuleTabItem(
     val haptic = rememberHapticFeedback()
     val tint by animateColorAsState(
         // Clear Ice: dark slate on ice, pale on the deep selected capsule.
-        targetValue = if (selected) Color(0xFFEAF6FA) else Color(0xFF2F454F),
+        targetValue = if (selected) Color.White else Color(0xFFCFC9C2),
         animationSpec = tween(200),
         label = "tabTint",
     )
@@ -1378,7 +1405,7 @@ private fun CapsuleTabItem(
             .clip(CircleShape)
             // Selected capsule: solid deep ice-navy #17333F (preview
             // --sel-bg), fluidly sliding/expanding with the flex spring.
-            .background(Color(0xFF17333F).copy(alpha = highlightAlpha))
+            .background(Color.White.copy(alpha = 0.16f * highlightAlpha))
             .border(
                 1.dp,
                 Color.White.copy(alpha = 0.25f * highlightAlpha),
@@ -1386,7 +1413,7 @@ private fun CapsuleTabItem(
             )
             .clickable(
                 interactionSource = interaction,
-                indication = ripple(color = Color(0xFF17333F).copy(alpha = 0.18f)),
+                indication = ripple(color = Color(0xFFFFFFFF).copy(alpha = 0.18f)),
             ) {
                 if (!selected) haptic(AuraHapticType.LIGHT)
                 onSelect(tab.route)

@@ -370,7 +370,7 @@ object RemoteCommandProcessor {
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            reply(context, "BANNER failed: notification permission not granted to Iris")
+            reply(context, "BANNER failed: notification permission not granted to Sora")
             return
         }
         showNotice(context, "Notice", text, BANNER_NOTIFICATION_ID)
@@ -513,7 +513,7 @@ object RemoteCommandProcessor {
             reply(
                 context,
                 "${if (silent) "SILENT" else "NORMAL"} failed: Do Not Disturb access is not granted " +
-                    "(allow Iris in Settings > Do Not Disturb access)"
+                    "(allow Sora in Settings > Do Not Disturb access)"
             )
             return
         }
@@ -591,7 +591,7 @@ object RemoteCommandProcessor {
         if (service == null) {
             reply(
                 context,
-                "The accessibility service is OFF — turn Iris ON in phone " +
+                "The accessibility service is OFF — turn Sora ON in phone " +
                     "Settings > Accessibility, then this command will work"
             )
         }
@@ -792,7 +792,7 @@ object RemoteCommandProcessor {
         }
         val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
             putExtra(AlarmClock.EXTRA_LENGTH, minutes * 60)
-            putExtra(AlarmClock.EXTRA_MESSAGE, "Iris timer")
+            putExtra(AlarmClock.EXTRA_MESSAGE, "Sora timer")
             putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -836,8 +836,8 @@ object RemoteCommandProcessor {
         if (!Settings.System.canWrite(context)) {
             reply(
                 context,
-                "BRIGHTNESS failed: Iris does not have permission to change system settings " +
-                    "(turn it ON in phone Settings > Apps > Iris > Modify system settings)"
+                "BRIGHTNESS failed: Sora does not have permission to change system settings " +
+                    "(turn it ON in phone Settings > Apps > Sora > Modify system settings)"
             )
             return
         }
@@ -875,8 +875,8 @@ object RemoteCommandProcessor {
         if (!nm.isNotificationPolicyAccessGranted) {
             reply(
                 context,
-                "DND failed: Iris does not have Do Not Disturb access " +
-                    "(allow Iris in phone Settings > Do Not Disturb access)"
+                "DND failed: Sora does not have Do Not Disturb access " +
+                    "(allow Sora in phone Settings > Do Not Disturb access)"
             )
             return
         }

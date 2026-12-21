@@ -44,11 +44,11 @@ fun evaluateGate(
     updateUrl: String,
 ): GateState = when {
     killSwitchEnabled -> GateState.KillSwitchBlocked(
-        sanitizeGateMessage(killSwitchMessage, "Iris is temporarily unavailable."),
+        sanitizeGateMessage(killSwitchMessage, "Sora is temporarily unavailable."),
     )
     minSupportedVersionCode > 0L && currentVersionCode < minSupportedVersionCode ->
         GateState.VersionBlocked(
-            sanitizeGateMessage(versionGateMessage, "Please update Iris to continue."),
+            sanitizeGateMessage(versionGateMessage, "Please update Sora to continue."),
             sanitizeUpdateUrl(updateUrl),
         )
     latestVersionCode > currentVersionCode && sanitizeUpdateUrl(updateUrl).isNotBlank() ->

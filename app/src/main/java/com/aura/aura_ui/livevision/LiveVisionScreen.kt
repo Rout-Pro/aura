@@ -192,7 +192,7 @@ fun LiveVisionScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     EcoBody(
-                        "Say \"commentary chalu karo\" and Iris narrates what changes " +
+                        "Say \"commentary chalu karo\" and Sora narrates what changes " +
                             "on screen — game, video or app. She speaks on real " +
                             "changes only, not every second. Banking screens stop " +
                             "commentary, password screens pause it, and low battery, " +
@@ -250,7 +250,7 @@ fun LiveVisionScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     EcoBody(
-                        "Game khelo, Iris Hindi dubbing andaaz mein bolti " +
+                        "Game khelo, Sora Hindi dubbing andaaz mein bolti " +
                             "rahegi — sirf jo screen par dikhega wahi, banaya " +
                             "hua kuch nahi. Banking screen par khud band, " +
                             "password screen par chup. Battery bachane ke " +
@@ -331,7 +331,7 @@ fun LiveVisionScreen(
                     Spacer(Modifier.height(8.dp))
                     EcoBody(
                         "\"Camera se dekho, ye kya hai\" — point the camera, tap " +
-                            "Capture, and Iris reads the text on-device and, when a " +
+                            "Capture, and Sora reads the text on-device and, when a " +
                             "vision model is configured in Agent → Brain, describes " +
                             "the thing. The photo is not saved unless you tap Save.",
                     )
@@ -346,7 +346,7 @@ fun LiveVisionScreen(
                     when (CameraVisionPolicy.nextStep(permissionStage)) {
                         CameraVisionPolicy.NextStep.EXPLAIN_AND_ASK -> {
                             EcoBody(
-                                "Camera permission is needed so Iris can see what you " +
+                                "Camera permission is needed so Sora can see what you " +
                                     "point at. The preview stays on this screen with a " +
                                     "red LIVE dot — nothing is captured in the background.",
                             )
@@ -357,7 +357,7 @@ fun LiveVisionScreen(
                         }
                         CameraVisionPolicy.NextStep.EXPLAIN_AND_SETTINGS -> {
                             EcoBody(
-                                "Camera permission is switched off for Iris. Android " +
+                                "Camera permission is switched off for Sora. Android " +
                                     "will not show the dialog again — turn it on in " +
                                     "system Settings, then come back.",
                             )

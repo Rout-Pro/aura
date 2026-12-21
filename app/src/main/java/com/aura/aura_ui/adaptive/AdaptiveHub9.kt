@@ -17,7 +17,7 @@ class AdaptiveHub9(initialConfig: Map<String, String> = emptyMap()) {
         val pending = engine.proposals().count { it.status == ProposalStatus.PENDING_APPROVAL }
         val issues = quality.detectIssues()
         return buildString {
-            appendLine("Iris 9.0 Adaptive Intelligence")
+            appendLine("Sora 9.0 Adaptive Intelligence")
             appendLine("Pipeline: ${AdaptivePipeline.describe()}")
             appendLine("Outcomes recorded: ${engine.outcomes().size}")
             appendLine("Patterns detected: ${patterns.size}")

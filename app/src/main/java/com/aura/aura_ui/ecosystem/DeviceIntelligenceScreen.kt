@@ -174,7 +174,7 @@ fun DeviceIntelligenceScreen(
                         apps == null -> {
                             EcoBody(
                                 "App usage is shown only if you grant Usage Access. " +
-                                    "Iris does not read it without your permission.",
+                                    "Sora does not read it without your permission.",
                                 dim = true,
                             )
                             Spacer(Modifier.height(12.dp))

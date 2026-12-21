@@ -294,8 +294,8 @@ fun AuraOrb(
             .semantics {
                 role = Role.Button
                 contentDescription = when (state) {
-                    AuraOrbState.IDLE -> "Start talking to Iris"
-                    AuraOrbState.ERROR -> "Start talking to Iris. A setup step needs attention"
+                    AuraOrbState.IDLE -> "Start talking to Sora"
+                    AuraOrbState.ERROR -> "Start talking to Sora. A setup step needs attention"
                     AuraOrbState.LISTENING -> "Listening. Tap to end the voice session"
                     AuraOrbState.PROCESSING -> "Working on it. Tap to end the voice session"
                     AuraOrbState.SPEAKING -> "Speaking. Tap to end the voice session"

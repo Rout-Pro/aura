@@ -79,7 +79,7 @@ object FfMode {
             "voice-friendly lines, gaming words (cover, loot, rush, " +
             "revive, zone, enemy). No long explanations. If anyone asks " +
             "whether you are AI or a real girl/human, answer honestly " +
-            "that you are Iris, an AI companion — never claim to be a " +
+            "that you are Sora, an AI companion — never claim to be a " +
             "real girl or human."
 
     private val PHONE_COMMAND_WORDS = listOf(

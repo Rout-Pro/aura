@@ -109,7 +109,7 @@ fun AmbientCommandCenterScreen(
 
     AuraScreenScaffold(
         title = "Ambient",
-        subtitle = "Iris across your devices, in context.",
+        subtitle = "Sora across your devices, in context.",
         onBack = onBack,
         modifier = modifier,
     ) {
@@ -183,7 +183,7 @@ fun AmbientCommandCenterScreen(
                     AmbientEmptyState(
                         icon = Icons.Outlined.DevicesOther,
                         title = "No other devices yet",
-                        message = "This phone is the only device Iris knows. " +
+                        message = "This phone is the only device Sora knows. " +
                             "Paired devices will appear here with their real status.",
                     )
                 } else {
@@ -230,7 +230,7 @@ fun AmbientCommandCenterScreen(
                     AmbientEmptyState(
                         icon = Icons.Outlined.Visibility,
                         title = "No context yet",
-                        message = "When context sharing is on, Iris shows what it " +
+                        message = "When context sharing is on, Sora shows what it " +
                             "currently understands here — nothing is guessed.",
                     )
                 } else {
@@ -256,7 +256,7 @@ fun AmbientCommandCenterScreen(
                     AmbientEmptyState(
                         icon = Icons.Outlined.TaskAlt,
                         title = "No active tasks",
-                        message = "Tasks Iris is running for you will show here " +
+                        message = "Tasks Sora is running for you will show here " +
                             "with their real progress.",
                     )
                 } else {
@@ -353,7 +353,7 @@ fun AmbientCommandCenterScreen(
                     AmbientEmptyState(
                         icon = Icons.Outlined.Lightbulb,
                         title = "No suggestions right now",
-                        message = "When Iris notices something useful, it will " +
+                        message = "When Sora notices something useful, it will " +
                             "ask here first. Nothing runs without your say-so.",
                     )
                 } else {
@@ -527,7 +527,7 @@ fun AmbientCommandCenterRoute(
         onEditQuietHours = { editingQuiet = true },
         onDeviceClick = { id ->
             notice = if (id == "this-phone" || id == SyncStore.thisDevice.value?.id) {
-                "This is the phone Iris runs on."
+                "This is the phone Sora runs on."
             } else {
                 "Paired list only — there is no live connection to this device yet. " +
                     "Manage it in Privacy Center."
@@ -673,7 +673,7 @@ private fun loadAmbientState(context: Context): AmbientCommandCenterState {
                         .filter { it.isNotBlank() }.joinToString(" ")
                         .ifBlank { "This phone" },
                 kind = DeviceKind.PHONE,
-                statusLabel = "This phone — Iris runs here",
+                statusLabel = "This phone — Sora runs here",
                 connected = true,
                 isThisDevice = true,
             ),

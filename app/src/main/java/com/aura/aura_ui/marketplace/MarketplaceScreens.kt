@@ -106,7 +106,7 @@ fun MarketplaceScreen(
 
     AuraScreenScaffold(
         title = "Agent Marketplace",
-        subtitle = "Iris 7.0 — agents, integrations, templates and routines.",
+        subtitle = "Sora 7.0 — agents, integrations, templates and routines.",
         onBack = onBack,
         scrollable = false,
     ) {
@@ -148,7 +148,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.agentsSection() {
             MarketBody(
                 "Enable switches only save the profile and its scopes on this " +
                     "phone. No agent starts running by itself — work happens " +
-                    "when you ask Iris in chat.",
+                    "when you ask Sora in chat.",
                 dim = true,
             )
             if (!MarketplaceStore.isEncrypted) {
@@ -392,7 +392,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.integrationsSection(
                 "Status is checked against the real key stores: no key saved " +
                     "means NOT CONFIGURED, whatever was marked before. Working " +
                     "appears only after a real connection test passes. Keys stay " +
-                    "in Iris's encrypted key stores and are never shown here.",
+                    "in Sora's encrypted key stores and are never shown here.",
             )
             if (onTestIntegration == null) {
                 Spacer(Modifier.height(6.dp))
@@ -631,7 +631,7 @@ private fun TemplateImportExport() {
     MarketCard {
         MarketTitle("Import a workflow template")
         MarketBody(
-            "Paste an Iris workflow-template JSON. It is validated before " +
+            "Paste an Sora workflow-template JSON. It is validated before " +
                 "saving; a consequential step without an approval step is rejected.",
             dim = true,
         )

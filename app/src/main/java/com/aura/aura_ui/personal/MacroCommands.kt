@@ -52,11 +52,11 @@ object MacroCommands {
             MacroIntent.AssistantNameQuery -> {
                 val name = AssistantIdentity.current(app)
                 if (name == AssistantIdentity.DEFAULT_NAME) {
-                    "Mera naam Iris hai, Boss. Chaho to Settings se ya bolkar badal sakte ho — " +
+                    "Mera naam Sora hai, Boss. Chaho to Settings se ya bolkar badal sakte ho — " +
                         "\"tumhara naam Zoya rakho\"."
                 } else {
                     "Mera naam $name hai, Boss — tumne rakha tha. " +
-                        "\"Wake up Iris\" bhi ab bhi chalega."
+                        "\"Wake up Sora\" bhi ab bhi chalega."
                 }
             }
         }
@@ -300,11 +300,11 @@ object MacroCommands {
         runCatching { WakeWordListeningService.restartDetector(context) }
         status("Assistant renamed to $saved")
         return if (saved == AssistantIdentity.DEFAULT_NAME) {
-            "Ho gaya Boss, mera naam wapas Iris hai. \"Wake up Iris\" bolo, main hazir."
+            "Ho gaya Boss, mera naam wapas Sora hai. \"Wake up Sora\" bolo, main hazir."
         } else {
             "Ho gaya Boss, ab mera naam $saved hai — greeting, persona aur screen par " +
                 "har jagah yahi dikhega. Ek seema saaf bol doon: \"Wake up $saved\" ki " +
-                "pehchan \"Wake up Iris\" se kamzor ho sakti hai, isliye purana wala " +
+                "pehchan \"Wake up Sora\" se kamzor ho sakti hai, isliye purana wala " +
                 "hamesha chalega."
         }
     }

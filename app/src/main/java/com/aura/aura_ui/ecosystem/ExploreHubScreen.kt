@@ -112,16 +112,16 @@ fun ExploreHubScreen(onBack: () -> Unit, onOpenChat: () -> Unit = {}) {
     EcoScreen(
         title = page.label,
         subtitle = when (page) {
-            ExplorePage.HOME -> "Everything new in Iris, in one place."
+            ExplorePage.HOME -> "Everything new in Sora, in one place."
             ExplorePage.YOUR_WORLD -> "Three daily picks, honest sources."
             ExplorePage.AWARENESS -> "Opt-in speak-first moments. Off by default."
             ExplorePage.VISUAL_MEMORIES -> "Photos with their stories, on this phone."
-            ExplorePage.TOUR -> "A short tour with Iris's voice."
+            ExplorePage.TOUR -> "A short tour with Sora's voice."
             ExplorePage.FIRST_MEETING -> "Names, persona and voice — skippable."
             ExplorePage.LOOKS -> "Orb looks, persona presets, custom persona."
             ExplorePage.NOTES_TODO -> "Notes and tasks, stored on this phone."
             ExplorePage.PLAYER -> "Play, pause, next — media keys, honest limits."
-            ExplorePage.WORKING -> "What Iris is doing right now."
+            ExplorePage.WORKING -> "What Sora is doing right now."
             ExplorePage.FEEDBACK -> "Voice feedback and step-by-step setup guides."
         },
         onBack = { if (page == ExplorePage.HOME) onBack() else page = ExplorePage.HOME },
@@ -131,7 +131,7 @@ fun ExploreHubScreen(onBack: () -> Unit, onOpenChat: () -> Unit = {}) {
                 item {
                     EcoCard {
                         Column {
-                            EcoTitle("What's new in Iris")
+                            EcoTitle("What's new in Sora")
                             Spacer(Modifier.height(6.dp))
                             ExploreLogic.WHATS_NEW.forEach { line ->
                                 EcoBody("•  $line", dim = true)
@@ -184,7 +184,7 @@ private fun exploreBlurb(page: ExplorePage): String = when (page) {
     ExplorePage.AWARENESS -> "Speak-first moments, quiet hours respected"
     ExplorePage.VISUAL_MEMORIES -> "Save a photo with its story"
     ExplorePage.TOUR -> "2–3 minute tour, skip any time"
-    ExplorePage.FIRST_MEETING -> "What should Iris call you?"
+    ExplorePage.FIRST_MEETING -> "What should Sora call you?"
     ExplorePage.LOOKS -> "Accessories, glow tints, persona presets"
     ExplorePage.NOTES_TODO -> "Quick notes and tasks"
     ExplorePage.PLAYER -> "Control music and video playback"
@@ -220,7 +220,7 @@ private fun FloatingBarCard() {
         Column {
             ToggleRow(
                 "Floating bar",
-                "Small draggable bar over other apps: mic, open Iris, mute, close. " +
+                "Small draggable bar over other apps: mic, open Sora, mute, close. " +
                     "It steps aside during calls.",
                 enabled,
             ) { value ->
@@ -233,7 +233,7 @@ private fun FloatingBarCard() {
                 Spacer(Modifier.height(8.dp))
                 EcoBody(
                     "Overlay permission is off, so the bar cannot appear yet. " +
-                        "Allow \"Display over other apps\" for Iris:",
+                        "Allow \"Display over other apps\" for Sora:",
                 )
                 Spacer(Modifier.height(8.dp))
                 EcoButton("Open overlay permission") {
@@ -280,7 +280,7 @@ private fun ThinkDeeperCard() {
         Column {
             ToggleRow(
                 "Think Deeper",
-                "For hard questions: Iris reasons step by step before answering " +
+                "For hard questions: Sora reasons step by step before answering " +
                     "in Chat. Needs your configured brain key; without one she " +
                     "says so honestly instead of pretending.",
                 enabled,
@@ -391,7 +391,7 @@ private fun YourWorldCard(onOpenChat: () -> Unit, speak: (String) -> Unit) {
             }
             EcoBody(
                 "Around You weather: NOT CONFIGURED — no weather source or " +
-                    "location permission is set up, so Iris will not invent weather.",
+                    "location permission is set up, so Sora will not invent weather.",
                 dim = true,
             )
         }
@@ -429,7 +429,7 @@ private fun AwarenessCard(speak: (String) -> Unit) {
             Spacer(Modifier.height(12.dp))
             ToggleRow(
                 "Awareness",
-                "Opt-in only. Iris may speak first in good moments — never " +
+                "Opt-in only. Sora may speak first in good moments — never " +
                     "during calls, Do Not Disturb or quiet hours (22:00–07:00). " +
                     "No covert monitoring; this checks only time, call and DND state.",
                 optedIn,
@@ -454,7 +454,7 @@ private fun AwarenessCard(speak: (String) -> Unit) {
                 }
                 if (!maySpeak) {
                     Spacer(Modifier.height(8.dp))
-                    EcoBody("Right now Iris stays silent — see the thought bubble above.", dim = true)
+                    EcoBody("Right now Sora stays silent — see the thought bubble above.", dim = true)
                 }
             }
         }
@@ -582,7 +582,7 @@ private fun TourCard(speak: (String) -> Unit, stopSpeaking: () -> Unit) {
         Column {
             if (step < 0) {
                 EcoBody(
-                    "A 2–3 minute tour of Iris's main features, in her voice. " +
+                    "A 2–3 minute tour of Sora's main features, in her voice. " +
                         "Skip or exit any time; replay whenever you like.",
                     dim = true,
                 )
@@ -660,7 +660,7 @@ private fun FirstMeetingCard(speak: (String) -> Unit) {
             when (step) {
                 0 -> {
                     EcoBody(
-                        "One question at a time. Skip anything — Iris keeps " +
+                        "One question at a time. Skip anything — Sora keeps " +
                             "working either way.",
                         dim = true,
                     )
@@ -678,18 +678,18 @@ private fun FirstMeetingCard(speak: (String) -> Unit) {
                     }
                 }
                 1 -> {
-                    EcoTitle("What should Iris call you?")
+                    EcoTitle("What should Sora call you?")
                     Spacer(Modifier.height(8.dp))
                     EcoTextField(ownerName, { ownerName = it }, "Your name…")
                     Spacer(Modifier.height(10.dp))
                     EcoPrimaryButton("Next") {
                         PersonaOwner.set(context, ownerName)
                         step = 2
-                        speak("Aur mera naam kya rakhen? Iris hi theek hai, ya kuch aur?")
+                        speak("Aur mera naam kya rakhen? Sora hi theek hai, ya kuch aur?")
                     }
                 }
                 2 -> {
-                    EcoTitle("What should you call Iris?")
+                    EcoTitle("What should you call Sora?")
                     Spacer(Modifier.height(8.dp))
                     EcoTextField(assistantName, { assistantName = it }, "Assistant name…")
                     Spacer(Modifier.height(10.dp))
@@ -758,7 +758,7 @@ private fun LooksCard() {
                 ) {
                     Image(
                         painter = painterResource(R.drawable.iris_orb_character),
-                        contentDescription = "Iris Orb look preview",
+                        contentDescription = "Sora Orb look preview",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.size(76.dp).clip(CircleShape),
                     )
@@ -843,7 +843,7 @@ private fun LooksCard() {
             Spacer(Modifier.height(8.dp))
             EcoTextField(
                 customText, { customText = it },
-                "Personality: how should Iris talk in this persona?",
+                "Personality: how should Sora talk in this persona?",
                 singleLine = false, minLines = 2,
             )
             Spacer(Modifier.height(10.dp))
@@ -852,7 +852,7 @@ private fun LooksCard() {
                     .putString("custom_persona_name", customName.trim())
                     .putString("custom_persona_text", customText.trim())
                     .apply()
-                status = "Custom persona saved. It shapes Iris's style; " +
+                status = "Custom persona saved. It shapes Sora's style; " +
                     "safety and honesty rules always stay."
             }
             if (status.isNotBlank()) {
@@ -932,7 +932,7 @@ private fun NotesTodoCard() {
             }
             Spacer(Modifier.height(6.dp))
             EcoBody(
-                "Reminders: use Iris's voice reminders (\"mujhe yaad dilana…\") — " +
+                "Reminders: use Sora's voice reminders (\"mujhe yaad dilana…\") — " +
                     "to-do items here are a list, not alarms.",
                 dim = true,
             )
@@ -1038,7 +1038,7 @@ private fun PlayerCard() {
         Column {
             EcoBody(
                 "Controls the media app Android currently routes keys to " +
-                    "(YouTube, music apps) where Android permits. Iris cannot " +
+                    "(YouTube, music apps) where Android permits. Sora cannot " +
                     "force control inside every third-party app, and there is " +
                     "no fake mini-player — this is the honest control surface.",
                 dim = true,
@@ -1080,7 +1080,7 @@ private fun WorkingCard() {
                 EcoTitle("Nothing is running")
                 Spacer(Modifier.height(6.dp))
                 EcoBody(
-                    "When Iris runs an agent task, its live step shows here " +
+                    "When Sora runs an agent task, its live step shows here " +
                         "and in the working overlay, with Stop always reachable. " +
                         "Risky actions ask aloud first; long jobs finish in the " +
                         "background with a completion notice.",
@@ -1088,7 +1088,7 @@ private fun WorkingCard() {
                 )
             } else {
                 val snapshot = running.snapshot()
-                EcoTitle("Iris is working")
+                EcoTitle("Sora is working")
                 Spacer(Modifier.height(6.dp))
                 EcoBody(snapshot.goal)
                 EcoBody(
@@ -1100,7 +1100,7 @@ private fun WorkingCard() {
                     EcoBody("• ${step.text}", dim = true)
                 }
                 Spacer(Modifier.height(10.dp))
-                EcoPrimaryButton("Ask Iris to stop") {
+                EcoPrimaryButton("Ask Sora to stop") {
                     scope.launch {
                         running.setDirective(
                             "Stop this task now and report what was done.",

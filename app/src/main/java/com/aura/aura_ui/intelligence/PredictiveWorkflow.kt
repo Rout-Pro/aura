@@ -44,7 +44,7 @@ object PredictiveWorkflow {
                     SuggestionAction.ACKNOWLEDGE -> "Acknowledge and clear the suggestion"
                 },
             )
-            add("Verify the result on screen / in Iris's own records")
+            add("Verify the result on screen / in Sora's own records")
             add("Report what actually happened")
         }
         return Plan(

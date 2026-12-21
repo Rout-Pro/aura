@@ -545,7 +545,7 @@ fun HudCommandCenterScreen(
         item { GmailCard(); Spacer(Modifier.height(12.dp)) }
         item { EcoSectionLabel("Meeting notes") }
         item { MeetingNotesCard(); Spacer(Modifier.height(12.dp)) }
-        item { EcoSectionLabel("Iris ke kaam — tasks") }
+        item { EcoSectionLabel("Sora ke kaam — tasks") }
         item { TasksCard(); Spacer(Modifier.height(12.dp)) }
         item { EcoSectionLabel("Long-term memory") }
         item {

@@ -68,13 +68,13 @@ object ExploreLogic {
         inCall: Boolean,
         dndOn: Boolean,
     ): String = when {
-        !optedIn -> "Awareness is off. Turn it on and Iris may speak first, " +
+        !optedIn -> "Awareness is off. Turn it on and Sora may speak first, " +
             "only in the moments below."
-        inCall -> "You are in a call, so Iris stays silent."
-        dndOn -> "Do Not Disturb is on, so Iris stays silent."
+        inCall -> "You are in a call, so Sora stays silent."
+        dndOn -> "Do Not Disturb is on, so Sora stays silent."
         inQuietHours(hour, quietStart, quietEnd) ->
-            "Quiet hours ($quietStart:00–$quietEnd:00) — Iris stays silent."
-        else -> "Iris noticed a good moment: you opened Explore, it is not " +
+            "Quiet hours ($quietStart:00–$quietEnd:00) — Sora stays silent."
+        else -> "Sora noticed a good moment: you opened Explore, it is not " +
             "quiet hours, and no call or DND is active."
     }
 
@@ -94,10 +94,10 @@ object ExploreLogic {
 
     /**
      * Ambient mode: only respond when addressed by name/wake phrase.
-     * Anything else is "not meant for Iris" and gets a clear card,
+     * Anything else is "not meant for Sora" and gets a clear card,
      * never a surprise reply.
      */
-    fun addressedToIris(text: String, assistantName: String = "Iris"): Boolean {
+    fun addressedToIris(text: String, assistantName: String = "Sora"): Boolean {
         val lower = text.lowercase()
         val name = assistantName.lowercase()
         return name in lower || "wake up" in lower || "hey iris" in lower ||
@@ -110,7 +110,7 @@ object ExploreLogic {
     val TOUR_STEPS: List<TourStep> = listOf(
         TourStep(
             "Meet your Orb",
-            "The Orb on Home is Iris. Tap it to talk; it glows green while " +
+            "The Orb on Home is Sora. Tap it to talk; it glows green while " +
                 "listening and reacts to the mood of your chat.",
         ),
         TourStep(
@@ -120,7 +120,7 @@ object ExploreLogic {
         ),
         TourStep(
             "Visual Hub",
-            "Ask what you want to see. Iris generates a visual and explains " +
+            "Ask what you want to see. Sora generates a visual and explains " +
                 "it sentence by sentence as the picture is revealed.",
         ),
         TourStep(
@@ -195,7 +195,7 @@ object ExploreLogic {
             listOf(
                 "Open Google AI Studio in your browser and sign in yourself.",
                 "Create a free API key there. Never send the key in chat.",
-                "In Iris: Agent → Brain → Gemini → paste the key in the app.",
+                "In Sora: Agent → Brain → Gemini → paste the key in the app.",
                 "Tap Test. A green result means the brain is connected.",
             ),
         ),
@@ -205,7 +205,7 @@ object ExploreLogic {
                 "Open elevenlabs.io and sign in yourself.",
                 "Developers → API Keys → create a key with Text to Speech ON.",
                 "The key is shown once — copy it, never send it in chat.",
-                "In Iris: Settings → Voice → paste it and tap Test.",
+                "In Sora: Settings → Voice → paste it and tap Test.",
             ),
         ),
         SetupGuide(
@@ -213,7 +213,7 @@ object ExploreLogic {
             listOf(
                 "Open tavily.com and sign in yourself.",
                 "Create a free API key from your dashboard.",
-                "In Iris: Settings → Search key → paste it in the app.",
+                "In Sora: Settings → Search key → paste it in the app.",
                 "Web research then answers with real sources.",
             ),
         ),

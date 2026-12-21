@@ -287,7 +287,7 @@ fun VideoEditScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                     val video = info
                     if (video == null) {
                         EcoBody(
-                            "Apni video chuno — Iris silence kaategi, 9:16 Shorts " +
+                            "Apni video chuno — Sora silence kaategi, 9:16 Shorts " +
                                 "crop karegi aur caption lagayegi. Sab kaam phone " +
                                 "ke andar hota hai, video kahin upload nahi hoti.",
                         )
@@ -367,7 +367,7 @@ fun VideoEditScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                                     }
                                 CaptionMode.MANUAL ->
                                     "Neeche jo likhoge wohi caption banega. Timing " +
-                                        "text ki lambai se lagegi — Iris boli sunkar " +
+                                        "text ki lambai se lagegi — Sora boli sunkar " +
                                         "timing nahi milati, isliye ise manual " +
                                         "caption kaha jata hai."
                                 CaptionMode.NONE -> "Video par koi caption nahi lagega."
@@ -404,7 +404,7 @@ fun VideoEditScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                             EcoButton("Roko (Cancel)") { cancelFlag.set(true) }
                         } else if (segments == null) {
                             EcoBody(
-                                "Pehle Iris video ko samjhegi aur edit plan " +
+                                "Pehle Sora video ko samjhegi aur edit plan " +
                                     "dikhayegi — export uske baad, tumhari marzi se.",
                             )
                             Spacer(Modifier.height(12.dp))
@@ -429,7 +429,7 @@ fun VideoEditScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                                     dim = true,
                                 )
                                 EcoBody(
-                                    "Ye sujhaav shabdon se bana hai — Iris ne video " +
+                                    "Ye sujhaav shabdon se bana hai — Sora ne video " +
                                         "dekhkar samjha nahi hai.",
                                     dim = true,
                                 )
@@ -460,7 +460,7 @@ fun VideoEditScreen(onBack: () -> Unit, initialUri: Uri? = null) {
                     EcoCard {
                         Column {
                             EcoBody(
-                                "Caption check karke bhejo. Iris app kholkar video " +
+                                "Caption check karke bhejo. Sora app kholkar video " +
                                     "taiyaar karegi — aakhri Post/Send tum daboge. " +
                                     "Bina tumhare haan kahe kuch post nahi hota.",
                             )

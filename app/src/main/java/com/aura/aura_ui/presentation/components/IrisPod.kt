@@ -121,12 +121,12 @@ import kotlinx.coroutines.withContext
 // IRIS LIVE POD (v31) — original Iris implementation of the floating
 // voice-bar/pod design Gyan approved 2026-12-15 ("ye wala pura dito
 // chahiye, koi bhi chis miss na ho"): compact dark pill (+ · video ·
-// "Ask Iris..." · mic · X) with liquid plasma ribbons along the bottom,
+// "Ask Sora..." · mic · X) with liquid plasma ribbons along the bottom,
 // springing up into a state-coloured pod — Listening (cyan sonar),
 // Thinking (magenta), Speaking (amber plasma), Pause (frosted), Screen
 // Share (green sonar frame), Camera Vision (pink optic viewfinder with
 // the REAL camera preview), Tools 3x2 grid, Ask panel. Branding is
-// "Iris Live • Ultra Pro Max" / "Ask Iris"; no prototype name, logo or
+// "Sora Live • Ultra Pro Max" / "Ask Sora"; no prototype name, logo or
 // code is used. Every control is wired by the caller to real Iris work:
 // brain chat + TTS, real mic session, camera capture → vision reply,
 // screen vision + annotate drawing, pickers, Deep Think. Detection
@@ -166,7 +166,7 @@ internal fun podModeOnClose(mode: PodMode): PodMode = when (mode) {
 /** Centre label for the persistent bottom bar. */
 internal fun podBarLabel(mode: PodMode, phase: PodVoicePhase, muted: Boolean): String =
     when (mode) {
-        PodMode.ASK -> "Ask Iris"
+        PodMode.ASK -> "Ask Sora"
         PodMode.TOOLS -> "Add tools..."
         PodMode.VISION, PodMode.CAMERA -> "Camera Vision"
         PodMode.SCREEN -> "Screen Share"
@@ -176,7 +176,7 @@ internal fun podBarLabel(mode: PodMode, phase: PodVoicePhase, muted: Boolean): S
             phase == PodVoicePhase.THINKING -> "Thinking…"
             else -> "Speaking…"
         }
-        else -> "Ask Iris…"
+        else -> "Ask Sora…"
     }
 
 /** Sub-label under the bar title (preview .ask small). */
@@ -185,8 +185,8 @@ internal fun podBarSubLabel(mode: PodMode, phase: PodVoicePhase, muted: Boolean)
         PodMode.VOICE -> when {
             muted -> "Mic is muted"
             phase == PodVoicePhase.LISTENING -> "Speak now"
-            phase == PodVoicePhase.THINKING -> "Iris is working on it"
-            else -> "Iris is replying"
+            phase == PodVoicePhase.THINKING -> "Sora is working on it"
+            else -> "Sora is replying"
         }
         PodMode.ASK -> "Type, or tap the mic"
         PodMode.TOOLS -> "Choose a tool"
@@ -198,9 +198,9 @@ internal fun podBarSubLabel(mode: PodMode, phase: PodVoicePhase, muted: Boolean)
 /** Heading inside the Live Voice pod. */
 internal fun podVoiceHeading(phase: PodVoicePhase, muted: Boolean): String = when {
     muted -> "Session Paused"
-    phase == PodVoicePhase.LISTENING -> "Iris is listening"
-    phase == PodVoicePhase.THINKING -> "Iris is thinking"
-    else -> "Iris is speaking"
+    phase == PodVoicePhase.LISTENING -> "Sora is listening"
+    phase == PodVoicePhase.THINKING -> "Sora is thinking"
+    else -> "Sora is speaking"
 }
 
 /** Subtext inside the Live Voice pod. [replyingTo] is the real user text. */
@@ -632,7 +632,7 @@ fun IrisPod(
                                                 onSend(text)
                                                 onModeChange(PodMode.VOICE)
                                             } else {
-                                                showToast("Iris is already working on it")
+                                                showToast("Sora is already working on it")
                                             }
                                         },
                                         onChip = { chip ->
@@ -642,14 +642,14 @@ fun IrisPod(
                                                 onSend(prompt)
                                                 onModeChange(PodMode.VOICE)
                                             } else {
-                                                showToast("Iris is already working on it")
+                                                showToast("Sora is already working on it")
                                             }
                                         },
                                     )
                                     PodMode.TOOLS -> ToolsPod(onTool = onTool)
                                     PodMode.VISION, PodMode.CAMERA -> CameraPod(
                                         onCapture = { bmp ->
-                                            showToast("Photo captured — Iris is looking")
+                                            showToast("Photo captured — Sora is looking")
                                             onCameraCapture(bmp)
                                         },
                                         onRequestPermission = onRequestCameraPermission,
@@ -895,7 +895,7 @@ private fun MinimizedOrb(level: Float, glowIntensity: Float, onTap: () -> Unit) 
         ) {
             Icon(
                 Icons.Outlined.Mic,
-                contentDescription = "Open Iris bar",
+                contentDescription = "Open Sora bar",
                 tint = Color.White,
                 modifier = Modifier.size(23.dp),
             )
@@ -1091,7 +1091,7 @@ private fun AskPod(
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp),
     ) {
-        Text("Ask Iris", color = PodInk, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text("Ask Sora", color = PodInk, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -1134,7 +1134,7 @@ private fun AskPod(
                     keyboardActions = KeyboardActions(onSend = { submit() }),
                     decorationBox = { inner ->
                         if (text.isEmpty()) {
-                            Text("Ask Iris anything...", color = PodInkDim, fontSize = 15.sp)
+                            Text("Ask Sora anything...", color = PodInkDim, fontSize = 15.sp)
                         }
                         inner()
                     },
@@ -1175,7 +1175,7 @@ private fun AskPod(
         if (!canSend) {
             Spacer(Modifier.height(10.dp))
             Text(
-                "Iris is working on your last request...",
+                "Sora is working on your last request...",
                 color = PodInkDim,
                 fontSize = 12.5.sp,
             )
@@ -1583,7 +1583,7 @@ private fun SpeakingFace(
                 if (replyingTo.isNotBlank()) {
                     "Replying to: \"${replyingTo.take(60)}\""
                 } else {
-                    "Iris is speaking..."
+                    "Sora is speaking..."
                 }
             },
             style = TextStyle(
@@ -1791,7 +1791,7 @@ private fun CameraPod(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Camera permission is off, Boss — Iris cannot see yet.",
+                "Camera permission is off, Boss — Sora cannot see yet.",
                 color = PodInk, fontSize = 13.5.sp, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(10.dp))

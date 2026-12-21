@@ -106,7 +106,7 @@ internal val AGENT_HUB_ENTRIES: List<AgentHubEntry> = listOf(
         sheet = AgentHubSheet.COMMAND_CENTER,
         eyebrow = "IRIS 4.0",
         title = "Command Center",
-        description = "The Iris 4.0 ecosystem hub: agent network, workspace, Creator Studio, " +
+        description = "The Sora 4.0 ecosystem hub: agent network, workspace, Creator Studio, " +
             "knowledge hub, model manager and more. The badge on this row is live — IDLE when " +
             "no specialist agent is working, or the real count while they are.",
         launchLabel = "Launch Command Center",
@@ -162,7 +162,7 @@ internal val AGENT_HUB_ENTRIES: List<AgentHubEntry> = listOf(
         sheet = AgentHubSheet.IDENTITY,
         eyebrow = "IRIS 5.0 - 11.0",
         title = "Personal AI Identity",
-        description = "How Iris presents itself to you: personality, language, voice and " +
+        description = "How Sora presents itself to you: personality, language, voice and " +
             "response style. Only real, configured voices are offered — nothing is invented.",
         launchLabel = "Launch Identity",
     ),
@@ -170,7 +170,7 @@ internal val AGENT_HUB_ENTRIES: List<AgentHubEntry> = listOf(
         sheet = AgentHubSheet.PRIVACY,
         eyebrow = "IRIS 5.0 - 11.0",
         title = "Privacy Center",
-        description = "What Iris can reach, and how to take it back: devices, permissions, " +
+        description = "What Sora can reach, and how to take it back: devices, permissions, " +
             "sync and data controls. Memory sync is NOT CONFIGURED — memories stay on this " +
             "phone.",
         launchLabel = "Launch Privacy Center",
@@ -329,7 +329,7 @@ fun AgentHubScreen(
 
     AuraScreenScaffold(
         title = "Agent",
-        subtitle = "How Iris thinks and acts.",
+        subtitle = "How Sora thinks and acts.",
         modifier = modifier,
     ) {
         Spacer(Modifier.height(6.dp))
@@ -395,7 +395,7 @@ fun AgentHubScreen(
                 }
                 Spacer(Modifier.height(11.dp))
                 Text(
-                    "Which AI thinks for Iris — provider, API key and model, on your own key.",
+                    "Which AI thinks for Sora — provider, API key and model, on your own key.",
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                     color = cs.onCharDim,
                 )
@@ -417,7 +417,7 @@ fun AgentHubScreen(
             }
         }
 
-        MonoSectionLabel("Iris 4.0", scheme)
+        MonoSectionLabel("Sora 4.0", scheme)
         MonoCardGroup(scheme) {
             MonoRow(
                 icon = Icons.Outlined.Hub,
@@ -444,7 +444,7 @@ fun AgentHubScreen(
             )
         }
 
-        MonoSectionLabel("Iris 5.0 - 11.0", scheme)
+        MonoSectionLabel("Sora 5.0 - 11.0", scheme)
         MonoCardGroup(scheme) {
             MonoRow(
                 icon = Icons.Outlined.AutoAwesome,
@@ -496,7 +496,7 @@ fun AgentHubScreen(
             )
         }
 
-        MonoSectionLabel("Iris 19", scheme)
+        MonoSectionLabel("Sora 19", scheme)
         MonoCardGroup(scheme) {
             MonoRow(
                 icon = Icons.Outlined.Public,
@@ -522,14 +522,14 @@ fun AgentHubScreen(
             MonoRow(
                 icon = Icons.Outlined.Movie,
                 title = "Video Auto-Edit",
-                subtitle = "Pick a video and Iris edits it on this phone",
+                subtitle = "Pick a video and Sora edits it on this phone",
                 onClick = onOpenVideoEdit,
             )
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.AutoAwesome,
                 title = "Visual Hub",
-                subtitle = "Ask out loud — Iris generates a visual and explains it",
+                subtitle = "Ask out loud — Sora generates a visual and explains it",
                 onClick = onOpenVisualHub,
             )
             MonoDivider()
@@ -546,7 +546,7 @@ fun AgentHubScreen(
             MonoRow(
                 icon = Icons.Outlined.Construction,
                 title = "Tools",
-                subtitle = "Everything Iris can do on this device",
+                subtitle = "Everything Sora can do on this device",
                 onClick = onOpenTools,
             )
             MonoDivider()
@@ -577,7 +577,7 @@ fun AgentHubScreen(
             MonoRow(
                 icon = Icons.Outlined.AutoAwesome,
                 title = "Memory Graph",
-                subtitle = "Memories as a network — confirmed vs Iris-linked",
+                subtitle = "Memories as a network — confirmed vs Sora-linked",
                 onClick = onOpenMemoryGraph,
             )
             MonoDivider()
@@ -762,7 +762,7 @@ private fun BrainSheet(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Which AI thinks for Iris, on your own key. This is the real provider list — " +
+            "Which AI thinks for Sora, on your own key. This is the real provider list — " +
                 "built-ins plus your custom endpoints. Keys are entered and models are " +
                 "fetched live from the provider in Brain settings.",
             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),

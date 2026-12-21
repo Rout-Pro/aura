@@ -182,7 +182,7 @@ object DailyBriefing {
             sections += BriefingSection(
                 "Calendar",
                 "NOT CONFIGURED — calendar permission is off. Turn it on in " +
-                    "the Calendar card below and Iris will read today's real events.",
+                    "the Calendar card below and Sora will read today's real events.",
                 ready = false,
             )
             spoken += "Calendar permission off hai, isliye aaj ke events " +

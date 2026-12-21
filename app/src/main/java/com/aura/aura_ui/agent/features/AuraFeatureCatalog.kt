@@ -167,7 +167,7 @@ object AuraFeatureCatalog {
         AuraFeature(
             "memory_graph", "Memory Graph",
             listOf("memory graph", "yaadon ka graph", "memory network", "graph view"),
-            "Tumhari asal yaadein, reminders aur Knowledge Hub documents ek network ki tarah — hare node tumhare confirm kiye hue, baingani Iris ke apne save/link kiye hue. Zoom, pan, search aur tap par detail.",
+            "Tumhari asal yaadein, reminders aur Knowledge Hub documents ek network ki tarah — hare node tumhare confirm kiye hue, baingani Sora ke apne save/link kiye hue. Zoom, pan, search aur tap par detail.",
             "Agent tab → Memory Graph, ya Character & Wallpaper screen se.",
             FeatureEnable.INFO_ONLY,
         ),
@@ -181,14 +181,14 @@ object AuraFeatureCatalog {
         AuraFeature(
             "r2_companion", "R2 Companion (Gaming)",
             listOf("r2 companion", "r2 command", "gaming companion", "r2 mode", "game companion"),
-            "Game ke dauraan squad voice chat ke liye companion mode: tum \"R2, usko bol medkit de\" bolo ya text bar mein likho, Iris apne sweet Hinglish andaaz mein squad ko bolti hai — R2 shabd aur ok/theek hai kabhi nahi bolti. Mood (Sweet/Nakhre/Shy/Teasing), Lovely Sweet voice (Sexy Style option), sweetness/speed slider, ek-tap cue pads aur Big Mute. Bolte waqt mic band rehta hai (echo lock) taaki apni awaaz khud na sune. Koi poochhe tu AI hai to sach batati hai, asli ladki hone ka jhooth kabhi nahi.",
+            "Game ke dauraan squad voice chat ke liye companion mode: tum \"R2, usko bol medkit de\" bolo ya text bar mein likho, Sora apne sweet Hinglish andaaz mein squad ko bolti hai — R2 shabd aur ok/theek hai kabhi nahi bolti. Mood (Sweet/Nakhre/Shy/Teasing), Lovely Sweet voice (Sexy Style option), sweetness/speed slider, ek-tap cue pads aur Big Mute. Bolte waqt mic band rehta hai (echo lock) taaki apni awaaz khud na sune. Koi poochhe tu AI hai to sach batati hai, asli ladki hone ka jhooth kabhi nahi.",
             "Agent tab → R2 Companion. Screen khuli rakho, phir \"R2\" bolkar ishara do, ya neeche text bar mein likhkar Send dabao.",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
             "listening_range", "Listening Range",
             listOf("listening range", "door se sunna", "mic sensitivity", "across the room", "sunne ki range"),
-            "Iris kitni door se sune: Near (~1m), Room (~3m) ya Across the room (~6m), mic sensitivity slider ke saath. Asal asar: door wale mode mein awaaz pehchanne ki seema neeche hoti hai, pause par zyada der rukti hai aur wake word aasaani se jagta hai. Android mic ka gain badhane nahi deta, isliye shor bhare kamre mein paas aana hamesha behtar rahega — ye seema imaandaari se likhi hai.",
+            "Sora kitni door se sune: Near (~1m), Room (~3m) ya Across the room (~6m), mic sensitivity slider ke saath. Asal asar: door wale mode mein awaaz pehchanne ki seema neeche hoti hai, pause par zyada der rukti hai aur wake word aasaani se jagta hai. Android mic ka gain badhane nahi deta, isliye shor bhare kamre mein paas aana hamesha behtar rahega — ye seema imaandaari se likhi hai.",
             "Settings → Voice → Listening range. Choice save rehti hai.",
             FeatureEnable.INFO_ONLY,
         ),
@@ -230,28 +230,28 @@ object AuraFeatureCatalog {
         AuraFeature(
             "wake_word", "Wake Word",
             listOf("wake word", "wakeword", "naam lekar jagana"),
-            "Naam bolkar Iris ko jagana, bina app khole.",
+            "Naam bolkar Sora ko jagana, bina app khole.",
             "Settings mein Wake Word toggle, ya bolo \"Wake Word on kar do\".",
             FeatureEnable.IN_APP,
         ),
         AuraFeature(
-            "aura_keyboard", "Iris Keyboard",
+            "aura_keyboard", "Sora Keyboard",
             listOf("iris keyboard", "aura keyboard", "keyboard"),
             "Chhupa hua keyboard jo un apps mein type karta hai jahan normal typing kaam nahi karti. Tumhari typing padhta nahi.",
-            "Android Settings → Languages & input → On-screen keyboards mein Iris Keyboard on karo. Bolo \"Keyboard on kar do\", main wahi page khol dungi.",
+            "Android Settings → Languages & input → On-screen keyboards mein Sora Keyboard on karo. Bolo \"Keyboard on kar do\", main wahi page khol dungi.",
             FeatureEnable.SYSTEM_SETTINGS, permissionId = "aura_keyboard",
         ),
         AuraFeature(
             "accessibility", "Screen Control (Accessibility)",
             listOf("accessibility", "screen control", "screen padhna"),
-            "Screen dekhkar tap, scroll aur type karna — yahi Iris ke haath hain. Banking/payment apps hamesha blocked.",
-            "Android Accessibility settings mein Iris on karo. Bolo \"Accessibility on kar do\", main wahi page khol dungi.",
+            "Screen dekhkar tap, scroll aur type karna — yahi Sora ke haath hain. Banking/payment apps hamesha blocked.",
+            "Android Accessibility settings mein Sora on karo. Bolo \"Accessibility on kar do\", main wahi page khol dungi.",
             FeatureEnable.SYSTEM_SETTINGS, permissionId = "accessibility",
         ),
         AuraFeature(
             "overlay", "Display Over Other Apps",
             listOf("overlay", "display over other apps", "bubble", "floating bubble"),
-            "Doosre apps ke upar Iris ka chat bubble dikhana.",
+            "Doosre apps ke upar Sora ka chat bubble dikhana.",
             "Android settings mein \"Display over other apps\" on karo. Bolo \"Overlay on kar do\", main wahi page khol dungi.",
             FeatureEnable.SYSTEM_SETTINGS, permissionId = "overlay",
         ),
@@ -265,7 +265,7 @@ object AuraFeatureCatalog {
         AuraFeature(
             "telegram", "Telegram Remote",
             listOf("telegram", "telegram bot"),
-            "Telegram bot se Iris ko command dena, Remote SMS ke saath.",
+            "Telegram bot se Sora ko command dena, Remote SMS ke saath.",
             "Settings → Remote SMS mein apna bot token aur chat id daalo — token kabhi chat/screenshot mein mat bhejo.",
             FeatureEnable.NOT_CONFIGURED,
         ),
@@ -391,8 +391,8 @@ object AuraFeatureCatalog {
         AuraFeature(
             "qs_tile", "Quick Settings Tile",
             listOf("quick settings tile", "qs tile", "tile"),
-            "Notification shade ke tile se Iris turant kholna.",
-            "Quick Settings panel edit karke Iris tile jodo.",
+            "Notification shade ke tile se Sora turant kholna.",
+            "Quick Settings panel edit karke Sora tile jodo.",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
@@ -447,14 +447,14 @@ object AuraFeatureCatalog {
         AuraFeature(
             "skills", "Skills",
             listOf("skills", "skill"),
-            "Iris ki skills dekhna aur manage karna.",
+            "Sora ki skills dekhna aur manage karna.",
             "Agent tab → Skills.",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
             "tools", "Tools",
             listOf("tools list", "tools"),
-            "Iris ke paas kaunse tools hain, unki list.",
+            "Sora ke paas kaunse tools hain, unki list.",
             "Agent tab → Tools.",
             FeatureEnable.INFO_ONLY,
         ),
@@ -475,7 +475,7 @@ object AuraFeatureCatalog {
         AuraFeature(
             "restricted_apps", "Restricted Apps",
             listOf("restricted apps", "blocked apps", "banking apps block"),
-            "Banking/payment/auth apps jinmein Iris kabhi action nahi leti — list dekh aur badal sakte ho.",
+            "Banking/payment/auth apps jinmein Sora kabhi action nahi leti — list dekh aur badal sakte ho.",
             "Settings → Restricted Apps.",
             FeatureEnable.INFO_ONLY,
         ),
@@ -517,21 +517,21 @@ object AuraFeatureCatalog {
         AuraFeature(
             "tool_proposals", "Tool Proposals",
             listOf("tool proposal", "tool proposals", "prastaav", "naya tool"),
-            "Jo kaam ready command se na ho, Iris uska chhota tool prastaav ke roop mein likhti hai — maujooda surakshit actions ko jodkar bana plan, asal code kabhi nahi. Tum dekho, permissions aur risk samjho, approve karo tabhi routine banta hai. Bina approval kuch nahi chalta.",
+            "Jo kaam ready command se na ho, Sora uska chhota tool prastaav ke roop mein likhti hai — maujooda surakshit actions ko jodkar bana plan, asal code kabhi nahi. Tum dekho, permissions aur risk samjho, approve karo tabhi routine banta hai. Bina approval kuch nahi chalta.",
             "Bolo \"ek naya tool banao jo …\", phir Settings → Routines & Tools mein review karke approve/reject karo.",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
             "assistant_name", "Assistant Name",
             listOf("assistant name", "naam badalna", "rename", "tumhara naam"),
-            "Assistant ka naam badalna — greeting, persona aur screen par har jagah naya naam. Wake word ki seema saaf hai: \"Wake up <naya naam>\" ki pehchan kamzor ho sakti hai, \"Wake up Iris\" hamesha chalega.",
+            "Assistant ka naam badalna — greeting, persona aur screen par har jagah naya naam. Wake word ki seema saaf hai: \"Wake up <naya naam>\" ki pehchan kamzor ho sakti hai, \"Wake up Sora\" hamesha chalega.",
             "Settings → Assistant name, ya bolo \"tumhara naam Zoya rakho\".",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
             "photo_post", "Photo Post",
             listOf("photo post", "photo post karna", "instagram post", "post karna"),
-            "Creator Studio ki bani photo caption ke saath Instagram/WhatsApp ke liye taiyaar karna, share sheet kholna ya gallery mein save karna. Har baar pehle confirmation — target aur caption dikhakar — aur aakhri Post/Send wala button tum khud dabate ho; Iris khud kabhi post nahi karti. App installed na ho to saaf bolti hai, nakli \"posted\" kabhi nahi.",
+            "Creator Studio ki bani photo caption ke saath Instagram/WhatsApp ke liye taiyaar karna, share sheet kholna ya gallery mein save karna. Har baar pehle confirmation — target aur caption dikhakar — aur aakhri Post/Send wala button tum khud dabate ho; Sora khud kabhi post nahi karti. App installed na ho to saaf bolti hai, nakli \"posted\" kabhi nahi.",
             "Agent tab → Command Center → Creator Studio → photo banao → Share / post.",
             FeatureEnable.INFO_ONLY,
         ),
@@ -545,7 +545,7 @@ object AuraFeatureCatalog {
         AuraFeature(
             "guided_setup", "Guided Setup",
             listOf("guided setup", "setup guide", "calibration", "phone samjho"),
-            "Pehla guided setup — Iris phone ko samajhti hai: asal apps gin kar sankhya batati hai, tumhara naam, awaaz/persona chunna, aur zaroori permissions ek-ek karke wajah ke saath. Koi jhootha daava nahi.",
+            "Pehla guided setup — Sora phone ko samajhti hai: asal apps gin kar sankhya batati hai, tumhara naam, awaaz/persona chunna, aur zaroori permissions ek-ek karke wajah ke saath. Koi jhootha daava nahi.",
             "Settings → Guided setup. Pehli baar app khulne par onboarding ke aakhir mein bhi aata hai.",
             FeatureEnable.INFO_ONLY,
         ),
@@ -636,7 +636,7 @@ object AuraFeatureCatalog {
                 "world news map",
             ),
             "Duniya ki taaza khabrein ek nakshay par — bindu sirf wahan banta hai jahan khabar khud jagah ka naam leti hai. Jis khabar mein jagah nahi mili, woh alag list mein rehti hai; andaaze se bindu kabhi nahi lagati.",
-            "Agent tab → World Monitor. Bolo \"world monitor kholo\" to main Iris saamne le aaungi, screen Agent tab se hi khulti hai — voice se seedha nahi khulti.",
+            "Agent tab → World Monitor. Bolo \"world monitor kholo\" to main Sora saamne le aaungi, screen Agent tab se hi khulti hai — voice se seedha nahi khulti.",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
@@ -645,7 +645,7 @@ object AuraFeatureCatalog {
                 "local model", "home pc model", "ollama", "lm studio",
                 "offline brain", "pc wala model",
             ),
-            "Apne ghar ke PC par chalta model (Ollama/LM Studio) Iris ka brain ban sakta hai — same Wi-Fi par, bina internet, bina API key. Suraksha ke liye http sirf ghar ke network wale address par chalti hai; bahar ke address par saaf mana kar deti hoon taaki baatein bina encryption internet par na jayein.",
+            "Apne ghar ke PC par chalta model (Ollama/LM Studio) Sora ka brain ban sakta hai — same Wi-Fi par, bina internet, bina API key. Suraksha ke liye http sirf ghar ke network wale address par chalti hai; bahar ke address par saaf mana kar deti hoon taaki baatein bina encryption internet par na jayein.",
             "PC par Ollama ya LM Studio chalao, phone ko usi Wi-Fi par rakho, phir Brain settings mein PC ka local address jodo. Jab tak ye setup na ho, ye NOT CONFIGURED hai.",
             FeatureEnable.NOT_CONFIGURED,
         ),
@@ -660,13 +660,13 @@ object AuraFeatureCatalog {
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
-            "share_to_iris", "Share to Iris",
+            "share_to_iris", "Share to Sora",
             listOf(
                 "share to iris", "iris ko share", "share sheet mein iris",
                 "share karna iris ko",
             ),
-            "Kisi bhi app ke share sheet mein Iris dikhti hai — text ya photo share karo, phir chuno: saar sunna, yaad rakhna, photo ka text padhna, ya uspar kaam karwana. Share aane bhar se kuch nahi hota; har kaam tumhare tap se shuru hota hai aur share ki gayi cheez kahin aage nahi bheji jati.",
-            "Kisi app mein Share dabao aur Iris chuno.",
+            "Kisi bhi app ke share sheet mein Sora dikhti hai — text ya photo share karo, phir chuno: saar sunna, yaad rakhna, photo ka text padhna, ya uspar kaam karwana. Share aane bhar se kuch nahi hota; har kaam tumhare tap se shuru hota hai aur share ki gayi cheez kahin aage nahi bheji jati.",
+            "Kisi app mein Share dabao aur Sora chuno.",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
@@ -676,7 +676,7 @@ object AuraFeatureCatalog {
                 "badi files", "folder organize",
             ),
             "Sirf tumhare chune hue folder ke andar kaam karti hoon: files ko organize karne ka sujhav pehle dikhati hoon, duplicate files content hash se pakki pehchanti hoon, sabse badi files kram se dikhati hoon. Har move aur delete pehle confirmation maangta hai — kuch chupke se delete kabhi nahi hota.",
-            "Agent tab → File Tools. Bolo \"file tools kholo\" to main Iris saamne le aaungi, screen Agent tab se hi khulti hai — voice se seedha nahi khulti.",
+            "Agent tab → File Tools. Bolo \"file tools kholo\" to main Sora saamne le aaungi, screen Agent tab se hi khulti hai — voice se seedha nahi khulti.",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
@@ -725,7 +725,7 @@ object AuraFeatureCatalog {
                 "roz wala kaam", "peeche chalne wala kaam",
             ),
             "Apne samay par chalne wala research kaam — jaise har subah ki report. Job tum banaoge tabhi kuch chalega; har job ki asli haalat, battery ki shartein aur pichli report saaf dikhti hai, aur pause/delete kabhi bhi kar sakte ho. Nakli status kabhi nahi dikhta.",
-            "Agent tab → Background Jobs. Bolo \"background jobs kholo\" to main Iris saamne le aaungi, screen Agent tab se hi khulti hai — voice se seedha nahi khulti.",
+            "Agent tab → Background Jobs. Bolo \"background jobs kholo\" to main Sora saamne le aaungi, screen Agent tab se hi khulti hai — voice se seedha nahi khulti.",
             FeatureEnable.INFO_ONLY,
         ),
         AuraFeature(
@@ -734,7 +734,7 @@ object AuraFeatureCatalog {
                 "hud command center", "command core", "hud center",
                 "sab kuch ek jagah",
             ),
-            "Ek saaf professional page jahan sab command-core cheezein asal status ke saath hain: live HUD Core Orb, multi-agent status, capabilities ki list (LIVE ya NOT CONFIGURED, tap karke chalao), daily briefing, stocks aur watchlist, calendar, YouTube, Gmail status, meeting notes, Iris ke kaam tasks, long-term memory ke saved facts, Voice Guardian aur wake word. Jo configured nahi hai woh saaf NOT CONFIGURED likha hai, nakli data kahin nahi.",
+            "Ek saaf professional page jahan sab command-core cheezein asal status ke saath hain: live HUD Core Orb, multi-agent status, capabilities ki list (LIVE ya NOT CONFIGURED, tap karke chalao), daily briefing, stocks aur watchlist, calendar, YouTube, Gmail status, meeting notes, Sora ke kaam tasks, long-term memory ke saved facts, Voice Guardian aur wake word. Jo configured nahi hai woh saaf NOT CONFIGURED likha hai, nakli data kahin nahi.",
             "Agent → Command Center → HUD Command Center, ya bolo \"command center kholo\".",
             FeatureEnable.INFO_ONLY,
         ),
@@ -798,7 +798,7 @@ object AuraFeatureCatalog {
         AuraFeature(
             "gmail_summary", "Gmail Summary",
             listOf("gmail summary", "email summary", "inbox batao"),
-            "Gmail abhi NOT CONFIGURED hai — inbox padhne ke liye Google account ka OAuth sign-in chahiye, jo Iris ke paas abhi nahi hai. Main nakli inbox kabhi nahi dikhaungi; HUD Command Center ke Gmail card mein guide hai aur Gmail app seedha khul jata hai.",
+            "Gmail abhi NOT CONFIGURED hai — inbox padhne ke liye Google account ka OAuth sign-in chahiye, jo Sora ke paas abhi nahi hai. Main nakli inbox kabhi nahi dikhaungi; HUD Command Center ke Gmail card mein guide hai aur Gmail app seedha khul jata hai.",
             "HUD Command Center → Gmail card.",
             FeatureEnable.NOT_CONFIGURED,
         ),
@@ -865,7 +865,7 @@ object AuraFeatureCatalog {
      *  refused even app-opening, which never needed accessibility (v16 audit).
      */
     fun promptSection(accessibilityOn: Boolean? = null): String = buildString {
-        append("# What is inside Iris (answer feature questions ONLY from this list)\n")
+        append("# What is inside Sora (answer feature questions ONLY from this list)\n")
         append("If the user asks what features you have, what a feature is, or how to use one, ")
         append("answer from this list and nothing else. Never invent a feature. ")
         append("Items marked [NEEDS SETUP IF NOT CONFIGURED] need the user's own key/setup; ")

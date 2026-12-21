@@ -219,7 +219,7 @@ fun CharacterModeScreen(
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                "Character is the default: Iris herself inside the glass Orb. " +
+                "Character is the default: Sora herself inside the glass Orb. " +
                     "Classic is the original Siri-like Orb, HUD Reactor adds a " +
                     "rotating instrument ring, and HUD Core is the orange " +
                     "command-core Orb. Your choice applies on " +
@@ -366,7 +366,7 @@ fun CharacterModeScreen(
             Spacer(Modifier.height(6.dp))
             Text(
                 if (wallpaperActive) {
-                    "Iris is your live wallpaper now — checked with Android. " +
+                    "Sora is your live wallpaper now — checked with Android. " +
                         when (wallpaperStyle) {
                             WallpaperStyle.ORB_CHARACTER ->
                                 "The Orb girl lives in the glass globe — waving, " +
@@ -379,9 +379,9 @@ fun CharacterModeScreen(
                                     "and arcs while speaking, in the persona's colour."
                         }
                 } else {
-                    "Iris is not your wallpaper yet. Android only lets you set a live " +
+                    "Sora is not your wallpaper yet. Android only lets you set a live " +
                         "wallpaper from its own picker — the button opens that picker on " +
-                        "the Iris wallpaper; tap “Set wallpaper” there to finish."
+                        "the Sora wallpaper; tap “Set wallpaper” there to finish."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -399,15 +399,15 @@ fun CharacterModeScreen(
                     val opened = WallpaperSetup.openPicker(context)
                     pickerNote = if (opened) {
                         "Picker opened. Choose “Set wallpaper” there — this screen will " +
-                            "confirm once Android reports Iris as active."
+                            "confirm once Android reports Sora as active."
                     } else {
                         "The wallpaper picker could not be opened on this phone. " +
-                            "Long-press the home screen → Wallpaper → Live wallpapers → Iris."
+                            "Long-press the home screen → Wallpaper → Live wallpapers → Sora."
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (wallpaperActive) "Change live wallpaper" else "Set Iris live wallpaper")
+                Text(if (wallpaperActive) "Change live wallpaper" else "Set Sora live wallpaper")
             }
             pickerNote?.let { note ->
                 Spacer(Modifier.height(6.dp))
@@ -424,7 +424,7 @@ fun CharacterModeScreen(
                     "Your photo is inside the wallpaper globe now. It stays " +
                         "only on this phone — never uploaded."
                 } else {
-                    "Give Iris a character photo and she appears inside " +
+                    "Give Sora a character photo and she appears inside " +
                         "the wallpaper globe. Stored only on this phone, " +
                         "never uploaded."
                 },
@@ -465,7 +465,7 @@ fun CharacterModeScreen(
                 )
                 Text(
                     "Your memories, reminders and documents as a network — confirmed " +
-                        "by you in green, Iris's own links in violet.",
+                        "by you in green, Sora's own links in violet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

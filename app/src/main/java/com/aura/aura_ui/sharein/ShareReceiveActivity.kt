@@ -99,9 +99,9 @@ private fun ShareSheet(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Shared with Iris", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+        Text("Shared with Sora", style = MaterialTheme.typography.headlineSmall, color = Color.White)
         Text(
-            "Nothing is sent anywhere. Choose what Iris should do with this.",
+            "Nothing is sent anywhere. Choose what Sora should do with this.",
             style = MaterialTheme.typography.bodyMedium,
             color = Color(0xFFB9C4C0),
         )
@@ -110,7 +110,7 @@ private fun ShareSheet(
         if (current == null) {
             if (!loading) {
                 Text(
-                    "This share had nothing Iris can use.",
+                    "This share had nothing Sora can use.",
                     color = Color.White,
                 )
                 OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) {
@@ -195,14 +195,14 @@ private fun ShareSheet(
         OutlinedTextField(
             value = instruction,
             onValueChange = { instruction = it },
-            label = { Text("Ask Iris to do something with this…") },
+            label = { Text("Ask Sora to do something with this…") },
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedButton(
             onClick = { act { ShareActions.askIris(context, current, instruction) } },
             enabled = !busy && instruction.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Ask Iris") }
+        ) { Text("Ask Sora") }
 
         if (busy) CircularProgressIndicator()
         result?.let {

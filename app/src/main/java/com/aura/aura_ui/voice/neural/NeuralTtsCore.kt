@@ -19,13 +19,13 @@ enum class TtsEngineMode(val label: String, val blurb: String) {
     AUTO(
         "Auto",
         "Uses the most natural voice available: online neural voice first, then the " +
-            "downloaded offline voice. If neither can speak, Iris stays silent — " +
+            "downloaded offline voice. If neither can speak, Sora stays silent — " +
             "the device voice is never used.",
     ),
     ONLINE(
         "Online",
         "Always uses the online neural voice. Needs internet and your ElevenLabs key; " +
-            "if it cannot speak, Iris stays silent instead of switching voices.",
+            "if it cannot speak, Sora stays silent instead of switching voices.",
     ),
     OFFLINE(
         "Offline",
@@ -207,7 +207,7 @@ object NeuralVoiceCatalog {
             qualityNote = "Online is the sweetest and most natural option here; offline " +
                 "Priyamvada is a clear Hindi female voice but noticeably synthetic. " +
                 "Neither is a human recording, and no other assistant's voice is copied.",
-            sampleText = "Namaste Boss, main Iris hoon. Aapki pyaari awaaz mein, " +
+            sampleText = "Namaste Boss, main Sora hoon. Aapki pyaari awaaz mein, " +
                 "aaj main aapke liye kya karoon?",
         ),
         // v23: R2 Gaming Companion default voice. Same real engines as
@@ -227,7 +227,7 @@ object NeuralVoiceCatalog {
             online = "EXAVITQu4vr4xnSDxMaL", // Bella — soft, warm female
             offline = "hi-IN-PriyamvadaNeural", // Priyamvada — Hindi female
             qualityNote = ONLINE_NOTE,
-            sampleText = "Suno na, main Iris hoon. Chalo saath mein jeette hain!",
+            sampleText = "Suno na, main Sora hoon. Chalo saath mein jeette hain!",
             speedFactor = 0.97f, pitchFactor = 1.06f,
             preferredStyle = SpeakingStyle.GENTLE,
         ),
@@ -244,7 +244,7 @@ object NeuralVoiceCatalog {
             online = "MF3mGyEYCl7XYWbV9V6O", // Elli
             offline = "hi-IN-PriyamvadaNeural",
             qualityNote = ONLINE_NOTE,
-            sampleText = "Namaste Boss! Main Iris hoon, aapki cute si dost. " +
+            sampleText = "Namaste Boss! Main Sora hoon, aapki cute si dost. " +
                 "Batao na, aaj kya karna hai?",
             speedFactor = 1.05f, pitchFactor = 1.15f,
             preferredStyle = SpeakingStyle.FRIENDLY,
@@ -263,7 +263,7 @@ object NeuralVoiceCatalog {
             online = "EXAVITQu4vr4xnSDxMaL", // Bella
             offline = "hi-IN-PriyamvadaNeural",
             qualityNote = ONLINE_NOTE,
-            sampleText = "Hello Boss. Main Iris hoon. Aaj ka plan mere paas ready hai, " +
+            sampleText = "Hello Boss. Main Sora hoon. Aaj ka plan mere paas ready hai, " +
                 "bas aapka ishara chahiye.",
             speedFactor = 0.98f, pitchFactor = 0.95f,
             preferredStyle = SpeakingStyle.CONVERSATIONAL,
@@ -282,7 +282,7 @@ object NeuralVoiceCatalog {
             online = "21m00Tcm4TlvDq8ikWAM", // Rachel
             offline = "hi-IN-PriyamvadaNeural",
             qualityNote = ONLINE_NOTE,
-            sampleText = "Namaste Boss... main Iris hoon. Dheere se bataiye, " +
+            sampleText = "Namaste Boss... main Sora hoon. Dheere se bataiye, " +
                 "aaj main aapke liye kya karoon?",
             speedFactor = 0.88f, pitchFactor = 0.85f,
             preferredStyle = SpeakingStyle.GENTLE,
@@ -299,7 +299,7 @@ object NeuralVoiceCatalog {
             online = "pNInz6obpgDQGcFmaJgB", // Adam
             offline = "en-GB-RyanNeural", // Alan
             qualityNote = ONLINE_NOTE,
-            sampleText = "Hello Boss. I am Iris. Tell me what needs to be done, " +
+            sampleText = "Hello Boss. I am Sora. Tell me what needs to be done, " +
                 "and consider it handled.",
             speedFactor = 0.92f, pitchFactor = 0.75f,
             preferredStyle = SpeakingStyle.PROFESSIONAL,
@@ -317,14 +317,14 @@ object NeuralVoiceCatalog {
             online = "pNInz6obpgDQGcFmaJgB", // Adam
             offline = "en-GB-RyanNeural", // Alan
             qualityNote = ONLINE_NOTE,
-            sampleText = "Boss... main Iris hoon. Jo kaam aap doge, woh hokar rahega. " +
+            sampleText = "Boss... main Sora hoon. Jo kaam aap doge, woh hokar rahega. " +
                 "Bas hukum kijiye.",
             speedFactor = 0.82f, pitchFactor = 0.60f,
             preferredStyle = SpeakingStyle.STORYTELLING,
         ),
         NeuralVoiceIdentity(
             id = "iris-natural-female",
-            displayName = "Iris Natural",
+            displayName = "Sora Natural",
             category = VoiceCategory.NATURAL_FEMALE,
             language = "en-US",
             accent = "American",
@@ -333,7 +333,7 @@ object NeuralVoiceCatalog {
             online = "MF3mGyEYCl7XYWbV9V6O", // Elli
             offline = "en-US-AriaNeural", // Lessac
             qualityNote = ONLINE_NOTE,
-            sampleText = "Hi, I'm Iris. Tell me what you need and I'll take care of it.",
+            sampleText = "Hi, I'm Sora. Tell me what you need and I'll take care of it.",
         ),
         NeuralVoiceIdentity(
             id = "iris-natural-male",
@@ -346,11 +346,11 @@ object NeuralVoiceCatalog {
             online = "TxGEqnHWrfWFTfGW9XjX", // Josh
             offline = "en-US-GuyNeural", // Ryan
             qualityNote = ONLINE_NOTE,
-            sampleText = "Hi, I'm Iris. Tell me what you need and I'll take care of it.",
+            sampleText = "Hi, I'm Sora. Tell me what you need and I'll take care of it.",
         ),
         NeuralVoiceIdentity(
             id = "iris-calm-female",
-            displayName = "Iris Calm",
+            displayName = "Sora Calm",
             category = VoiceCategory.CALM,
             language = "en-US",
             accent = "American",
@@ -376,7 +376,7 @@ object NeuralVoiceCatalog {
         ),
         NeuralVoiceIdentity(
             id = "iris-professional-female",
-            displayName = "Iris Professional",
+            displayName = "Sora Professional",
             category = VoiceCategory.PROFESSIONAL,
             language = "en-GB",
             accent = "British",
@@ -402,13 +402,13 @@ object NeuralVoiceCatalog {
         ),
         NeuralVoiceIdentity(
             id = "iris-friendly-female",
-            displayName = "Iris Friendly",
+            displayName = "Sora Friendly",
             category = VoiceCategory.FRIENDLY,
             language = "en-US",
             accent = "American",
             description = "Soft, warm female voice for casual chat.",
             modelInfo = "$ONLINE_MODEL · Piper en_US-lessac-medium (offline, same model as " +
-                "Iris Natural, warmer style settings)",
+                "Sora Natural, warmer style settings)",
             online = "EXAVITQu4vr4xnSDxMaL", // Bella
             offline = "en-US-AriaNeural", // Lessac
             qualityNote = ONLINE_NOTE,
@@ -430,7 +430,7 @@ object NeuralVoiceCatalog {
         ),
         NeuralVoiceIdentity(
             id = "iris-indian-english",
-            displayName = "Iris Indian English",
+            displayName = "Sora Indian English",
             category = VoiceCategory.INDIAN_ENGLISH,
             language = "en-IN",
             accent = "Indian English (online)",
@@ -440,12 +440,12 @@ object NeuralVoiceCatalog {
             offline = null,
             qualityNote = "Online only for now: the multilingual model pronounces Indian names " +
                 "and Hinglish words well, but the accent is not a native Indian English " +
-                "recording. Offline, Iris falls back according to your voice mode.",
+                "recording. Offline, Sora falls back according to your voice mode.",
             sampleText = "Boss, kal subah nau baje ki meeting set kar di hai. Kuch aur chahiye?",
         ),
         NeuralVoiceIdentity(
             id = "iris-hindi-female",
-            displayName = "Iris Hindi",
+            displayName = "Sora Hindi",
             category = VoiceCategory.HINDI,
             language = "hi-IN",
             accent = "Indian Hindi",
@@ -471,7 +471,7 @@ object NeuralVoiceCatalog {
         ),
         NeuralVoiceIdentity(
             id = "iris-multilingual",
-            displayName = "Iris Multilingual",
+            displayName = "Sora Multilingual",
             category = VoiceCategory.MULTILINGUAL,
             language = "multi",
             accent = "Multilingual (online)",

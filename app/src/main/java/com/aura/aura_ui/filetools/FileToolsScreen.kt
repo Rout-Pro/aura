@@ -144,7 +144,7 @@ fun FileToolsScreen(onBack: (() -> Unit)? = null) {
                 if (current == null) {
                     Text(
                         "No folder chosen yet. Pick one — for example Downloads. " +
-                            "Iris can only see inside that folder.",
+                            "Sora can only see inside that folder.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Spacer(Modifier.height(10.dp))

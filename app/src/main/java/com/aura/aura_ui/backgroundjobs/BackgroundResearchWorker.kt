@@ -68,7 +68,7 @@ class BackgroundResearchWorker(
             notify(
                 context,
                 job,
-                title = "Iris job could not finish: ${job.title}",
+                title = "Sora job could not finish: ${job.title}",
                 body = "Reason: $reason. It will try again on its next schedule.",
             )
             return Result.failure()
@@ -81,7 +81,7 @@ class BackgroundResearchWorker(
         notify(
             context,
             job,
-            title = "Iris job done: ${job.title}",
+            title = "Sora job done: ${job.title}",
             body = sources.first().text.replace(Regex("\\s+"), " ").take(160),
         )
         return Result.success()
@@ -101,7 +101,7 @@ class BackgroundResearchWorker(
                 append(source.text.trim().take(MAX_SOURCE_CHARS)).append("\n\n")
             }
             append("Collected in the background by your scheduled job. ")
-            append("Sources are quoted as read — ask Iris to dig deeper any time.")
+            append("Sources are quoted as read — ask Sora to dig deeper any time.")
         }
     }
 
@@ -123,7 +123,7 @@ class BackgroundResearchWorker(
             manager.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
-                    "Iris background jobs",
+                    "Sora background jobs",
                     NotificationManager.IMPORTANCE_DEFAULT,
                 ).apply {
                     description = "Reports from background jobs you scheduled"

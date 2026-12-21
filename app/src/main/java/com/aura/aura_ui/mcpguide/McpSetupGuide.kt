@@ -126,7 +126,7 @@ object McpSetupGuide {
                     "then tap Restart."
             else ->
                 "Tap Restart to try again. If it keeps crashing, the Activity " +
-                    "Log below shows the real cause — Iris will not pretend " +
+                    "Log below shows the real cause — Sora will not pretend " +
                     "the server is running when it is not."
         }
     }

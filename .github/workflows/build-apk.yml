@@ -175,8 +175,8 @@ jobs:
           CODE="$("$AAPT" dump badging app/build/outputs/apk/release/app-arm64-v8a-release.apk \
             | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
           echo "APK versionCode: $CODE"
-          if [ -z "$CODE" ] || [ "$CODE" -le 4521 ]; then
-            echo "::error::versionCode $CODE does not install over v21 (4521). Bump aura.versionFloor."
+          if [ -z "$CODE" ] || [ "$CODE" -le 11400 ]; then
+            echo "::error::versionCode $CODE does not install over v42 (11400). Bump aura.versionFloor."
             exit 1
           fi
 
@@ -191,6 +191,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk Sora-arm64.apk
           cp app/build/outputs/apk/release/app-arm64-v8a-release.apk Iris-arm64.apk
-          gh release view store >/dev/null 2>&1 || gh release create store --title "R2 Store" --notes "Iris download for R2 Store"
-          gh release upload store Iris-arm64.apk --clobber
+          gh release view store >/dev/null 2>&1 || gh release create store --title "R2 Store" --notes "Sora download for R2 Store"
+          gh release upload store Sora-arm64.apk Iris-arm64.apk --clobber

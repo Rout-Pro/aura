@@ -85,7 +85,7 @@ class LocalModelClient(
 
         class AuthRequired(config: LocalModelConfig) : LocalModelError(
             "The server at ${config.baseUrl} is asking for a key (HTTP 401/403). " +
-                "Iris sends no key to a local server by design.",
+                "Sora sends no key to a local server by design.",
             "Turn off authentication in the local server's settings (it is on your " +
                 "own Wi-Fi), then test again.",
         )
@@ -103,14 +103,14 @@ class LocalModelClient(
         )
 
         class NotLocal(config: LocalModelConfig) : LocalModelError(
-            "\"${config.host}\" is not a home-network address, so Iris will not " +
+            "\"${config.host}\" is not a home-network address, so Sora will not " +
                 "send chats to it without encryption.",
             "Enter the PC's Wi-Fi address (like 192.168.1.5:${config.port}), or use " +
                 "a cloud provider in Settings → Brain.",
         )
 
         class BadReply(config: LocalModelConfig) : LocalModelError(
-            "The server at ${config.baseUrl} answered, but not in a shape Iris " +
+            "The server at ${config.baseUrl} answered, but not in a shape Sora " +
                 "understands. It may not be an OpenAI-compatible local server.",
             "Check that Ollama / LM Studio is the thing running on that port.",
         )

@@ -129,7 +129,7 @@ internal fun CalendarCard(onChanged: () -> Unit) {
                 if (granted) {
                     "Real events from your phone calendar."
                 } else {
-                    "Permission off — Iris cannot see your events yet."
+                    "Permission off — Sora cannot see your events yet."
                 },
                 if (granted) "LIVE" else "NOT CONFIGURED",
                 granted,
@@ -137,7 +137,7 @@ internal fun CalendarCard(onChanged: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             if (!granted) {
                 EcoBody(
-                    "Grant calendar permission and Iris will read today's " +
+                    "Grant calendar permission and Sora will read today's " +
                         "events, count your meetings in the briefing, and " +
                         "add events by voice — always after your confirmation. " +
                         "Events are read on this phone only.",
@@ -171,7 +171,7 @@ internal fun CalendarCard(onChanged: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             EcoBody(
                 "Try: \"Aaj kya hai?\" · \"Kal shaam 5 baje meeting calendar " +
-                    "mein add karo\" (Iris confirms before adding).",
+                    "mein add karo\" (Sora confirms before adding).",
                 dim = true,
             )
         }
@@ -254,7 +254,7 @@ internal fun YouTubeCard(onOpenApiKeys: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             EcoBody(
                 "Uploads are not automated: YouTube upload needs OAuth " +
-                    "sign-in to your channel account, which Iris does not " +
+                    "sign-in to your channel account, which Sora does not " +
                     "hold. Stats are never faked without your key.",
                 dim = true,
             )
@@ -277,7 +277,7 @@ internal fun GmailCard() {
             )
             Spacer(Modifier.height(10.dp))
             EcoBody(
-                "Iris does not hold your Google account sign-in, so she " +
+                "Sora does not hold your Google account sign-in, so she " +
                     "cannot read or summarise your inbox yet — and will " +
                     "never show a fake one. When Google sign-in is " +
                     "connected, this card will show real unread mail " +
@@ -634,7 +634,7 @@ internal fun TasksCard() {
     EcoCard {
         Column {
             CardHeader(
-                "Iris ke kaam",
+                "Sora ke kaam",
                 "${open.size} open · ${done.size} done — tap ✓ to complete.",
                 "LIVE",
                 true,
@@ -789,14 +789,14 @@ internal fun MemoryCard(onOpenMemory: () -> Unit) {
         Column {
             CardHeader(
                 "Saved facts",
-                "From Iris's real memory store on this phone.",
+                "From Sora's real memory store on this phone.",
                 if (total > 0) "$total SAVED" else "EMPTY",
                 total > 0,
             )
             Spacer(Modifier.height(10.dp))
             if (rows.isEmpty()) {
                 EcoBody(
-                    "Nothing saved yet. Tell Iris a fact — \"yaad rakho, " +
+                    "Nothing saved yet. Tell Sora a fact — \"yaad rakho, " +
                         "mera channel … hai\" — and it will appear here " +
                         "with a SAVED tag. Nothing is invented for this list.",
                 )
@@ -910,8 +910,8 @@ internal fun VoiceCallCard(
             )
             Spacer(Modifier.height(8.dp))
             EcoBody(
-                "Real today: Iris announces incoming calls and can answer " +
-                    "or cut them on your voice command. NOT built: Iris " +
+                "Real today: Sora announces incoming calls and can answer " +
+                    "or cut them on your voice command. NOT built: Sora " +
                     "answering calls on your behalf and talking to the " +
                     "caller — that needs carrier/telephony access Android " +
                     "does not give apps, so it is labelled, not faked.",

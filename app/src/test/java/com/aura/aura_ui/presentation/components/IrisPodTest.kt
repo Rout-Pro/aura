@@ -35,11 +35,11 @@ class IrisPodTest {
     @Test
     fun `bar labels match prototype states with Iris branding`() {
         assertEquals(
-            "Ask Iris…",
+            "Ask Sora…",
             podBarLabel(PodMode.COMPACT, PodVoicePhase.LISTENING, muted = false),
         )
         assertEquals(
-            "Ask Iris",
+            "Ask Sora",
             podBarLabel(PodMode.ASK, PodVoicePhase.LISTENING, muted = false),
         )
         assertEquals(
@@ -67,7 +67,7 @@ class IrisPodTest {
     @Test
     fun `voice heading and subtext follow real phase`() {
         assertEquals(
-            "Iris is listening",
+            "Sora is listening",
             podVoiceHeading(PodVoicePhase.LISTENING, muted = false),
         )
         assertEquals(

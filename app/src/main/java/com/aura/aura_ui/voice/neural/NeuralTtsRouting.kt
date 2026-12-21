@@ -144,9 +144,9 @@ object NeuralTtsRouting {
     ): String {
         if (engines.isEmpty()) {
             val reasons = skipped.values.joinToString(" ")
-            return "Iris cannot speak in ${input.mode.label} mode right now. $reasons " +
+            return "Sora cannot speak in ${input.mode.label} mode right now. $reasons " +
                 "Add your ElevenLabs key in Settings \u2192 Voice, or download the " +
-                "offline Piper voice there. Iris stays silent until then \u2014 " +
+                "offline Piper voice there. Sora stays silent until then \u2014 " +
                 "the device voice is never used."
         }
         val chain = engines.joinToString(", then ") { it.label }

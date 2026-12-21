@@ -104,7 +104,7 @@ fun HudCoreOrb(
             .size(size)
             .clickable(interactionSource = interaction, indication = null) { onTap() }
             .semantics {
-                contentDescription = "Iris HUD Core orb — tap to talk"
+                contentDescription = "Sora HUD Core orb — tap to talk"
                 role = Role.Button
             },
     ) {

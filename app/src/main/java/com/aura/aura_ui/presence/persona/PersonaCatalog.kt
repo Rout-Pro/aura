@@ -35,14 +35,14 @@ object PersonaCatalog {
         PersonaInfo(
             style = PersonaStyle.STANDARD,
             displayName = "Standard",
-            personaName = "Iris",
+            personaName = "Sora",
             blurb = "Warm, friendly companion",
             accentArgb = 0xFF5B6FE0,
         ),
         PersonaInfo(
             style = PersonaStyle.PROFESSIONAL,
             displayName = "Professional Mode",
-            personaName = "Iris",
+            personaName = "Sora",
             blurb = "Sharp, warm assistant in Hinglish; calls you Boss",
             accentArgb = 0xFF2E7CF6,
         ),

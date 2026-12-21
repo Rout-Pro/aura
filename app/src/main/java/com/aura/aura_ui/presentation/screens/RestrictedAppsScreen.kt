@@ -76,15 +76,15 @@ fun RestrictedAppsScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<RestrictedAppEntry?>(null) }
 
-    AuraScreenScaffold(title = "Restricted Apps", subtitle = "Apps Iris stays out of") {
+    AuraScreenScaffold(title = "Restricted Apps", subtitle = "Apps Sora stays out of") {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                "Iris will not act inside these apps. \"Decline\" just refuses to help; " +
-                    "\"Also disable Accessibility\" additionally turns Iris's accessibility " +
-                    "off the moment the app opens, for apps that block Iris at the OS level " +
+                "Sora will not act inside these apps. \"Decline\" just refuses to help; " +
+                    "\"Also disable Accessibility\" additionally turns Sora's accessibility " +
+                    "off the moment the app opens, for apps that block Sora at the OS level " +
                     "(most banking/UPI apps). That one requires manually turning Accessibility " +
                     "back on afterward — Android allows no other way.",
                 style = MaterialTheme.typography.bodySmall,
@@ -178,7 +178,7 @@ fun RestrictedAppsScreen(
         AlertDialog(
             onDismissRequest = { pendingRemove = null },
             title = { Text("Remove ${entry.appName}?") },
-            text = { Text("Iris will be free to act inside this app again.") },
+            text = { Text("Sora will be free to act inside this app again.") },
             confirmButton = {
                 TextButton(onClick = {
                     store.remove(entry.packageName)

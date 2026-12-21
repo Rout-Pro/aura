@@ -87,7 +87,7 @@ object BackgroundJobLogic {
     /** Null when the job is fit to create; otherwise the reason, for the UI. */
     fun validationError(title: String, query: String, schedule: JobSchedule): String? = when {
         title.isBlank() -> "Give the job a short title."
-        query.isBlank() -> "Write what Iris should research each time."
+        query.isBlank() -> "Write what Sora should research each time."
         schedule.kind == JobScheduleKind.DAILY &&
             (schedule.hour !in 0..23 || schedule.minute !in 0..59) ->
             "Pick a valid time of day."

@@ -210,7 +210,7 @@ fun RoutinesToolsScreen(onBack: () -> Unit) {
         EcoCard {
             Column {
                 EcoBody(
-                    "Ask for a job Iris has no ready command for. Iris drafts " +
+                    "Ask for a job Sora has no ready command for. Sora drafts " +
                         "a small plan from its existing safe actions — no new " +
                         "code is written or run. Nothing happens until you " +
                         "review and approve the proposal below.",

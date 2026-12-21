@@ -188,7 +188,7 @@ object ToolProposalComposer {
             out += "Some parts could not be turned into a safe action and are NOT included: " +
                 unmapped.joinToString("; ") + "."
         }
-        out += "This is a plan made of Iris's existing safe actions — no new code is " +
+        out += "This is a plan made of Sora's existing safe actions — no new code is " +
             "written, downloaded, or run. You can delete the routine any time."
         return out
     }

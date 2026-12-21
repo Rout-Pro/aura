@@ -43,9 +43,9 @@ class AssistantIdentityTest {
     fun `default name keeps only the built-in wake lines`() {
         assertEquals(
             AssistantIdentity.BUILT_IN_KEYWORD_LINES,
-            AssistantIdentity.wakeKeywordLines("Iris", vocab),
+            AssistantIdentity.wakeKeywordLines("Sora", vocab),
         )
-        assertEquals(listOf("Wake up Iris"), AssistantIdentity.wakePhrases("Iris"))
+        assertEquals(listOf("Wake up Sora", "Wake up Iris", "Wake up Aura"), AssistantIdentity.wakePhrases("Sora"))
     }
 
     @Test
@@ -62,7 +62,7 @@ class AssistantIdentityTest {
         val generated = lines.last()
         assertTrue(generated.startsWith("▁WA KE ▁UP "))
         assertEquals(
-            listOf("Wake up Iris", "Wake up Zoya"),
+            listOf("Wake up Sora", "Wake up Zoya"),
             AssistantIdentity.wakePhrases("Zoya"),
         )
     }

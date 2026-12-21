@@ -178,7 +178,7 @@ object HudCommands {
 
     private fun gmailReply(): String =
         "Gmail abhi NOT CONFIGURED hai, Boss — inbox padhne ke liye Google " +
-            "account ka OAuth sign-in chahiye, jo Iris ke paas abhi nahi hai. " +
+            "account ka OAuth sign-in chahiye, jo Sora ke paas abhi nahi hai. " +
             "Main nakli inbox nahi dikhaungi. HUD Command Center ke Gmail " +
             "card mein poori guide hai; tab tak \"Gmail kholo\" bolkar app " +
             "mein mail dekh sakte ho."

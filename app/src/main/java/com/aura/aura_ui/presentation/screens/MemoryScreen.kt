@@ -124,7 +124,7 @@ fun MemoryScreen(
                             Text("Save conversation memory", style = MaterialTheme.typography.bodyLarge)
                             Text(
                                 if (state.memoryEnabled) {
-                                    "Iris may remember facts, preferences and conversation summaries."
+                                    "Sora may remember facts, preferences and conversation summaries."
                                 } else {
                                     "Paused. Nothing new is saved; existing memories and reminders still work."
                                 },
@@ -214,7 +214,7 @@ fun MemoryScreen(
         }
         if (state.assistant.preferences.isNotEmpty()) item {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                MemorySection("HOW YOU WANT Iris TO BEHAVE", state.assistant.preferences, vm)
+                MemorySection("HOW YOU WANT Sora TO BEHAVE", state.assistant.preferences, vm)
             }
         }
         if (state.assistant.style.isNotEmpty()) item {
@@ -244,7 +244,7 @@ fun MemoryScreen(
         } else if (state.appLessons.isEmpty() && state.assistant.isEmpty) {
             item {
                 Text(
-                    "Nothing learned yet. Talk to Iris or run a task to completion, and what it " +
+                    "Nothing learned yet. Talk to Sora or run a task to completion, and what it " +
                         "remembers will appear here. You can also add a memory yourself above.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -304,9 +304,9 @@ private fun AddMemoryCard(vm: MemoryViewModel) {
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                label = { Text("What should Iris remember?") },
+                label = { Text("What should Sora remember?") },
                 supportingText = {
-                    Text("One short sentence, in your own words. It is pinned so Iris keeps it.")
+                    Text("One short sentence, in your own words. It is pinned so Sora keeps it.")
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -344,7 +344,7 @@ private fun AddMemoryCard(vm: MemoryViewModel) {
             }
             Text(
                 if (preference) {
-                    "Preferences guide how Iris behaves, for example \"keep replies short\"."
+                    "Preferences guide how Sora behaves, for example \"keep replies short\"."
                 } else {
                     "Facts about you, for example \"my sister lives in Pune\"."
                 },
@@ -494,7 +494,7 @@ private fun ProfileCard(profile: UserProfile, vm: MemoryViewModel) {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("What Iris calls you") },
+                label = { Text("What Sora calls you") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -503,7 +503,7 @@ private fun ProfileCard(profile: UserProfile, vm: MemoryViewModel) {
                 onValueChange = { languages = it },
                 label = { Text("Languages you know") },
                 supportingText = {
-                    Text("Comma-separated, best first. Iris speaks only these, and opens in the first one.")
+                    Text("Comma-separated, best first. Sora speaks only these, and opens in the first one.")
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -614,7 +614,7 @@ private fun MemoryRowItem(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        "Iris will use your wording from now on. Pin and sensitivity are kept.",
+                        "Sora will use your wording from now on. Pin and sensitivity are kept.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

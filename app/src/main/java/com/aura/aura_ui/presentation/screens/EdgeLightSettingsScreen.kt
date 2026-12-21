@@ -156,7 +156,7 @@ fun EdgeLightSettingsScreen(
                         settings.autoMode -> "Auto · ${stateLabel(previewState)}"
                         settings.preset == EdgeLightPreset.MUSIC_SYNC ->
                             "Music Sync (mic level) · resting glow — " +
-                                "brightens with the mic level while Iris listens"
+                                "brightens with the mic level while Sora listens"
                         else -> settings.preset.displayName
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -197,8 +197,8 @@ fun EdgeLightSettingsScreen(
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Psychology,
-                title = "Auto — follow Iris",
-                subtitle = "Colour changes with what Iris is doing. " +
+                title = "Auto — follow Sora",
+                subtitle = "Colour changes with what Sora is doing. " +
                     "Picking a preset below turns this off.",
                 trailing = {
                     AuraSwitch(
@@ -391,7 +391,7 @@ fun EdgeLightSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "Battery: Edge Light animates only while Iris is on " +
+                    text = "Battery: Edge Light animates only while Sora is on " +
                         "screen and stops completely when switched off. Faster " +
                         "speeds and higher intensity use a little more power.",
                     style = MaterialTheme.typography.bodySmall,
@@ -399,14 +399,14 @@ fun EdgeLightSettingsScreen(
                 )
                 Text(
                     text = "Music Sync (mic level) reacts to the microphone level " +
-                        "while Iris is listening. It cannot hear music playing " +
+                        "while Sora is listening. It cannot hear music playing " +
                         "in other apps, and with no mic level it rests at a dim glow.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.textSecondary,
                 )
                 Text(
                     text = "This is separate from the white edge glow shown while " +
-                        "Iris works in other apps — that has its own \"Edge lighting\" " +
+                        "Sora works in other apps — that has its own \"Edge lighting\" " +
                         "switch in Settings.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.textSecondary,

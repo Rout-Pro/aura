@@ -216,17 +216,17 @@
         <activity
             android:name=".sharein.ShareReceiveActivity"
             android:exported="true"
-            android:label="Iris"
+            android:label="Sora"
             android:excludeFromRecents="true"
             android:launchMode="singleTop">
-            <intent-filter android:label="Iris">
+            <intent-filter android:label="Sora">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="text/html" />
                 <data android:mimeType="image/*" />
             </intent-filter>
-            <intent-filter android:label="Iris">
+            <intent-filter android:label="Sora">
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
@@ -273,7 +273,7 @@
         <activity
             android:name=".browser.IrisBrowserActivity"
             android:exported="false"
-            android:label="Iris Browser"
+            android:label="Sora Browser"
             android:launchMode="singleTop"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|keyboardHidden" />
@@ -375,7 +375,7 @@
             android:enabled="true"
             android:exported="true"
             android:icon="@drawable/ic_qs_aura"
-            android:label="Iris"
+            android:label="Sora"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -421,7 +421,7 @@
              settings (the enable screen is the consent boundary). -->
         <service
             android:name=".ime.AuraKeyboardService"
-            android:label="Iris Keyboard"
+            android:label="Sora Keyboard"
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.BIND_INPUT_METHOD">

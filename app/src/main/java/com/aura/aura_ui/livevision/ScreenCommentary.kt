@@ -111,7 +111,7 @@ object ScreenCommentary {
         if (AuraAccessibilityService.instance == null) {
             return "Commentary ke liye Accessibility on honi chahiye — abhi woh " +
                 "band hai, isliye screen dekh hi nahi sakti. Settings → Check " +
-                "Permissions se Iris ki Accessibility on kar do, phir bolo " +
+                "Permissions se Sora ki Accessibility on kar do, phir bolo " +
                 "\"commentary chalu karo\"."
         }
         val app = context.applicationContext

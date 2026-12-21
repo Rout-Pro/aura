@@ -72,7 +72,7 @@ fun WorkflowBuilderScreen(onBack: () -> Unit) {
 
     EcoScreen(
         title = "Workflow Builder",
-        subtitle = "Steps Iris runs in order — approvals where it matters.",
+        subtitle = "Steps Sora runs in order — approvals where it matters.",
         onBack = onBack,
     ) {
         item {
@@ -81,7 +81,7 @@ fun WorkflowBuilderScreen(onBack: () -> Unit) {
                     EcoTitle("Describe a workflow")
                     Spacer(Modifier.height(6.dp))
                     EcoBody(
-                        "Iris proposes the steps. Nothing is saved or run until you approve.",
+                        "Sora proposes the steps. Nothing is saved or run until you approve.",
                         dim = true,
                     )
                     Spacer(Modifier.height(10.dp))

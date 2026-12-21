@@ -108,7 +108,7 @@ object LiveInfoLabels {
      */
     fun describe(value: String?, label: LiveInfoLabel): String {
         val clean = value?.trim().orEmpty()
-        if (clean.isBlank()) return "Not available — Iris has no verified value for this."
+        if (clean.isBlank()) return "Not available — Sora has no verified value for this."
         return "$clean (${label.displayText})"
     }
 }

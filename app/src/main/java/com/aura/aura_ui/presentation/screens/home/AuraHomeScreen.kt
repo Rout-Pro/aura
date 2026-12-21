@@ -645,7 +645,7 @@ fun AuraHomeScreen(
                     )
                     CircleIconButton(
                         icon = Icons.Outlined.Add,
-                        contentDescription = "Chat with Iris",
+                        contentDescription = "Chat with Sora",
                         cs = cs,
                         onClick = onOpenChatHub,
                     )
@@ -995,7 +995,7 @@ private fun greetingForHour(): String =
     }
 
 /**
- * Header brand pill: logo mark + "Iris" wordmark together inside one
+ * Header brand pill: logo mark + "Sora" wordmark together inside one
  * frosted-glass pill, same 43dp height and glass language as the
  * Browser pill and Activity button beside it.
  */

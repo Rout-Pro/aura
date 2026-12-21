@@ -314,7 +314,7 @@ fun R2CompanionScreen(onBack: () -> Unit) {
         runCatching { recognizer?.cancel() }
         echoLock.reset()
         VoiceStatusRegistry.set(AuraStatus.Idle)
-        note = "Muted. Iris will stay silent until you resume."
+        note = "Muted. Sora will stay silent until you resume."
     }
 
     fun sendTyped() {
@@ -360,7 +360,7 @@ fun R2CompanionScreen(onBack: () -> Unit) {
                 color = LiquidGlass.Ink,
             )
             Text(
-                "Gaming companion mode — say “R2, usko bol …” and Iris speaks " +
+                "Gaming companion mode — say “R2, usko bol …” and Sora speaks " +
                     "to the squad in her own sweet words.",
                 style = MaterialTheme.typography.bodySmall,
                 color = LiquidGlass.InkDim,
@@ -562,7 +562,7 @@ fun R2CompanionScreen(onBack: () -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "BIG MUTE — silence Iris now",
+                        "BIG MUTE — silence Sora now",
                         fontSize = 13.sp, fontWeight = FontWeight.Bold,
                         color = Color(0xFFFFB3B3),
                     )
@@ -611,7 +611,7 @@ fun R2CompanionScreen(onBack: () -> Unit) {
                     color = Color(0xFFFFD9A0),
                 )
                 Text(
-                    "Iris is an AI companion. If anyone in the squad asks " +
+                    "Sora is an AI companion. If anyone in the squad asks " +
                         "whether she is an AI or a recording, she tells the " +
                         "truth — playfully, but truthfully. Echo lock mutes " +
                         "the mic while she speaks, and only an “R2” trigger " +
@@ -639,7 +639,7 @@ fun R2CompanionScreen(onBack: () -> Unit) {
             ) {
                 if (typed.isEmpty()) {
                     Text(
-                        if (ffOn) "FF: jo likhoge wahi bolegi…" else "Type what Iris should say…",
+                        if (ffOn) "FF: jo likhoge wahi bolegi…" else "Type what Sora should say…",
                         fontSize = 13.sp, color = LiquidGlass.InkFaint,
                     )
                 }

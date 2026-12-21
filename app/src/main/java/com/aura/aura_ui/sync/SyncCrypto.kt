@@ -152,13 +152,13 @@ object SyncCrypto {
     fun decrypt(envelopeJson: String, passphrase: CharArray): SyncDecryptResult {
         try {
             val envelope = peekHeader(envelopeJson)
-                ?: return SyncDecryptResult.UnsupportedFormat("Not an Iris sync export file.")
+                ?: return SyncDecryptResult.UnsupportedFormat("Not an Sora sync export file.")
             if (envelope.formatVersion > FORMAT_VERSION ||
                 envelope.formatVersion < MIN_FORMAT_VERSION
             ) {
                 return SyncDecryptResult.UnsupportedFormat(
                     "Export format v${envelope.formatVersion} is newer than this app " +
-                        "understands (v$FORMAT_VERSION). Update Iris on this phone.",
+                        "understands (v$FORMAT_VERSION). Update Sora on this phone.",
                 )
             }
             if (envelope.kdf != KDF ||

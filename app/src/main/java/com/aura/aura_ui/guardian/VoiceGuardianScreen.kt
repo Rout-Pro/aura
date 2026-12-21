@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 // ============================================================================
 
 private val ENROLL_PHRASES = listOf(
-    "Main Gyan hoon, Iris meri awaaz pehchano.",
+    "Main Gyan hoon, Sora meri awaaz pehchano.",
     "Aaj ka din achha hai, kaam shuru karte hain.",
     "Meri awaaz hi meri pehchan hai, Boss.",
 )

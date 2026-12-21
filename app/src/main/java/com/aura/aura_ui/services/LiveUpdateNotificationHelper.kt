@@ -51,7 +51,7 @@ object LiveUpdateNotificationHelper {
      * reason the v1 → v2 rename exists above.
      */
     private const val CHANNEL_ID_QUIET = "aura_live_update_quiet_v3"
-    private const val CHANNEL_NAME = "Iris Status"
+    private const val CHANNEL_NAME = "Sora Status"
     private const val NOTIFICATION_ID = 9_001
 
     /** Mono's only accent (`ui/theme/Mono.kt`) — semantic attention, never decoration. */
@@ -148,10 +148,10 @@ object LiveUpdateNotificationHelper {
             muted -> "Muted"
             else -> status.verb
         }
-        val title = "Iris · $stateLabel"
+        val title = "Sora · $stateLabel"
         val text = when {
             held -> "Session on hold — tap Resume to continue"
-            muted -> "Microphone muted — Iris is not listening"
+            muted -> "Microphone muted — Sora is not listening"
             else -> "Voice session in progress"
         }
         val muteLabel = if (muted) "Unmute" else "Mute"
@@ -282,10 +282,10 @@ object LiveUpdateNotificationHelper {
             nm.createNotificationChannel(
                 NotificationChannel(
                     SILENT_CHANNEL_ID,
-                    "Iris background (silent)",
+                    "Sora background (silent)",
                     NotificationManager.IMPORTANCE_MIN,
                 ).apply {
-                    description = "Invisible placeholder while Iris waits in the background"
+                    description = "Invisible placeholder while Sora waits in the background"
                     setShowBadge(false)
                     enableVibration(false)
                     enableLights(false)
@@ -361,7 +361,7 @@ object LiveUpdateNotificationHelper {
         val openAction = Notification.Action.Builder(null, "Open", openPi).build()
 
         val builder = Notification.Builder(context, CHANNEL_ID)
-            .setContentTitle("Iris")
+            .setContentTitle("Sora")
             .setContentText(verb)
             .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
@@ -394,7 +394,7 @@ object LiveUpdateNotificationHelper {
     private fun buildCompatNotification(context: Context, verb: String): Notification {
         return NotificationCompat.Builder(context, activeChannelId)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Iris")
+            .setContentTitle("Sora")
             .setContentText(verb)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -429,7 +429,7 @@ object LiveUpdateNotificationHelper {
                 NotificationManager.IMPORTANCE_LOW
             },
         ).apply {
-            description = "Iris connection and task status (status-bar chip on Android 16+)"
+            description = "Sora connection and task status (status-bar chip on Android 16+)"
             setShowBadge(false)
             enableVibration(false)
             enableLights(false)

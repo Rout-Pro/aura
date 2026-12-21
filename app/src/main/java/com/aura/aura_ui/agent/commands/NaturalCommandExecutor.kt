@@ -213,12 +213,12 @@ object NaturalCommandExecutor {
         val opened = setup.openPicker(context)
         return if (opened) {
             status(AgentStatusRegistry.Kind.HOLD, "Wallpaper picker opened")
-            "Picker khol diya hai — wahan Iris par \"Set wallpaper\" dabao. " +
+            "Picker khol diya hai — wahan Sora par \"Set wallpaper\" dabao. " +
                 "Lag jaane par main Android se check karke confirm karungi."
         } else {
             status(AgentStatusRegistry.Kind.HOLD, "Wallpaper picker failed")
             "Picker khul nahi paya, wallpaper nahi badla. Home screen par " +
-                "long-press → Wallpaper → Live wallpapers → Iris se laga sakte ho."
+                "long-press → Wallpaper → Live wallpapers → Sora se laga sakte ho."
         }
     }
 
@@ -373,7 +373,7 @@ object NaturalCommandExecutor {
                 if (opened) "Permission page khul gaya" else "Permission page nahi khula",
             )
             return result.spoken + if (opened) {
-                " Permission page khol diya hai — wahan Iris ke liye " +
+                " Permission page khol diya hai — wahan Sora ke liye " +
                     "\"Display over other apps\" ON karke wapas aao, phir dobara " +
                     "bolo, ghaira dikha dungi."
             } else {
@@ -505,7 +505,7 @@ object NaturalCommandExecutor {
         return StepOutcome(
             true,
             (if (foregrounded) {
-                "Iris saamne le aayi hoon — "
+                "Sora saamne le aayi hoon — "
             } else {
                 ""
             }) + "${screen.displayName} voice se seedha nahi khulta, ye " +
@@ -556,7 +556,7 @@ object NaturalCommandExecutor {
         // the task), so "AURA Assistant kholo" is answered, not resolved.
         if (query in SELF_QUERIES) {
             status(AgentStatusRegistry.Kind.DONE, "Already here")
-            return StepOutcome(true, "Main yahi hoon — Iris tumhare saamne hi hai.")
+            return StepOutcome(true, "Main yahi hoon — Sora tumhare saamne hi hai.")
         }
         if (query == "lock") {
             // Exact app match wins ("Lock kholo" opens the Lock app); only
@@ -714,7 +714,7 @@ object NaturalCommandExecutor {
                 "${app.label} khol diya. Accessibility off hai, isliye screen par " +
                     "verify nahi kar payi. In-app commands ke liye service ON karni " +
                     "padegi — bolo \"permission theek karo\", main settings page khol " +
-                    "dungi (Installed apps → Iris → ON karo).",
+                    "dungi (Installed apps → Sora → ON karo).",
             )
         }
         var verified = waitForForeground(app.packageName, LAUNCH_VERIFY_TIMEOUT_MS)
@@ -1916,7 +1916,7 @@ object NaturalCommandExecutor {
             return StepOutcome(
                 false,
                 "Brightness badalne ke liye \"modify system settings\" permission chahiye — " +
-                    "settings khol di hai, wahan Iris ko allow kar do, phir dobara bolo.",
+                    "settings khol di hai, wahan Sora ko allow kar do, phir dobara bolo.",
             )
         }
         val resolver = context.contentResolver
@@ -2391,7 +2391,7 @@ object NaturalCommandExecutor {
     // --- helpers -------------------------------------------------------------
 
     private val ACCESSIBILITY_STEPS =
-        "Installed apps → Iris → ON karo, phir dobara bolo"
+        "Installed apps → Sora → ON karo, phir dobara bolo"
 
     /**
      * Accessibility-off is guidance, not a dead end: open the exact system
@@ -2407,10 +2407,10 @@ object NaturalCommandExecutor {
         return StepOutcome(
             false,
             if (opened) {
-                "$what ke liye Iris ki accessibility service ON karni padegi — abhi " +
+                "$what ke liye Sora ki accessibility service ON karni padegi — abhi " +
                     "OFF hai. Settings page khol diya hai: $ACCESSIBILITY_STEPS."
             } else {
-                "$what ke liye Iris ki accessibility service ON karni padegi — abhi " +
+                "$what ke liye Sora ki accessibility service ON karni padegi — abhi " +
                     "OFF hai, aur settings page khul nahi paya. Khud jao: Settings → " +
                     "Accessibility → $ACCESSIBILITY_STEPS."
             },
@@ -2453,7 +2453,7 @@ object NaturalCommandExecutor {
         val service = AuraAccessibilityService.instance ?: return StepOutcome(
             false,
             "Screen dekhne ke liye Accessibility on honi chahiye — abhi woh band hai, " +
-                "isliye screen par kya hai ye pakka nahi bata sakti. Settings mein Iris " +
+                "isliye screen par kya hai ye pakka nahi bata sakti. Settings mein Sora " +
                 "ki Accessibility on kar do, phir main screen dekh kar jawab dungi.",
         )
         status(AgentStatusRegistry.Kind.SEARCH, "Screen dekh rahi hoon…")

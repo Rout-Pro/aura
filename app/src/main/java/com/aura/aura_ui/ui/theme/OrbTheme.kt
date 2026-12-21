@@ -18,13 +18,13 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class OrbTheme(val label: String, val blurb: String) {
     CHARACTER(
         "Character",
-        "Iris herself inside the glass Orb — blushing, hearts drifting; " +
+        "Sora herself inside the glass Orb — blushing, hearts drifting; " +
             "when the chat turns funny she dances as a morphing chibi " +
             "(hair, cat ears, neon bow). The default look.",
     ),
     CLASSIC(
         "Classic",
-        "The original Siri-like Iris Orb, flowing cyan, violet and pink light.",
+        "The original Siri-like Sora Orb, flowing cyan, violet and pink light.",
     ),
     HUD_REACTOR(
         "HUD Reactor",

@@ -44,7 +44,7 @@ object Blocklist {
     const val CHECK_INTERVAL_MS: Long = 24L * 60L * 60L * 1000L
     private const val LOOKUP_TIMEOUT_MS = 30_000L
 
-    const val DEFAULT_MESSAGE: String = "Iris has been disabled on this device."
+    const val DEFAULT_MESSAGE: String = "Sora has been disabled on this device."
     private const val SUSPENDED_MESSAGE = "This device has been suspended by the owner."
 
     /** Whether this device or account is blocked, and the message to show if it is. */

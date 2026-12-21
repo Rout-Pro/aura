@@ -1677,7 +1677,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // sticky restart) must not open the assistant or run a task while the gate blocks.
         val opens = intent?.action.let { it == ACTION_SHOW || it == ACTION_SHOW_AND_LISTEN || it == ACTION_RUN_TASK || it == null }
         if (opens && com.aura.aura_ui.remote.RemoteGateManager.isBlocked()) {
-            Log.w(TAG, "Remote gate blocks Iris — not opening the overlay")
+            Log.w(TAG, "Remote gate blocks Sora — not opening the overlay")
             hideOverlay()
             // Only when a person asked; a sticky restart (null intent) just stops quietly.
             if (intent != null) com.aura.aura_ui.remote.GateEnforcer.openBlockScreen(this)
@@ -2505,7 +2505,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         )
 
         val indeterminate = stepTotal <= 0
-        val title = if (_workingGoal.isNotEmpty()) "Iris \u2014 $_workingGoal" else "Iris"
+        val title = if (_workingGoal.isNotEmpty()) "Sora \u2014 $_workingGoal" else "Sora"
 
         // The overlay's automation pill is live \u2014 the AssistantForegroundService
         // status chip yields (ChipVisibilityPolicy) so the notch shows ONE pill.
@@ -2644,7 +2644,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     @Suppress("NewApi")
     private fun promoteIfSupported(
         notification: Notification,
-        chipText: String = "Iris",
+        chipText: String = "Sora",
         max: Int = 0,
         progress: Int = 0,
         indeterminate: Boolean = false
@@ -2693,7 +2693,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
             // Build notification with direct API calls
             val builder = Notification.Builder(this, CHANNEL_ID_WORKING)
-                .setContentTitle(notification.extras.getString(Notification.EXTRA_TITLE) ?: "Iris")
+                .setContentTitle(notification.extras.getString(Notification.EXTRA_TITLE) ?: "Sora")
                 .setContentText(notification.extras.getString(Notification.EXTRA_TEXT) ?: "")
                 .setSmallIcon(R.drawable.ic_notification)
                 .setOngoing(true)
@@ -3172,7 +3172,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             },
             onMessageCopy = { text ->
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                val clip = android.content.ClipData.newPlainText("Iris Message", text)
+                val clip = android.content.ClipData.newPlainText("Sora Message", text)
                 clipboard.setPrimaryClip(clip)
             },
             onMessageRetry = { message ->
@@ -3515,10 +3515,10 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             // Main channel - DEFAULT importance for Live Alert compatibility
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Iris Voice Assistant",
+                "Sora Voice Assistant",
                 NotificationManager.IMPORTANCE_DEFAULT  // DEFAULT required for Live Alert visibility
             ).apply {
-                description = "Iris voice assistant service - appears in Live Alerts"
+                description = "Sora voice assistant service - appears in Live Alerts"
                 setShowBadge(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 // Disable sound but keep importance for Live Alert
@@ -3529,10 +3529,10 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             // High priority channel for active commands / Live Alert pill
             val workingChannel = NotificationChannel(
                 CHANNEL_ID_WORKING,
-                "Iris Active",
+                "Sora Active",
                 NotificationManager.IMPORTANCE_HIGH  // HIGH for Live Alert pill appearance
             ).apply {
-                description = "Shows in Live Alert pill when Iris is working"
+                description = "Shows in Live Alert pill when Sora is working"
                 setShowBadge(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 // Disable sound/vibration but keep high importance for Live Alert
@@ -3546,7 +3546,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             // competing with the AssistantForegroundService Promoted Ongoing chip.
             val silentChannel = NotificationChannel(
                 CHANNEL_ID_SILENT,
-                "Iris Overlay (silent)",
+                "Sora Overlay (silent)",
                 NotificationManager.IMPORTANCE_MIN,
             ).apply {
                 description = "Invisible placeholder for the floating overlay's foreground-service requirement"

@@ -136,10 +136,10 @@ fun HomeControlScreen(onBack: () -> Unit, onRunWithAgent: ((String) -> Unit)? = 
                     EcoBody(
                         if (savedScenes.isEmpty()) {
                             "Ready-made scenes from your phone's own controls. " +
-                                "Iris asks before any physical change (torch, " +
+                                "Sora asks before any physical change (torch, " +
                                 "Do Not Disturb, volume, brightness)."
                         } else {
-                            "Your saved scenes. Iris asks before any physical change."
+                            "Your saved scenes. Sora asks before any physical change."
                         },
                         dim = true,
                     )
@@ -206,7 +206,7 @@ fun HomeControlScreen(onBack: () -> Unit, onRunWithAgent: ((String) -> Unit)? = 
                         Spacer(Modifier.height(6.dp))
                     }
                     EcoBody(
-                        "Tell Iris which hub you have (for example Home Assistant) " +
+                        "Tell Sora which hub you have (for example Home Assistant) " +
                             "and she will plan the safe local connection with you — " +
                             "no device is added behind your back.",
                     )

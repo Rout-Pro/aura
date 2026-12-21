@@ -20,7 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Quick Settings tile: "Aura — Talk".
+ * Quick Settings tile: "Sora — Talk".
  *
  * Tap behaviour is a plain toggle, like every other QS tile:
  * - No session running → start one. The tap goes through [AssistActivity]
@@ -132,7 +132,7 @@ class AuraTileService : TileService() {
         val tile = qsTile ?: return
         val active = status != AuraStatus.Idle
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = "Iris"
+        tile.label = "Sora"
         tile.icon = Icon.createWithResource(this, R.drawable.ic_qs_aura)
         val subtitle = when (status) {
             AuraStatus.Idle -> "Tap to talk"
@@ -147,8 +147,8 @@ class AuraTileService : TileService() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             tile.contentDescription =
-                if (active) "Iris, $subtitle. Tap to end the session"
-                else "Iris, tap to talk"
+                if (active) "Sora, $subtitle. Tap to end the session"
+                else "Sora, tap to talk"
             tile.stateDescription = subtitle
         }
         tile.updateTile()

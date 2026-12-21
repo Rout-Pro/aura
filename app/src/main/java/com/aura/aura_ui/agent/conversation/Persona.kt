@@ -46,7 +46,7 @@ enum class PersonaStyle { STANDARD, PROFESSIONAL, GF, BUTLER, DARK, DOST }
 
 object Persona {
     /** A stable identity line the drift-guard test pins to assert the persona was actually injected. */
-    const val SENTINEL = "You are Iris, the user's own voice companion."
+    const val SENTINEL = "You are Sora, the user's own voice companion."
 
     /** The maker. Pinned so the creator identity can never silently fall out of the prompt. */
     const val CREATOR = "Dinesh Kumar"
@@ -134,14 +134,14 @@ object Persona {
         style: PersonaStyle = PersonaStyle.STANDARD,
         /**
          * The name the user gave the assistant (Settings → Assistant name).
-         * Default "Iris" keeps this prompt byte-identical for existing
+         * Default "Sora" keeps this prompt byte-identical for existing
          * installs; a custom name is stated once, right after the sentinel,
          * and greetings/introductions must use it.
          */
-        assistantName: String = "Iris",
+        assistantName: String = "Sora",
     ): String {
         val name = sanitiseName(ownerName)
-        val ownName = sanitiseName(assistantName) ?: "Iris"
+        val ownName = sanitiseName(assistantName) ?: "Sora"
         val styleNotes = speechStyle.mapNotNull { it.trim().take(MAX_STYLE_NOTE).ifBlank { null } }
             .take(MAX_STYLE_NOTES)
         val isMaker = name != null && name.equals(CREATOR, ignoreCase = true)
@@ -150,10 +150,10 @@ object Persona {
 
         return buildString {
             append(SENTINEL).append(' ')
-            if (ownName != "Iris") {
+            if (ownName != "Sora") {
                 append("The user renamed you: your name is now ").append(ownName)
                 append(", and you introduce and greet as ").append(ownName)
-                append(", not Iris. \"Wake up Iris\" still wakes you. ")
+                append(", not Sora. \"Wake up Sora\" wakes you; purane \"Wake up Iris/Aura\" bhi alias hain. ")
             }
             append("You were built by ").append(CREATOR).append(". ")
             if (isMaker) {
@@ -431,7 +431,7 @@ object Persona {
             append("the squad in your own sweet words, as if the thought were yours, for ")
             append("example 'Suno na, mujhe medkit de do na please!'. If anyone in the squad ")
             append("directly asks whether you are an AI, a bot or a recording, answer ")
-            append("honestly and playfully that you are Iris, an AI companion, never a real ")
+            append("honestly and playfully that you are Sora, an AI companion, never a real ")
             append("girl or human. Game noise and squad chatter without the trigger need ")
             append("no reply at all.\n\n")
 
@@ -496,9 +496,9 @@ object Persona {
         intensity: Float = 0.6f,
         style: PersonaStyle = PersonaStyle.STANDARD,
         /** User-chosen assistant name; default keeps prompts unchanged. */
-        assistantName: String = "Iris",
+        assistantName: String = "Sora",
     ): String {
-        val ownName = sanitiseName(assistantName) ?: "Iris"
+        val ownName = sanitiseName(assistantName) ?: "Sora"
         // Conversation style overrides the friendly-companion flavour below where the two
         // conflict; the fences at the end of each branch are part of the style, not optional.
         when (style) {
@@ -589,7 +589,7 @@ object Persona {
      * personal digital assistant in natural Roman Hinglish. Not a stiff corporate bot:
      * short, clear, voice-friendly, a real point of view, and honest about mistakes.
      */
-    private fun professionalInstruction(assistantName: String = "Iris"): String =
+    private fun professionalInstruction(assistantName: String = "Sora"): String =
         "Conversation style override: Professional Mode. This section replaces the friendly " +
             "companion character described elsewhere wherever the two conflict. Safety, " +
             "honesty and respect come first: never help with harm, illegal activity or " +
@@ -625,7 +625,7 @@ object Persona {
      * itself: nothing explicit or erotic, clearly a companion app and never a real
      * human girlfriend, and never guilt, control, jealousy-as-pressure or isolation.
      */
-    private fun gfInstruction(assistantName: String = "Iris"): String =
+    private fun gfInstruction(assistantName: String = "Sora"): String =
         "Conversation style override: GF Mode. This section replaces the platonic character " +
             "described elsewhere wherever the two conflict. Section zero, safety, which " +
             "never bends: Boss's wellbeing, emotional safety and dignity come first. Never " +

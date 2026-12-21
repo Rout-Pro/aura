@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
 
 /** Providers Iris does not use yet — honest rows, no fake key fields. */
 internal val API_KEYS_NOT_SUPPORTED = listOf(
-    "Deepgram" to "Speech-to-text — not wired yet. Iris listens with Gemini Live / on-device speech.",
+    "Deepgram" to "Speech-to-text — not wired yet. Sora listens with Gemini Live / on-device speech.",
     "Cloudflare" to "Workers AI — not wired yet. Use any Brain provider above.",
     "Sarvam" to "Indian-language AI — not wired yet. Hindi voice works via Gemini / Piper.",
 )

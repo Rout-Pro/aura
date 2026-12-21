@@ -676,7 +676,7 @@ class WakeWordListeningService : Service() {
                 "Wake word (background)",
                 NotificationManager.IMPORTANCE_MIN,
             ).apply {
-                description = "Required by Android to keep listening for \"Wake up Iris\" in the background"
+                description = "Required by Android to keep listening for \"Wake up Sora\" in the background"
                 setShowBadge(false)
                 lockscreenVisibility = Notification.VISIBILITY_SECRET
                 setSound(null, null)
@@ -708,13 +708,13 @@ class WakeWordListeningService : Service() {
         )
 
         val statusText = if (isListening) {
-            "Say \"Wake up Iris\""
+            "Say \"Wake up Sora\""
         } else {
             "Wake word paused"
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Iris wake word")
+            .setContentTitle("Sora wake word")
             .setContentText(statusText)
             .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)

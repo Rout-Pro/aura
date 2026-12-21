@@ -172,20 +172,20 @@ fun CallControlScreen(
         MonoCardGroup(scheme) {
             PermissionLine(
                 title = "Answer phone calls",
-                subtitle = "Lets Iris answer and end calls (Telecom).",
+                subtitle = "Lets Sora answer and end calls (Telecom).",
                 granted = canAnswer,
             )
             MonoDivider()
             PermissionLine(
                 title = "Phone state",
-                subtitle = "Lets Iris know the phone is ringing / in a call.",
+                subtitle = "Lets Sora know the phone is ringing / in a call.",
                 granted = canPhoneState,
             )
             MonoDivider()
             PermissionLine(
                 title = "Call log (incoming number)",
                 subtitle = "Android 10+ hides the ringing number without this. " +
-                    "Iris never reads your call history list.",
+                    "Sora never reads your call history list.",
                 granted = canNumber,
             )
             MonoDivider()
@@ -200,8 +200,8 @@ fun CallControlScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "Without these, Android blocks call control — Iris " +
-                        "will say so plainly instead of pretending. Iris does " +
+                    text = "Without these, Android blocks call control — Sora " +
+                        "will say so plainly instead of pretending. Sora does " +
                         "not need to be your default dialer, and calls are " +
                         "never recorded.",
                     style = MaterialTheme.typography.bodySmall,

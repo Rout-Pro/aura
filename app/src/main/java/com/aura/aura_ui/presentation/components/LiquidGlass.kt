@@ -161,8 +161,8 @@ object LiquidGlass {
     // rgba(214,232,238) raised from the preview's .76 to .88/.86 alpha
     // with 38dp backdrop blur, so scrolling text behind stays unreadable
     // (frosted, never transparent — the v37 lesson).
-    val HomeDockIceTop: Color = Color(214, 232, 238).copy(alpha = 0.88f)
-    val HomeDockIceBottom: Color = Color(196, 222, 232).copy(alpha = 0.86f)
+    val HomeDockIceTop: Color = Color(38, 38, 43).copy(alpha = 0.88f)
+    val HomeDockIceBottom: Color = Color(26, 26, 31).copy(alpha = 0.86f)
     val HomeDockIcon: Color = Color(0xFF2F454F)
     val HomeDockSelectedBg: Color = Color(0xFF17333F)
     val HomeDockSelectedFg: Color = Color(0xFFEAF6FA)
@@ -245,8 +245,8 @@ fun Modifier.dockTintedGlass(
             elevation = 18.dp,
             shape = shape,
             clip = false,
-            ambientColor = Color(150, 210, 230).copy(alpha = 0.28f * glass.glow),
-            spotColor = Color(150, 210, 230).copy(alpha = 0.28f * glass.glow),
+            ambientColor = Color(224, 120, 86).copy(alpha = 0.28f * glass.glow),
+            spotColor = Color(224, 120, 86).copy(alpha = 0.28f * glass.glow),
         )
         .clip(shape)
         .drawWithCache {
@@ -256,8 +256,8 @@ fun Modifier.dockTintedGlass(
                     // alpha high enough that blurred text behind is a
                     // soft hint only, never readable glyphs.
                     listOf(
-                        Color(214, 232, 238).copy(alpha = glass.opacity),
-                        Color(196, 222, 232).copy(
+                        Color(38, 38, 43).copy(alpha = glass.opacity),
+                        Color(26, 26, 31).copy(
                             alpha = (glass.opacity - 0.02f).coerceAtLeast(0.78f),
                         ),
                     )
@@ -265,8 +265,8 @@ fun Modifier.dockTintedGlass(
                     // Pre-Android-12 fallback: same ice, deeper alpha
                     // so content behind never reads as sharp text.
                     listOf(
-                        Color(214, 232, 238).copy(alpha = 0.95f),
-                        Color(196, 222, 232).copy(alpha = 0.94f),
+                        Color(38, 38, 43).copy(alpha = 0.95f),
+                        Color(26, 26, 31).copy(alpha = 0.94f),
                     )
                 },
                 start = GeoOffset(0f, 0f),
@@ -357,15 +357,15 @@ fun Modifier.dockIceGlass(shape: Shape): Modifier {
             elevation = 16.dp,
             shape = shape,
             clip = false,
-            ambientColor = Color(150, 210, 230).copy(alpha = 0.26f * glass.glow),
-            spotColor = Color(150, 210, 230).copy(alpha = 0.26f * glass.glow),
+            ambientColor = Color(224, 120, 86).copy(alpha = 0.26f * glass.glow),
+            spotColor = Color(224, 120, 86).copy(alpha = 0.26f * glass.glow),
         )
         .clip(shape)
         .drawWithCache {
             val tintBrush = Brush.linearGradient(
                 colors = listOf(
-                    Color(214, 232, 238).copy(alpha = topAlpha),
-                    Color(196, 222, 232).copy(alpha = (topAlpha - 0.02f).coerceAtLeast(0.90f)),
+                    Color(38, 38, 43).copy(alpha = topAlpha),
+                    Color(26, 26, 31).copy(alpha = (topAlpha - 0.02f).coerceAtLeast(0.90f)),
                 ),
                 start = GeoOffset(0f, 0f),
                 end = GeoOffset(size.width, size.height),
@@ -565,7 +565,7 @@ fun Modifier.ambientGlow(): Modifier = this
         val iceCenter = Offset(size.width * 0.92f, -size.height * 0.06f)
         val iceRadius = size.width * 0.78f
         val iceBrush = glowBrush(
-            iceCenter, iceRadius, Color(150, 210, 230).copy(alpha = 0.10f),
+            iceCenter, iceRadius, Color(224, 120, 86).copy(alpha = 0.10f),
         )
         // v41 aurora lobes (from Gyan's Iris OS HTML, original static
         // version): faint cobalt top-left + violet mid-right drifting

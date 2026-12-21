@@ -194,7 +194,7 @@ object RestrictedAppAccessibilityGate {
                     "Accessibility auto-disabled",
                     NotificationManager.IMPORTANCE_HIGH,
                 ).apply {
-                    description = "Alerts you when Iris turns off its own accessibility for a restricted app"
+                    description = "Alerts you when Sora turns off its own accessibility for a restricted app"
                 },
             )
         }
@@ -208,12 +208,12 @@ object RestrictedAppAccessibilityGate {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Iris's Accessibility turned off")
-            .setContentText("$appName is restricted — tap to re-enable Iris when you're done.")
+            .setContentTitle("Sora's Accessibility turned off")
+            .setContentText("$appName is restricted — tap to re-enable Sora when you're done.")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "$appName requires Accessibility to be off, so Iris turned itself off " +
-                        "automatically. Iris's gestures and voice automation won't work again " +
+                    "$appName requires Accessibility to be off, so Sora turned itself off " +
+                        "automatically. Sora's gestures and voice automation won't work again " +
                         "until you turn Accessibility back on — tap here when you're done.",
                 ),
             )

@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 // ============================================================================
-// AURA WORDMARK — the one shared "Aura" logotype.
+// AURA WORDMARK — the one shared "Sora" logotype.
 //
 // Premium elegant serif (platform Serif, no downloadable-font dependency so
 // it renders identically offline and on first frame), medium weight, gentle
@@ -36,7 +36,7 @@ fun auraWordmarkStyle(fontSize: TextUnit = 22.sp): TextStyle = TextStyle(
     letterSpacing = fontSize * 0.09f,
 )
 
-/** The assistant wordmark — the user-chosen name (v18), "Iris" by default. */
+/** The assistant wordmark — the user-chosen name (v18), "Sora" by default. */
 @Composable
 fun AuraWordmark(
     color: Color,

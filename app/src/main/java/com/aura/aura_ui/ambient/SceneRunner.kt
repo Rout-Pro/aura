@@ -126,12 +126,12 @@ object SceneRunner {
             // claiming the step started when nothing was started.
             onRunWithAgent == null -> StepResult(
                 step, ok = false,
-                message = "\"$goal\" needs an Iris chat session to run — " +
+                message = "\"$goal\" needs an Sora chat session to run — " +
                     "it was not started from here.",
             )
             else -> {
                 onRunWithAgent(goal)
-                StepResult(step, ok = true, message = "Started with Iris: $goal")
+                StepResult(step, ok = true, message = "Started with Sora: $goal")
             }
         }
     }
@@ -144,7 +144,7 @@ object SceneRunner {
                     .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             } ?: return StepResult(
                 step, ok = false,
-                message = "This phone has no flashlight Iris can control.",
+                message = "This phone has no flashlight Sora can control.",
             )
             manager.setTorchMode(camId, on)
             StepResult(step, ok = true, message = if (on) "Torch on." else "Torch off.")

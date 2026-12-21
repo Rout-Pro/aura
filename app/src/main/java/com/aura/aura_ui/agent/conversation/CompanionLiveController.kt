@@ -194,8 +194,8 @@ class CompanionLiveController(
             scope.launch {
                 // Chat agent-output area (visible when restored) AND the minimized pill (visible while
                 // the task runs) — same surfaces the classic voice path drives during automation.
-                viewModel.addAgentOutput("Iris", progress)
-                AuraOverlayService.getInstance()?.updateLiveNotification("Iris", progress)
+                viewModel.addAgentOutput("Sora", progress)
+                AuraOverlayService.getInstance()?.updateLiveNotification("Sora", progress)
             }
             // …and, since the fix, a THIRD consumer: the model itself. Pushed as a SILENT function
             // response so AURA knows where the task actually is without being prompted to narrate
@@ -1414,7 +1414,7 @@ class CompanionLiveController(
             Log.w(TAG, "live link dropped during a task — will reconnect when the task ends")
             ui {
                 AuraOverlayService.getInstance()
-                    ?.updateLiveNotification("Iris", "Lost the voice connection — still working on your task")
+                    ?.updateLiveNotification("Sora", "Lost the voice connection — still working on your task")
             }
             return
         }
@@ -1665,7 +1665,7 @@ class CompanionLiveController(
         Log.i(TAG, "🗣️ local barge-in — cutting the speaker, user has the floor")
         // Logged because a cut-off reply is one of the ways AURA "goes quiet" from the
         // user's side, and without a record it is indistinguishable from a dropped turn.
-        transcript.note(speaker = "system", text = "user barge-in — Iris cut off mid-reply", kind = "interrupted")
+        transcript.note(speaker = "system", text = "user barge-in — Sora cut off mid-reply", kind = "interrupted")
         // Mute the dead turn until its generationComplete lands (or the backstop expires): the
         // server has not been told anything yet and keeps streaming audio we must not play.
         interruptGate.onLocalBargeIn(now)
@@ -1716,9 +1716,9 @@ class CompanionLiveController(
         // user reads as "it can hear me". Claiming THINKING here would be the UI telling a lie.
         ui {
             viewModel.updatePhase(ConversationPhase.LISTENING)
-            viewModel.addAgentOutput("Iris", "Working on it…")
+            viewModel.addAgentOutput("Sora", "Working on it…")
             AuraOverlayService.minimize(context)
-            AuraOverlayService.getInstance()?.updateLiveNotification("Iris", "Working on it…")
+            AuraOverlayService.getInstance()?.updateLiveNotification("Sora", "Working on it…")
         }
         // The mic is normally already running; start it if the session was idle when the task began
         // (e.g. a task issued from a text turn rather than speech).
@@ -1844,7 +1844,7 @@ class CompanionLiveController(
      * (ListeningModeController's own critical rule) — but nothing enforced it when the
      * overlay was opened manually: the detector stayed in PASSIVE with its own MIC-source
      * AudioRecord for the whole conversation. On many phones the second record then gets
-     * silence, or the detector hearing "Aura" mid-conversation yanked the mode around —
+     * silence, or the detector hearing "Sora" mid-conversation yanked the mode around —
      * either way the session stuttered. Entering a session now moves PASSIVE → ACTIVE
      * (which stops the detector); OFF is left alone so a user who disabled wake word does
      * not get it re-armed by the dismiss path's transitionToPassive.

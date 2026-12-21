@@ -135,10 +135,10 @@ object ScreenVisionPolicy {
         passwordFieldPresent: Boolean,
     ): String? = when {
         restrictedApp ->
-            "Screenshot refused: a restricted app is on screen. Iris does not capture it."
+            "Screenshot refused: a restricted app is on screen. Sora does not capture it."
         sensitivePackage ->
             "Screenshot refused: a banking/payment/authenticator app is on screen. " +
-                "Iris does not capture it."
+                "Sora does not capture it."
         passwordFieldPresent ->
             "Screenshot refused: this screen has a password field. " +
                 "Read the (masked) UI tree instead, or ask the user."

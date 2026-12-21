@@ -296,7 +296,7 @@ object IntelligenceCoordinator {
                         "Mera project \"${project.name}\" continue karo. " +
                             "Context: ${project.summary}",
                     )
-                    "Continuing \"${project.name}\" with Iris."
+                    "Continuing \"${project.name}\" with Sora."
                 }
             }
             SuggestionAction.RUN_COMMAND -> {
@@ -306,7 +306,7 @@ object IntelligenceCoordinator {
                     reply
                 } else {
                     onRunWithAgent(command)
-                    "Started with Iris: $command"
+                    "Started with Sora: $command"
                 }
             }
         }
@@ -360,7 +360,7 @@ object IntelligenceCoordinator {
                 ?.createNotificationChannel(
                     NotificationChannel(
                         CHANNEL_ID,
-                        "Iris suggestions",
+                        "Sora suggestions",
                         NotificationManager.IMPORTANCE_LOW,
                     ).apply {
                         description = "Occasional suggestions from your own reminders and tasks"

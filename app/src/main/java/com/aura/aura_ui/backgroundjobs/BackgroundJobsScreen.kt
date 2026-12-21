@@ -70,7 +70,7 @@ fun BackgroundJobsScreen(onBack: (() -> Unit)? = null) {
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "Research Iris does on a schedule you set — for example " +
+                        "Research Sora does on a schedule you set — for example " +
                             "every morning. Nothing runs until you create a job, " +
                             "and you can pause or delete it any time.",
                         style = MaterialTheme.typography.bodySmall,
@@ -85,7 +85,7 @@ fun BackgroundJobsScreen(onBack: (() -> Unit)? = null) {
             item {
                 JobSectionBox {
                     Text(
-                        "No background jobs yet. Iris is not doing any scheduled " +
+                        "No background jobs yet. Sora is not doing any scheduled " +
                             "work in the background.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -278,7 +278,7 @@ private fun CreateJobForm(
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            label = { Text("What should Iris research each time?") },
+            label = { Text("What should Sora research each time?") },
             minLines = 2,
             modifier = Modifier.fillMaxWidth(),
         )

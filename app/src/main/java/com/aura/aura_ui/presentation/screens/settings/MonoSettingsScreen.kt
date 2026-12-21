@@ -430,7 +430,7 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Block,
                 title = "Restricted Apps",
-                subtitle = "Apps Iris declines to act in — banking, payments, auth.",
+                subtitle = "Apps Sora declines to act in — banking, payments, auth.",
                 onClick = onOpenRestrictedApps,
             )
             MonoDivider()
@@ -488,7 +488,7 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.Person,
                 title = "Assistant name",
-                subtitle = "Rename your assistant. \"Wake up Iris\" always works.",
+                subtitle = "Rename your assistant. \"Wake up Sora\" always works (purane Wake up Iris/Aura bhi).",
                 onClick = onOpenAssistantName,
             )
             MonoDivider()
@@ -508,7 +508,7 @@ fun MonoSettingsScreen(
             MonoDivider()
             MonoRow(
                 icon = Icons.Outlined.Hearing,
-                title = "\"Wake up Iris\" wake word",
+                title = "\"Wake up Sora\" wake word",
                 subtitle = "Start listening when you say the wake phrase.",
                 trailing = {
                     AuraSwitch(
@@ -607,7 +607,7 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.AutoAwesome,
                 title = "Automation edge glow",
-                subtitle = "White glow around the screen while Iris is open or working.",
+                subtitle = "White glow around the screen while Sora is open or working.",
                 trailing = {
                     AuraSwitch(
                         showStateLabel = true,
@@ -640,7 +640,7 @@ fun MonoSettingsScreen(
             MonoRow(
                 icon = Icons.Outlined.BlurOn,
                 title = "Screen Vision",
-                subtitle = "Lets Iris take an on-demand screenshot to understand photos, games and " +
+                subtitle = "Lets Sora take an on-demand screenshot to understand photos, games and " +
                     "screens without readable text. Never continuous, never on banking, payment " +
                     "or password screens, and screenshots are not saved.",
                 trailing = {

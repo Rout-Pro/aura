@@ -104,7 +104,7 @@ object ScreenVisionSystem {
     ): ScreenVisionResult {
         val look = freshLook(service) ?: return ScreenVisionResult.Unavailable(
             "Screen abhi padh nahi pa rahi — accessibility service se screen nahi mil rahi. " +
-                "Settings mein Iris ki Accessibility on hai ya nahi, ek baar check kar lo.",
+                "Settings mein Sora ki Accessibility on hai ya nahi, ek baar check kar lo.",
         )
         val decision = ScreenVisionPolicy.decide(
             visionEnabled = ScreenVisionStore.enabled.value,

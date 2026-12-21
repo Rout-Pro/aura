@@ -253,7 +253,7 @@ object EcosystemLogic {
             "send", "post", "message", "whatsapp", "pay", "delete", "bhejo", "bhej do",
         ).any { it in lower }
         if (consequential) {
-            step(WorkflowStepKind.APPROVAL, "Ask before acting", "Iris asks you before this step runs.")
+            step(WorkflowStepKind.APPROVAL, "Ask before acting", "Sora asks you before this step runs.")
             step(WorkflowStepKind.ACTION, "Do it on the phone", request)
         }
         if (steps.size == 1) {

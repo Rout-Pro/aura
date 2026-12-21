@@ -66,7 +66,7 @@ class SherpaKwsWakeWordDetector(
 
     // Display names only: getResult() returns the matched phrase itself (e.g. "WAKE UP ORAH").
     // v18: a renamed assistant adds "Wake up <name>" as a best-effort extra;
-    // "Wake up Iris" is always first and always works.
+    // "Wake up Sora" is always first and always works.
     override val availableKeywords: List<String> =
         com.aura.aura_ui.personal.AssistantIdentity.wakePhrases(
             com.aura.aura_ui.personal.AssistantIdentity.current(context),
@@ -114,7 +114,7 @@ class SherpaKwsWakeWordDetector(
             // set via the config's in-memory keywords buffer when the
             // vendored sherpa build exposes it. Every generated token is
             // vocab-checked in AssistantIdentity; if the buffer field is
-            // absent we keep the asset file — "Wake up Iris" only, never a
+            // absent we keep the asset file — "Wake up Sora" only, never a
             // crash and never a fake claim that the new phrase is live.
             val assistantName =
                 com.aura.aura_ui.personal.AssistantIdentity.current(context)
@@ -133,10 +133,10 @@ class SherpaKwsWakeWordDetector(
                 Log.i(
                     TAG,
                     if (applied) {
-                        "Wake phrases: \"Wake up Iris\" + best-effort \"Wake up $assistantName\""
+                        "Wake phrases: \"Wake up Sora\" + best-effort \"Wake up $assistantName\""
                     } else {
                         "keywordsBuf unavailable in this sherpa build — " +
-                            "\"Wake up Iris\" only (rename still applies in UI/persona)"
+                            "\"Wake up Sora\" only (rename still applies in UI/persona)"
                     },
                 )
             }
@@ -144,7 +144,7 @@ class SherpaKwsWakeWordDetector(
             // assetManager != null → model paths are resolved from APK assets.
             spotter = KeywordSpotter(assetManager = context.assets, config = config)
             initError = null
-            Log.i(TAG, "✅ sherpa-onnx keyword spotter initialized (listening for \"Wake up Iris\")")
+            Log.i(TAG, "✅ sherpa-onnx keyword spotter initialized (listening for \"Wake up Sora\")")
         } catch (e: Exception) {
             initError = e
             Log.e(TAG, "❌ Failed to initialize sherpa-onnx keyword spotter: ${e.message}", e)
@@ -256,7 +256,7 @@ class SherpaKwsWakeWordDetector(
 
         try {
             audioRecord.startRecording()
-            Log.i(TAG, "✅ Wake word detection active — listening for \"Wake up Iris\"…")
+            Log.i(TAG, "✅ Wake word detection active — listening for \"Wake up Sora\"…")
 
             while (coroutineContext.isActive && _isListening.value) {
                 val n = audioRecord.read(shortBuf, 0, CHUNK_SAMPLES)

@@ -46,7 +46,7 @@ object VideoSharer {
             putExtra(Intent.EXTRA_STREAM, videoUri)
             if (caption.isNotBlank()) putExtra(Intent.EXTRA_TEXT, caption)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            clipData = android.content.ClipData.newRawUri("Iris video", videoUri)
+            clipData = android.content.ClipData.newRawUri("Sora video", videoUri)
             pkg?.let { setPackage(it) }
         }
         val launch = if (target == PostGate.Target.SYSTEM_SHARE) {

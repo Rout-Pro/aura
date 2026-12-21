@@ -42,13 +42,13 @@ class AssistantRepositoryImpl
             val text = rawText.trim().take(MAX_COMMAND_CHARS)
             if (text.isEmpty()) return
             logger.d(TAG, "Processing text command (${text.length} chars)")
-            _voiceSessionState.value = VoiceSessionState.Processing("Sending command to Iris backend")
+            _voiceSessionState.value = VoiceSessionState.Processing("Sending command to Sora backend")
 
             val currentState = connectionManager.state.value
             if (currentState !is ConnectionState.Connected) {
                 logger.w(TAG, "Cannot send command: not connected (state=$currentState)")
                 _voiceSessionState.value = VoiceSessionState.Error(
-                    "Not connected to Iris backend",
+                    "Not connected to Sora backend",
                     canRetry = true,
                 )
                 delay(2000)
@@ -79,14 +79,14 @@ class AssistantRepositoryImpl
             when (val state = connectionManager.state.value) {
                 is ConnectionState.Connected -> {
                     logger.d(TAG, "Connected to backend")
-                    _voiceSessionState.value = VoiceSessionState.Responding("Connected to Iris backend")
+                    _voiceSessionState.value = VoiceSessionState.Responding("Connected to Sora backend")
                     delay(1500)
                     _voiceSessionState.value = VoiceSessionState.Idle
                 }
                 else -> {
                     logger.d(TAG, "Awaiting connection (state=$state)")
                     _voiceSessionState.value = VoiceSessionState.Error(
-                        "Connecting to Iris backend…",
+                        "Connecting to Sora backend…",
                         canRetry = true,
                     )
                     delay(2000)

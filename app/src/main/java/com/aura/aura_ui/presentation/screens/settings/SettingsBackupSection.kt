@@ -267,7 +267,7 @@ fun SettingsBackupSection(scheme: MonoScheme) {
                             "Choose a passphrase (at least " +
                             "${SyncCrypto.MIN_PASSPHRASE_LENGTH} characters) and " +
                             "remember it — it is never stored, and without it " +
-                            "nobody, including Iris, can open the file.",
+                            "nobody, including Sora, can open the file.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Spacer(Modifier.height(12.dp))

@@ -115,7 +115,7 @@ object PersonaVoiceCommands {
             PersonaCommand.None -> null
             PersonaCommand.DarkTheme -> {
                 status("Dark theme is not a setting")
-                "Theme wala dark mode Iris mein alag se on/off nahi hota — app pehle se " +
+                "Theme wala dark mode Sora mein alag se on/off nahi hota — app pehle se " +
                     "dark liquid glass hai. Agar tum Dark persona chahte ho to bolo " +
                     "\"Dark persona on karo\"."
             }

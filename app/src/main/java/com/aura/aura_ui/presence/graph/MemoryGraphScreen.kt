@@ -114,7 +114,7 @@ fun MemoryGraphScreen(onBack: () -> Unit) {
             )
             full.isEmpty -> EmptyNote(
                 title = "No memories yet",
-                body = "When Iris saves a memory, you add one in Settings → Memory, " +
+                body = "When Sora saves a memory, you add one in Settings → Memory, " +
                     "or you import a document into the Knowledge Hub, it will appear " +
                     "here as a node. Nothing is drawn until it is real.",
             )
@@ -167,7 +167,7 @@ fun MemoryGraphScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "Tap a node for detail. Pinch to zoom, drag to move. " +
-                            "Dashed violet lines are Iris's own links (same subject or " +
+                            "Dashed violet lines are Sora's own links (same subject or " +
                             "shared words) — not confirmed by you.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -186,7 +186,7 @@ private fun LegendRow(total: Int, shown: Int, confirmed: Int) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LegendDot(ConfirmedColor, "Confirmed by you")
-        LegendDot(InferredColor, "Saved/linked by Iris")
+        LegendDot(InferredColor, "Saved/linked by Sora")
         Spacer(Modifier.weight(1f))
         Text(
             if (shown == total) "$total nodes · $confirmed confirmed"
@@ -393,7 +393,7 @@ private fun NodeDetailCard(
             Spacer(Modifier.size(7.dp))
             Text(
                 node.kind.label + " · " +
-                    if (confirmed) "Confirmed by you" else "Saved by Iris, not confirmed by you",
+                    if (confirmed) "Confirmed by you" else "Saved by Sora, not confirmed by you",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -459,7 +459,7 @@ private fun NodeDetailCard(
                             edge.label + if (edge.origin == RelationOrigin.USER_CONFIRMED) {
                                 ""
                             } else {
-                                " (Iris's link, not confirmed)"
+                                " (Sora's link, not confirmed)"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

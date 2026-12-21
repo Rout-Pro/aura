@@ -323,7 +323,7 @@ class AuraTTSManager(context: Context) {
                 com.aura.aura_ui.services.AgentStatusRegistry.setStatus(
                     "Voice unavailable — add your ElevenLabs key in " +
                         "Settings \u2192 Voice, or download the offline Piper " +
-                        "voice there. Iris stays silent; the device voice " +
+                        "voice there. Sora stays silent; the device voice " +
                         "is never used.",
                 )
                 startOnce()

@@ -77,7 +77,7 @@ class ContactSyncService @Inject constructor(
             HITLBroker.emit(
                 HITLSignal.PermissionRequired(
                     permissionName = Manifest.permission.READ_CONTACTS,
-                    rationale = "Iris needs access to your contacts to resolve names " +
+                    rationale = "Sora needs access to your contacts to resolve names " +
                             "from voice commands. Your contact data never leaves your device.",
                     onOpenSettings = {
                         // Caller is responsible for launching the Settings intent

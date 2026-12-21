@@ -91,7 +91,7 @@ internal class BrowserChrome(
         // Identity label beside the mark: the window says whose browser
         // this is in words, not only by logo.
         strip.addView(
-            ChromeStyle.label(context, "Iris Browser", 13f).apply {
+            ChromeStyle.label(context, "Sora Browser", 13f).apply {
                 typeface = Typeface.DEFAULT_BOLD
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,

@@ -83,11 +83,11 @@ fun PermissionsHealthScreen(
 
     AuraScreenScaffold(
         title = "Check Permissions",
-        subtitle = "What is ON, what is OFF, and why Iris needs it",
+        subtitle = "What is ON, what is OFF, and why Sora needs it",
         onBack = onNavigateBack,
         modifier = modifier,
     ) {
-        MonoSectionLabel("Core — needed for Iris to work", scheme)
+        MonoSectionLabel("Core — needed for Sora to work", scheme)
         MonoCardGroup(scheme) {
             PermissionRegistry.tier1.forEachIndexed { index, p ->
                 if (index > 0) MonoDivider()

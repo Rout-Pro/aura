@@ -1036,7 +1036,7 @@ private fun BrowserStartPage(onOpen: (String) -> Unit, engine: String = "DuckDuc
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            "Iris Browser",
+            "Sora Browser",
             style = MaterialTheme.typography.headlineSmall.copy(
                 fontWeight = FontWeight.Bold,
                 fontSize = 24.sp,

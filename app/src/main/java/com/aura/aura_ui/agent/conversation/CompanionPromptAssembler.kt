@@ -36,7 +36,7 @@ class CompanionPromptAssembler(
      */
     private val accessibilityOn: () -> Boolean? = { null },
     /** User-chosen assistant name (v18); default keeps the prompt unchanged. */
-    private val assistantName: String = "Iris",
+    private val assistantName: String = "Sora",
 ) {
     /**
      * @param pendingResume Build 3: the [ResumeOffer.voicePrompt] for an interrupted run, if one

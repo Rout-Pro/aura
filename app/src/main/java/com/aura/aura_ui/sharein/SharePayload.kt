@@ -50,7 +50,7 @@ data class SharedItem(
             head != null -> head.trim().take(120)
             streamUris.size == 1 -> "1 photo/file shared"
             streamUris.isNotEmpty() -> "${streamUris.size} photos/files shared"
-            else -> "Shared with Iris"
+            else -> "Shared with Sora"
         }
     }
 

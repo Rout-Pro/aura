@@ -151,7 +151,7 @@ object SettingsSearchIndex {
         ),
         SettingsSearchEntry(
             "restricted", "Restricted Apps",
-            "Apps Iris declines to act in — banking, payments",
+            "Apps Sora declines to act in — banking, payments",
             listOf("restricted", "banking", "payment", "blocked apps", "suraksha"),
             SettingsSearchTarget.RESTRICTED_APPS,
         ),

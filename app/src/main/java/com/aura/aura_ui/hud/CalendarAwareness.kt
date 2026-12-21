@@ -148,7 +148,7 @@ object CalendarAwareness {
                 )
                 put(
                     CalendarContract.Events.DESCRIPTION,
-                    "Added by Iris (voice command, confirmed by you).",
+                    "Added by Sora (voice command, confirmed by you).",
                 )
             }
             context.contentResolver.insert(
@@ -267,7 +267,7 @@ object CalendarAwareness {
             .replace(Regex("[^a-z0-9 ]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
-        return t.ifBlank { "Iris event" }
+        return t.ifBlank { "Sora event" }
             .replaceFirstChar { it.uppercase(Locale.US) }
     }
 

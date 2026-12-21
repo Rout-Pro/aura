@@ -244,7 +244,7 @@ private fun OnDeviceTab(scheme: MonoScheme) {
                 Hint(
                     "Download ${selected.name} for the offline voice. Until a Piper voice " +
                         "is downloaded, replies use ElevenLabs if it is switched on below; " +
-                        "with neither available Iris stays silent — the device voice " +
+                        "with neither available Sora stays silent — the device voice " +
                         "is never used.",
                     scheme,
                 )
@@ -732,7 +732,7 @@ private fun LanguagePersonaSection(scheme: MonoScheme) {
             }
         }
         Hint(
-            "The mode changes how Iris speaks. Butler, Dark and Dost also shape " +
+            "The mode changes how Sora speaks. Butler, Dark and Dost also shape " +
                 "the speaking pace; Gemini Live picks the persona " +
                 "up on the next session. Or say \"Butler mode on karo\".",
             scheme,
@@ -909,7 +909,7 @@ private fun SttEngineSection(scheme: MonoScheme) {
             }
         }
         Hint(
-            "This is the engine that hears you when Iris listens on this phone. " +
+            "This is the engine that hears you when Sora listens on this phone. " +
                 "On-device recognition never sends your voice anywhere; the system " +
                 "recognizer only prefers offline and may use the internet.",
             scheme,
@@ -1268,7 +1268,7 @@ private fun VoiceOutputOrderSection(scheme: MonoScheme) {
                 OrderLine("1", "Gemini Live", "Live conversation voice", scheme)
                 OrderLine("2", "ElevenLabs", "When switched on below", scheme)
                 OrderLine("3", "Piper", "Offline neural voice (downloaded)", scheme)
-                OrderLine("—", "No device voice", "Never used. With no voice above, Iris stays silent and replies stay as text", scheme)
+                OrderLine("—", "No device voice", "Never used. With no voice above, Sora stays silent and replies stay as text", scheme)
             }
         }
 
@@ -1281,7 +1281,7 @@ private fun VoiceOutputOrderSection(scheme: MonoScheme) {
                     subtitle = when {
                         enabled && hasKey -> "On — replies speak with ElevenLabs first"
                         enabled -> "On, but no API key saved yet"
-                        else -> "Off — Piper speaks; with no Piper voice downloaded, Iris stays silent"
+                        else -> "Off — Piper speaks; with no Piper voice downloaded, Sora stays silent"
                     },
                     trailing = {
                         MonoSwitch(
@@ -1418,7 +1418,7 @@ private fun VoiceOutputOrderSection(scheme: MonoScheme) {
         Hint(
             "ElevenLabs needs internet and uses your own ElevenLabs plan. It speaks Hindi, " +
                 "Hinglish and English. If it cannot speak (no network, quota, voice not on " +
-                "your plan), Iris falls back to the Piper voice automatically — the system " +
+                "your plan), Sora falls back to the Piper voice automatically — the system " +
                 "voice is used only when neither can speak. Your key stays encrypted on " +
                 "this phone and is sent only to ElevenLabs.",
             scheme,
@@ -1478,7 +1478,7 @@ private fun ListeningRangeSection(scheme: MonoScheme) {
         MonoCardGroup(scheme) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "How far away your voice should still wake and reach Iris.",
+                    "How far away your voice should still wake and reach Sora.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.textSecondary,
                 )
@@ -1501,7 +1501,7 @@ private fun ListeningRangeSection(scheme: MonoScheme) {
                         com.aura.aura_ui.voice.ListeningRange.ACROSS_ROOM ->
                             " — maximum sensitivity with noise filtering, so a normal " +
                                 "speaking voice from the far side of the room still " +
-                                "reaches Iris. Best when the phone sits on a table " +
+                                "reaches Sora. Best when the phone sits on a table " +
                                 "or charger."
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -1529,7 +1529,7 @@ private fun ListeningRangeSection(scheme: MonoScheme) {
         }
         Hint(
             "Far does not mean magic: Android does not let apps raise the mic " +
-                "gain, so this lowers how soft a voice Iris still treats as " +
+                "gain, so this lowers how soft a voice Sora still treats as " +
                 "speech, waits longer through pauses, and wakes more easily. " +
                 "In a loud room or with music playing, moving closer will " +
                 "always work better. Your choice is saved.",
@@ -1565,7 +1565,7 @@ private fun VoiceIntensitySection(scheme: MonoScheme) {
             }
         }
         Hint(
-            "Controls how bright the plasma glow is on the Iris Pod bar " +
+            "Controls how bright the plasma glow is on the Sora Pod bar " +
                 "(Chat Hub and floating bar). Default is 1.0×.",
             scheme,
         )
@@ -1581,7 +1581,7 @@ private fun VoiceIntensitySection(scheme: MonoScheme) {
             )
         }
         Spacer(Modifier.height(14.dp))
-        MonoSectionLabel("Iris Live • Ultra Pro Max", scheme)
+        MonoSectionLabel("Sora Live • Ultra Pro Max", scheme)
         com.aura.aura_ui.presentation.components.IrisStateDeck(
             active = previewState,
             sfxOn = sfxOn,
@@ -1624,7 +1624,7 @@ private fun HandsFreeSection(scheme: MonoScheme) {
         MonoCardGroup(scheme) {
             MonoRow(
                 icon = Icons.Default.Hearing,
-                title = "\"Wake up Iris\" wake word",
+                title = "\"Wake up Sora\" wake word",
                 subtitle = "Always listening for the wake phrase",
                 trailing = {
                     MonoSwitch(
@@ -1667,7 +1667,7 @@ private fun HandsFreeSection(scheme: MonoScheme) {
 }
 
 /**
- * Quick Settings tile: "Aura — Talk" in the pull-down panel. Tap starts
+ * Quick Settings tile: "Sora — Talk" in the pull-down panel. Tap starts
  * a voice session, tap again while active ends it (see AuraTileService).
  * Android 13+ can prompt to add the tile from here via
  * StatusBarManager.requestAddTileService; older versions only allow the
@@ -1677,13 +1677,13 @@ private fun HandsFreeSection(scheme: MonoScheme) {
 private fun QuickPanelTileSection(scheme: MonoScheme) {
     val context = LocalContext.current
     val manualHint = "Open the quick panel, tap the pencil (edit) icon and " +
-        "drag the \"Iris\" tile into the panel. Then tap the tile to start " +
+        "drag the \"Sora\" tile into the panel. Then tap the tile to start " +
         "talking."
     var hint by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 "Tap the button and choose \"Add\" when the system asks. Then open " +
-                    "the quick panel and tap the Iris tile to start talking. " +
+                    "the quick panel and tap the Sora tile to start talking. " +
                     "Tap it again during a session to end it."
             } else {
                 "On this Android version the tile must be added manually. $manualHint"
@@ -1696,8 +1696,8 @@ private fun QuickPanelTileSection(scheme: MonoScheme) {
         MonoCardGroup(scheme) {
             MonoRow(
                 icon = Icons.Default.GridView,
-                title = "Add the Iris tile to your quick panel",
-                subtitle = "Talk to Iris in one tap — start and stop from the panel",
+                title = "Add the Sora tile to your quick panel",
+                subtitle = "Talk to Sora in one tap — start and stop from the panel",
                 onClick = {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                         hint = manualHint
@@ -1711,16 +1711,16 @@ private fun QuickPanelTileSection(scheme: MonoScheme) {
                                     ?: error("StatusBarManager unavailable")
                             statusBarManager.requestAddTileService(
                                 ComponentName(context, AuraTileService::class.java),
-                                "Iris",
+                                "Sora",
                                 AndroidIcon.createWithResource(context, R.drawable.ic_qs_aura),
                                 ContextCompat.getMainExecutor(context),
                                 java.util.function.Consumer { result: Int ->
                                     hint = when (result) {
                                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
-                                            "Done! The Iris tile is in your quick panel — " +
+                                            "Done! The Sora tile is in your quick panel — " +
                                                 "open the panel and tap it to start talking."
                                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-                                            "The Iris tile is already in your quick panel — " +
+                                            "The Sora tile is already in your quick panel — " +
                                                 "open the panel and tap it to start talking."
                                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED ->
                                             "The tile was not added. Try again, or add it " +
@@ -1770,10 +1770,10 @@ private fun AudioOutputSection(scheme: MonoScheme) {
         Hint(
             "Now playing on: $currentLabel. " +
                 if (mode == AudioOutputMode.AUTO) {
-                    "Connect Bluetooth earbuds and Iris's voice (and mic) will move to them; " +
+                    "Connect Bluetooth earbuds and Sora's voice (and mic) will move to them; " +
                         "disconnect and it returns to the phone speaker."
                 } else {
-                    "Iris will speak from the phone speaker even with earbuds connected."
+                    "Sora will speak from the phone speaker even with earbuds connected."
                 },
             scheme,
         )

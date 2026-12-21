@@ -304,7 +304,7 @@ fun IrisNowBar(
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Iris · $statusText",
+                    "Sora · $statusText",
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.Bold,
                     ),
@@ -484,14 +484,14 @@ fun IrisSpotlightDialog(
         buildList {
             add(
                 SpotlightItem(
-                    "Iris Browser", "DuckDuckGo, tabs, bookmarks",
+                    "Sora Browser", "DuckDuckGo, tabs, bookmarks",
                     "browser duckduckgo google youtube web internet",
                     command = "__browser__",
                 ),
             )
             add(
                 SpotlightItem(
-                    "Chat with Iris", "Chat Hub — type, photo, files",
+                    "Chat with Sora", "Chat Hub — type, photo, files",
                     "chat message baat photo", route = "chat_hub",
                 ),
             )
@@ -923,7 +923,7 @@ private fun EmotionPadCard() {
     val pad by EmotionPadPrefs.state.collectAsStateWithLifecycle()
     IrisOsCard(
         title = "Emotion Pad",
-        subtitle = "Tone dial — ${pad.label()}. Drag the puck; Iris speaks in this tone.",
+        subtitle = "Tone dial — ${pad.label()}. Drag the puck; Sora speaks in this tone.",
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -1472,7 +1472,7 @@ private fun WorkflowLauncherCard(
     )
     IrisOsCard(
         title = "Workflows",
-        subtitle = "Ek tap mein kaam shuru. Consequential step se pehle Iris confirm karegi.",
+        subtitle = "Ek tap mein kaam shuru. Consequential step se pehle Sora confirm karegi.",
     ) {
         workflows.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1559,7 +1559,7 @@ private fun ApexPlasmaCard() {
         AuraStatus.Verifying -> "Verifying" to IceAccent
     }
     IrisOsCard(
-        title = "Iris Apex",
+        title = "Sora Apex",
         subtitle = "Plasma state asal voice se badalta hai — abhi: $stateLabel",
     ) {
         Box(

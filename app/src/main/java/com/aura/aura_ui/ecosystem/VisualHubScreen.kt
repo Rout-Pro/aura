@@ -230,7 +230,7 @@ fun VisualHubScreen(onBack: () -> Unit) {
 
     EcoScreen(
         title = "Visual Hub",
-        subtitle = "Ask out loud — Iris generates a visual and explains it.",
+        subtitle = "Ask out loud — Sora generates a visual and explains it.",
         onBack = onBack,
     ) {
         item {
@@ -263,7 +263,7 @@ fun VisualHubScreen(onBack: () -> Unit) {
                             } else {
                                 Image(
                                     painter = painterResource(R.drawable.iris_orb_character),
-                                    contentDescription = "Iris",
+                                    contentDescription = "Sora",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -274,10 +274,10 @@ fun VisualHubScreen(onBack: () -> Unit) {
                             EcoTitle("What do you want to see?")
                             EcoBody(
                                 when {
-                                    speaking -> "Iris is speaking…"
+                                    speaking -> "Sora is speaking…"
                                     state == VisualState.GENERATING ->
                                         "Generating your visual…"
-                                    else -> "Ask by voice or text. Iris draws it here " +
+                                    else -> "Ask by voice or text. Sora draws it here " +
                                         "as she explains."
                                 },
                                 dim = true,
@@ -379,7 +379,7 @@ fun VisualHubScreen(onBack: () -> Unit) {
                         )
                         Spacer(Modifier.height(8.dp))
                         EcoBody(
-                            "AI-generated image (Pollinations), revealed as Iris explains. " +
+                            "AI-generated image (Pollinations), revealed as Sora explains. " +
                                 "Pinch to zoom, drag to pan, double-tap to reset.",
                             dim = true,
                         )
@@ -635,7 +635,7 @@ private fun generateVisual(
                 is EcosystemAi.TextResult.NotConfigured -> Triple(
                     "",
                     "Explanation NOT CONFIGURED — add your AI key in Agent → Brain " +
-                        "and Iris will explain while speaking. The visual above is real.",
+                        "and Sora will explain while speaking. The visual above is real.",
                     "Pollinations (free)",
                 )
                 is EcosystemAi.TextResult.Failed -> Triple(

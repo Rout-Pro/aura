@@ -15,7 +15,7 @@ class SessionTranscriptTest {
         assertEquals(2, t.userTurnCount())
         val r = t.render()
         assertTrue(r.contains("User: what's the weather"))
-        assertTrue(r.contains("Iris: Sunny."))
+        assertTrue(r.contains("Sora: Sunny."))
         assertTrue(r.indexOf("what's the weather") < r.indexOf("thanks"))
     }
 
@@ -150,7 +150,7 @@ class SessionTranscriptTest {
         val (t, _) = transcriptAt()
         t.addUser("one"); t.addModel("two"); t.addUser("three"); t.addModel("four")
 
-        assertEquals("User: three\nIris: four", t.recent(2))
+        assertEquals("User: three\nSora: four", t.recent(2))
     }
 
     @Test

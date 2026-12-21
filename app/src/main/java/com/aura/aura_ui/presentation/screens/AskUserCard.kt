@@ -115,7 +115,7 @@ private fun AskUserCardBody(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "Iris needs a decision",
+                text = "Sora needs a decision",
                 color = colors.textSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,

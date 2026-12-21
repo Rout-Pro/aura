@@ -323,7 +323,7 @@ object MeetingSummarizer {
     ): Pair<String?, String?> {
         if (transcript.isBlank()) return null to "Transcript is empty."
         val prompt = """
-            You are Iris, summarising a meeting transcript for the owner.
+            You are Sora, summarising a meeting transcript for the owner.
             Reply in clean professional English with exactly these sections:
             Summary (3-5 short lines), Key points (bullets), Action items
             (bullets with owner if named, else "Owner: not named"), Decisions.

@@ -50,7 +50,7 @@ object PhoneHome {
             detail = if (facts.torchAvailable) {
                 "Scenes and voice (\"torch on karo\") control the real flashlight."
             } else {
-                "This phone reports no flashlight Iris can control."
+                "This phone reports no flashlight Sora can control."
             },
         ),
         PhoneControl(
@@ -101,7 +101,7 @@ object PhoneHome {
                 null -> "Unknown"
             },
             controllable = false,
-            detail = "Android does not let apps switch Wi-Fi directly — Iris " +
+            detail = "Android does not let apps switch Wi-Fi directly — Sora " +
                 "reads the real state and can open Wi-Fi settings for you.",
         ),
         PhoneControl(
@@ -114,7 +114,7 @@ object PhoneHome {
             },
             controllable = false,
             detail = "Android does not let apps switch Bluetooth directly — " +
-                "Iris reads the real state and can open Bluetooth settings.",
+                "Sora reads the real state and can open Bluetooth settings.",
         ),
     )
 
@@ -136,13 +136,13 @@ object PhoneHome {
      * local-network control before any code ships.)
      */
     val CONNECTION_ROUTES: List<String> = listOf(
-        "Home Assistant (your own hub on your Wi-Fi): Iris would talk to its " +
+        "Home Assistant (your own hub on your Wi-Fi): Sora would talk to its " +
             "local API with a token you create — lights, plugs and sensors " +
             "that Home Assistant already controls.",
         "Matter / Thread border router: needs Android's Matter commissioning " +
             "flow and a hub in the house.",
         "Vendor apps (Mi Home, Smart Life, Alexa…): no safe public local API " +
-            "for Iris; controlling them would mean automating their app " +
-            "screens, which Iris will not do silently.",
+            "for Sora; controlling them would mean automating their app " +
+            "screens, which Sora will not do silently.",
     )
 }

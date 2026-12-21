@@ -57,7 +57,7 @@ object OverlayRecoveryNotifier {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Iris can't show its bubble")
+            .setContentTitle("Sora can't show its bubble")
             .setContentText(verdict.userMessage)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -91,7 +91,7 @@ object OverlayRecoveryNotifier {
                 "Setup problems",
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                description = "Tells you when Iris is blocked by a system permission."
+                description = "Tells you when Sora is blocked by a system permission."
             },
         )
     }

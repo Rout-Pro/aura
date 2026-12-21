@@ -97,7 +97,7 @@ object CreationSharer {
                 type = "image/jpeg"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                clipData = android.content.ClipData.newRawUri("Iris creation", uri)
+                clipData = android.content.ClipData.newRawUri("Sora creation", uri)
             } else {
                 type = "text/plain"
             }
@@ -141,7 +141,7 @@ object CreationSharer {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Iris")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Sora")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
         }
@@ -182,7 +182,7 @@ object CreationSharer {
                 )
             }
         }
-        return Outcome(true, "Photo gallery mein save ho gayi (Pictures/Iris).")
+        return Outcome(true, "Photo gallery mein save ho gayi (Pictures/Sora).")
     }
 
     /** Save an in-memory camera photo to the gallery (explicit user save only). */
@@ -192,7 +192,7 @@ object CreationSharer {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Iris")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Sora")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
         }
@@ -218,6 +218,6 @@ object CreationSharer {
                 return Outcome(false, "Photo gallery mein publish nahi ho payi.")
             }
         }
-        return Outcome(true, "Photo gallery mein save ho gayi (Pictures/Iris).")
+        return Outcome(true, "Photo gallery mein save ho gayi (Pictures/Sora).")
     }
 }

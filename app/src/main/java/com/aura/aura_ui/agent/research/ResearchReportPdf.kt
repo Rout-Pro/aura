@@ -150,7 +150,7 @@ object ResearchReportPdf {
         val title = report.title.trim().ifBlank { "Research report" }
         lines += PdfLine(title, PdfLine.Style.TITLE)
         lines += PdfLine(
-            "Iris deep research report · ${formatDate(report.generatedAtMs)}",
+            "Sora deep research report · ${formatDate(report.generatedAtMs)}",
             PdfLine.Style.SMALL,
         )
         lines += PdfLine(
@@ -387,7 +387,7 @@ object ResearchReportPdf {
         var y = MARGIN + 16f
 
         fun finishPage() {
-            val footer = "Iris research report · ${formatDate(generatedAtMs)} · page $pageNumber"
+            val footer = "Sora research report · ${formatDate(generatedAtMs)} · page $pageNumber"
             canvas.drawText(footer, MARGIN, PAGE_HEIGHT - 28f, footerPaint)
             pdf.finishPage(page)
             pageNumber++
