@@ -21,7 +21,7 @@ object PersonaOwner {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_OWNER_NAME, null)
             ?.trim()
-            ?.ifBlank { null }
+            ?.ifBlank { null } ?: "Gyan"
 
     /** Pass null or blank to go back to the unnamed persona. */
     fun set(context: Context, name: String?) {
