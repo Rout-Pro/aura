@@ -657,50 +657,6 @@ BrandedAppIcon(name)
 }
 
 @Composable
-private fun BrandedAppIcon(name: String) {
-    // Original vector-style brand marks (no copied artwork/assets).
-    Canvas(Modifier.size(26.dp)) {
-        val w = size.width; val h = size.height
-        when (name) {
-            "WhatsApp" -> {
-                drawCircle(Color(0xFF25D366), w * 0.46f, center)
-                drawCircle(Color.White, w * 0.30f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.09f))
-                drawCircle(Color.White, w * 0.10f, Offset(center.x, center.y))
-            }
-            "YouTube" -> {
-                drawRoundRect(Color(0xFFFF0000), Offset(0f, h * 0.14f), androidx.compose.ui.geometry.Size(w, h * 0.72f), androidx.compose.ui.geometry.CornerRadius(w * 0.22f))
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.42f, h * 0.34f); lineTo(w * 0.42f, h * 0.66f); lineTo(w * 0.68f, h * 0.5f); close()
-                }
-                drawPath(path, Color.White)
-            }
-            "Gmail" -> {
-                drawRoundRect(Color.White, Offset(0f, h * 0.16f), androidx.compose.ui.geometry.Size(w, h * 0.68f), androidx.compose.ui.geometry.CornerRadius(w * 0.12f))
-                val m = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.08f, h * 0.84f); lineTo(w * 0.08f, h * 0.24f); lineTo(w * 0.5f, h * 0.58f)
-                    lineTo(w * 0.92f, h * 0.24f); lineTo(w * 0.92f, h * 0.84f)
-                }
-                drawPath(m, Color(0xFFEA4335), style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.13f, cap = StrokeCap.Round))
-            }
-            "Instagram" -> {
-                drawRoundRect(Brush.linearGradient(listOf(Color(0xFF833AB4), Color(0xFFFD1D1D), Color(0xFFFCB045))),
-                    Offset(w * 0.06f, h * 0.06f), androidx.compose.ui.geometry.Size(w * 0.88f, h * 0.88f), androidx.compose.ui.geometry.CornerRadius(w * 0.28f))
-                drawCircle(Color.White, w * 0.20f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.08f))
-                drawCircle(Color.White, w * 0.05f, Offset(w * 0.76f, h * 0.24f))
-            }
-            else -> { // Telegram
-                drawCircle(Color(0xFF2AABEE), w * 0.48f, center)
-                val plane = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.22f, h * 0.52f); lineTo(w * 0.80f, h * 0.28f); lineTo(w * 0.62f, h * 0.78f)
-                    lineTo(w * 0.48f, h * 0.60f); close()
-                }
-                drawPath(plane, Color.White)
-            }
-        }
-    }
-}
-
-@Composable
 private fun RowCardTrailingSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     Switch(checked, onChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SoraColors.Coral))
 }
