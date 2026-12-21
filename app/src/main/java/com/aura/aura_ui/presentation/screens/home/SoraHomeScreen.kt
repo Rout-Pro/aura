@@ -264,7 +264,7 @@ fun SoraHomeScreen(
                                             verticalAlignment = Alignment.CenterVertically) {
                                             Box(Modifier.size(8.dp).clip(CircleShape).background(if (butler) SoraColors.Green else SoraColors.Muted))
                                             Spacer(Modifier.width(8.dp))
-                                            Text(if (butler) "Butler Mode" else "Professional Mode", color = SoraColors.Ink, fontSize = 13.sp)
+                                            Text(if (butler) "Free plan" else "Professional Mode", color = SoraColors.Ink, fontSize = 13.sp)
                                             Icon(Icons.Filled.KeyboardArrowDown, null, tint = SoraColors.Muted)
                                         }
                                         DropdownMenu(expanded = butlerMenu, onDismissRequest = { butlerMenu = false }) {
