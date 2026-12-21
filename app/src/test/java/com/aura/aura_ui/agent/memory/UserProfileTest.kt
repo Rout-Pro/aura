@@ -47,11 +47,11 @@ class UserProfileTest {
         assertEquals(listOf("Tamil", "English"), loaded.languages)
     }
 
-    @Test fun `blank name goes back to the unnamed persona`() {
+    @Test fun `blank name goes back to the default Gyan persona`() {
         val store = UserProfileStore(ctx)
         store.setName("Dinesh")
         store.setName("  ")
-        assertEquals(null, store.load().name)
+        assertEquals("Gyan", store.load().name)
     }
 
     @Test fun `render names the person and pins the language boundary`() {
