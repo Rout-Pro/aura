@@ -379,6 +379,7 @@ fun AuraAppShell(
     var navOrigin by remember { mutableStateOf(Offset.Zero) }
     // Sora permission onboarding is standalone full-screen: dock hides.
     var soraPermissionFull by remember { mutableStateOf(false) }
+    var soraDrawerOpen by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().ambientGlow()) {
     // Floating dock (preview v2): the capsule OVERLAYS the content instead
     // of reserving a Scaffold bottom bar, so screens scroll behind its
@@ -435,46 +436,10 @@ fun AuraAppShell(
             // window is short and mostly opaque, so no text-over-text
             // ghosting (2026-12-12 lesson); layer-phase only, no
             // relayout. Reduced motion = instant swap, as before.
-            enterTransition = {
-                if (reducedMotion) EnterTransition.None else {
-                    val dir = tabDirection(
-                        initialState.destination.route,
-                        targetState.destination.route,
-                    )
-                    slideInHorizontally(
-                        animationSpec = tween(260, easing = FastOutSlowInEasing),
-                        initialOffsetX = { full -> dir * full / 18 },
-                    ) + fadeIn(tween(200), initialAlpha = 0.55f)
-                }
-            },
-            exitTransition = {
-                if (reducedMotion) ExitTransition.None else {
-                    val dir = tabDirection(
-                        initialState.destination.route,
-                        targetState.destination.route,
-                    )
-                    slideOutHorizontally(
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
-                        targetOffsetX = { full -> -dir * full / 32 },
-                    ) + fadeOut(tween(140))
-                }
-            },
-            popEnterTransition = {
-                if (reducedMotion) EnterTransition.None else {
-                    slideInHorizontally(
-                        animationSpec = tween(260, easing = FastOutSlowInEasing),
-                        initialOffsetX = { full -> -full / 18 },
-                    ) + fadeIn(tween(200), initialAlpha = 0.55f)
-                }
-            },
-            popExitTransition = {
-                if (reducedMotion) ExitTransition.None else {
-                    slideOutHorizontally(
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
-                        targetOffsetX = { full -> full / 32 },
-                    ) + fadeOut(tween(140))
-                }
-            },
+            enterTransition = { EnterTransition.None },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ExitTransition.None },
         ) {
             // ── Top level ──────────────────────────────────────────────
             composable(AuraRoutes.HOME) {
@@ -485,6 +450,7 @@ fun AuraAppShell(
                     onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
                     onOpenRoute = { route -> navController.navigate(route) },
                     onPermissionFullScreen = { soraPermissionFull = it },
+                    onDrawerOpen = { soraDrawerOpen = it },
                 )
             }
             composable(AuraRoutes.SORA_PROJECTS) {
@@ -494,6 +460,7 @@ fun AuraAppShell(
                     onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
                     onOpenRoute = { route -> navController.navigate(route) },
                     onPermissionFullScreen = { soraPermissionFull = it },
+                    onDrawerOpen = { soraDrawerOpen = it },
                     initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.VOICE,
                 )
             }
@@ -504,6 +471,7 @@ fun AuraAppShell(
                     onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
                     onOpenRoute = { route -> navController.navigate(route) },
                     onPermissionFullScreen = { soraPermissionFull = it },
+                    onDrawerOpen = { soraDrawerOpen = it },
                     initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.TOOLS,
                 )
             }
@@ -514,6 +482,7 @@ fun AuraAppShell(
                     onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
                     onOpenRoute = { route -> navController.navigate(route) },
                     onPermissionFullScreen = { soraPermissionFull = it },
+                    onDrawerOpen = { soraDrawerOpen = it },
                     initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.SETTINGS,
                 )
             }
@@ -977,7 +946,7 @@ fun AuraAppShell(
         }
     // Chat Hub is a full page with its own message bar — the dock would
     // sit on top of it, so it stays hidden there.
-    if (currentRoute != AuraRoutes.CHAT_HUB && !soraPermissionFull) {
+    if (currentRoute != AuraRoutes.CHAT_HUB && !soraPermissionFull && !soraDrawerOpen) {
     Box(modifier = Modifier.align(Alignment.BottomCenter)) {
         MonoBottomBar(
             currentRoute = currentRoute,
