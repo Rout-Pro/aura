@@ -131,6 +131,26 @@ private val AppleLightColorScheme = lightColorScheme(
     surfaceTint = Color(0xFF808080),
 )
 
+
+private val InkPaperColorScheme = lightColorScheme(
+    primary = Color(0xFF151513), onPrimary = Color(0xFFF7F4EC),
+    primaryContainer = Color(0xFFFDF0DE), onPrimaryContainer = Color(0xFF151513),
+    secondary = Color(0xFFE58E26), onSecondary = Color(0xFF151513),
+    secondaryContainer = Color(0xFFFDF0DE), onSecondaryContainer = Color(0xFF151513),
+    tertiary = Color(0xFF6E6A61), onTertiary = Color.White,
+    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF151513),
+    surfaceVariant = Color(0xFFEDE8DC), onSurfaceVariant = Color(0xFF6E6A61),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF7F4EC),
+    surfaceContainer = Color(0xFFFFFFFF), surfaceContainerHigh = Color(0xFFEDE8DC),
+    surfaceContainerHighest = Color(0xFFEDE8DC), surfaceBright = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFEDE8DC),
+    background = Color(0xFFF7F4EC), onBackground = Color(0xFF151513),
+    outline = Color(0xFF151513), outlineVariant = Color(0xFF6E6A61),
+    error = Color(0xFFD14343), onError = Color.White,
+    errorContainer = Color(0xFFFDF0DE), onErrorContainer = Color(0xFFD14343),
+    scrim = Color.Black.copy(alpha = 0.4f), surfaceTint = Color.Transparent,
+)
+
 @Composable
 fun AuraUITheme(
     // Dark mode was removed as a user-facing app setting — every app surface is
@@ -141,9 +161,9 @@ fun AuraUITheme(
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val useDarkTheme = true // Black minimal glass is the app theme (approved preview)
+    val useDarkTheme = false // Ink Paper everywhere
 
-    val colorScheme = AppleDarkColorScheme
+    val colorScheme = InkPaperColorScheme
 
     val view = LocalView.current
     if (!view.isInEditMode) {
