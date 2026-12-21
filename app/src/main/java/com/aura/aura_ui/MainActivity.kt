@@ -52,7 +52,6 @@ import com.aura.aura_ui.presentation.permissions.PermissionRegistry
 import com.aura.aura_ui.presentation.permissions.PermissionRequestStore
 import com.aura.aura_ui.presentation.permissions.isPermanentlyDenied
 import com.aura.aura_ui.presentation.screens.*
-import com.aura.aura_ui.presentation.screens.onboarding.OnboardingScreen
 import com.aura.aura_ui.services.WakeWordListeningService
 import com.aura.aura_ui.ui.theme.*
 import dagger.hilt.android.AndroidEntryPoint
@@ -357,10 +356,15 @@ class MainActivity : FragmentActivity() {
         // explicitly, so they open it directly instead of onboarding/Home.
         if (handleShortcut(intent)) return
 
-        // First launch: onboarding wizard (welcome → disclosure → core permissions).
+        // Ink Paper onboarding is the only first-launch flow: the shell opens
+        // on the standalone "Enable Sora Access" permission screen, then Home.
+        // The old wizard is removed from launch routing entirely.
         if (!OnboardingPreferences.isOnboardingCompleted()) {
-            showOnboarding()
-            return
+            runCatching {
+                getSharedPreferences("aura_onboarding", MODE_PRIVATE).edit().remove("step").apply()
+            }
+            OnboardingPreferences.completeOnboarding()
+            com.aura.aura_ui.services.DeferredServiceStarter.schedule(this)
         }
 
         // Home-first entry: land on Home without firing a permission dialog.
@@ -371,30 +375,6 @@ class MainActivity : FragmentActivity() {
         showAppShell()
     }
 
-    /** First-launch onboarding; hands off to the app shell when completed. */
-    private fun showOnboarding() {
-        enableEdgeToEdge()
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        setContent {
-            AuraUITheme {
-                OnboardingScreen(
-                    onDone = {
-                        runCatching {
-                            getSharedPreferences("aura_onboarding", MODE_PRIVATE)
-                                .edit().remove("step").apply()
-                        }
-                        OnboardingPreferences.completeOnboarding()
-                        showAppShell()
-                        // Onboarding held the services back (see onCreate);
-                        // now that it's done, start them staggered behind
-                        // the Home transition.
-                        com.aura.aura_ui.services.DeferredServiceStarter.schedule(this@MainActivity)
-                    },
-                )
-            }
-        }
-    }
-    
     /**
      * Handle wake word unlock request when device is locked.
      * Shows activity on lock screen and requests unlock.
