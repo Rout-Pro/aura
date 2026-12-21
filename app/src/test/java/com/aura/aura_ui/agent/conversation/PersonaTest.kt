@@ -14,6 +14,24 @@ class PersonaTest {
         assertTrue(anonymous.contains(Persona.SENTINEL))
     }
 
+    @Test fun `emotional Hinglish core is present with crisis and honesty rules`() {
+        assertTrue(anonymous.contains("Emotional companion core"))
+        assertTrue(anonymous.contains("main karti hoon"))
+        assertTrue(anonymous.contains("Emotion engine"))
+        assertTrue(anonymous.contains("at most two self-started messages a day"))
+        assertTrue(anonymous.contains("Tele-MANAS"))
+        assertTrue(anonymous.contains("14416"))
+        assertTrue(anonymous.contains("one-one-two (112)"))
+        assertTrue(anonymous.contains("main AI hoon"))
+        assertTrue(Persona.text(ownerName = "Gyan").contains("talking with Gyan"))
+    }
+
+    @Test fun `ruby khas romantic stays tasteful`() {
+        val gf = Persona.modeInstruction(PersonaMode.FEMALE, style = PersonaStyle.GF)
+        assertTrue(gf.contains("Khas romantic depth"))
+        assertTrue(gf.contains("kabhi explicit nahi"))
+    }
+
     // ── speech mirroring (spec 2026-07-28) ───────────────────────────────────
 
     /**
