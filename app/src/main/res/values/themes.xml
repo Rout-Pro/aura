@@ -13,7 +13,7 @@
          the window is opaque now: correct dirty-region clearing, no
          full-screen alpha compositing, smoother scroll. -->
     <style name="Theme.Aura.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#000000</item>
+        <item name="windowSplashScreenBackground">#F7F4EC</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
         <item name="windowSplashScreenAnimationDuration">400</item>
         <item name="postSplashScreenTheme">@style/Theme.Aura.Main</item>
@@ -24,7 +24,7 @@
          are the canvas colour, never transparent. -->
     <style name="Theme.Aura.Main" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowIsTranslucent">false</item>
-        <item name="android:windowBackground">#05070D</item>
+        <item name="android:windowBackground">#F7F4EC</item>
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowIsFloating">false</item>
