@@ -283,9 +283,9 @@ private val tabRoutes: Set<String?> = setOf(
 // Sora preview dock: Chat · Projects · Code · Artifacts (single dark glass pill look).
 private val bottomTabs = listOf(
     BottomTab(AuraRoutes.HOME, "Chat", Icons.Outlined.Forum, Icons.Filled.Forum),
-    BottomTab(AuraRoutes.SORA_PROJECTS, "Projects", Icons.Outlined.Inventory2, Icons.Filled.Inventory2),
-    BottomTab(AuraRoutes.SORA_CODE, "Code", Icons.Outlined.Code, Icons.Filled.Code),
-    BottomTab(AuraRoutes.SORA_ARTIFACTS, "Artifacts", Icons.Outlined.Layers, Icons.Filled.Layers),
+    BottomTab(AuraRoutes.SORA_PROJECTS, "Voice", Icons.Outlined.GraphicEq, Icons.Filled.GraphicEq),
+    BottomTab(AuraRoutes.SORA_CODE, "Tools", Icons.Outlined.Build, Icons.Filled.Build),
+    BottomTab(AuraRoutes.SORA_ARTIFACTS, "Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
 /** Dock order index for a route (subpages count as their parent tab),
@@ -487,7 +487,7 @@ fun AuraAppShell(
                     onOpenSettings = { onSelectTab(AuraRoutes.SETTINGS) },
                     onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
                     onOpenRoute = { route -> navController.navigate(route) },
-                    initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.PROJECTS,
+                    initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.VOICE,
                 )
             }
             composable(AuraRoutes.SORA_CODE) {
@@ -496,7 +496,7 @@ fun AuraAppShell(
                     onOpenSettings = { onSelectTab(AuraRoutes.SETTINGS) },
                     onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
                     onOpenRoute = { route -> navController.navigate(route) },
-                    initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.CODE,
+                    initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.TOOLS,
                 )
             }
             composable(AuraRoutes.SORA_ARTIFACTS) {
@@ -505,7 +505,7 @@ fun AuraAppShell(
                     onOpenSettings = { onSelectTab(AuraRoutes.SETTINGS) },
                     onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
                     onOpenRoute = { route -> navController.navigate(route) },
-                    initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.ARTIFACTS,
+                    initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.SETTINGS,
                 )
             }
             composable(AuraRoutes.CHAT_HUB) {
@@ -1188,7 +1188,7 @@ private fun DockIsland(
         shadowElevation = 0.dp,
         modifier = modifier
             .height(DockGeometry.Height)
-            .dockTintedGlass(islandShape, backdrop, backdropOrigin),
+            .background(Color(0xFFFFFFFF), islandShape).border(2.dp, Color(0xFF151513), islandShape),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Box(
@@ -1343,7 +1343,7 @@ private fun CapsuleTabItem(
     val haptic = rememberHapticFeedback()
     val tint by animateColorAsState(
         // Clear Ice: dark slate on ice, pale on the deep selected capsule.
-        targetValue = if (selected) Color.White else Color(0xFFCFC9C2),
+        targetValue = if (selected) Color(0xFFF7F4EC) else Color(0xFF151513),
         animationSpec = tween(200),
         label = "tabTint",
     )
@@ -1363,10 +1363,10 @@ private fun CapsuleTabItem(
             .clip(CircleShape)
             // Selected capsule: solid deep ice-navy #17333F (preview
             // --sel-bg), fluidly sliding/expanding with the flex spring.
-            .background(Color.White.copy(alpha = 0.16f * highlightAlpha))
+            .background(Color(0xFF151513).copy(alpha = highlightAlpha))
             .border(
                 1.dp,
-                Color.White.copy(alpha = 0.25f * highlightAlpha),
+                Color(0xFF151513).copy(alpha = highlightAlpha),
                 CircleShape,
             )
             .clickable(
