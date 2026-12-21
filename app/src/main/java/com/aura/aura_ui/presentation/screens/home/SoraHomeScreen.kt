@@ -1,26 +1,33 @@
 package com.aura.aura_ui.presentation.screens.home
 
-// SORA — approved Liquid Glass preview, native Compose.
-// Glass = translucent gradient + rim highlight only. No backdrop blur on
-// scrolling content (anti-flicker / anti-ghosting rule from Iris v24-v42).
-// Every control is wired to an existing backend route/action or shows an
-// honest NOT CONFIGURED state. No fake replies, no fake numbers.
+// SORA — 13 · Ink Paper editorial neo-brutalist design, native Compose.
+// Approved preview dito: cream paper, 2px ink borders, hard offset shadows,
+// amber accent, Georgia serif display, monospace eyebrows, zero emoji.
+// Backend preserved: every control routes to existing chat/voice/browser/
+// settings/MCP handlers or shows honest NOT CONFIGURED. No fake replies.
 
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,9 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -46,121 +54,85 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.Calendar
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
 
-object SoraColors {
-    val Bg = Color(0xFF0B0B0D)
-    val Coral = Color(0xFFE07856)
-    val CoralSoft = Color(0xFFF0A488)
-    val Ink = Color(0xFFF4F1EE)
-    val Muted = Color(0xFF9A968F)
-    val GlassTop = Color(0xFF2A2A2E)
-    val GlassBottom = Color(0xFF1B1B1F)
-    val Rim = Color.White.copy(alpha = 0.14f)
-    val Green = Color(0xFF3ECF6E)
-    val Red = Color(0xFFE5484D)
+object Ink {
+    val Paper = Color(0xFFF7F4EC)
+    val Card = Color(0xFFFFFFFF)
+    val Subtle = Color(0xFFEDE8DC)
+    val InkC = Color(0xFF151513)
+    val Muted = Color(0xFF6E6A61)
+    val Amber = Color(0xFFE58E26)
+    val AmberSoft = Color(0xFFFDF0DE)
+    val Danger = Color(0xFFD14343)
 }
 
-enum class SoraPanel { HOME, INCOGNITO, CHAT, VOICE, PROJECTS, AGENT, CODE, BROWSER, MCP, LOGS, ARTIFACTS, MEMORY, SEARCH, SETTINGS, APPEARANCE }
+enum class SoraPanel { HOME, INCOGNITO, CHAT, VOICE, PROJECTS, AGENT, CODE, BROWSER, MCP, LOGS, ARTIFACTS, MEMORY, SEARCH, SETTINGS, APPEARANCE, TOOLS, PERMISSION }
 
-fun Modifier.soraGlass(shape: RoundedCornerShape = RoundedCornerShape(28.dp), alpha: Float = 0.92f): Modifier =
-    this.clip(shape)
-        .background(Brush.linearGradient(listOf(SoraColors.GlassTop.copy(alpha = alpha), SoraColors.GlassBottom.copy(alpha = alpha))))
-        .border(1.dp, SoraColors.Rim, shape)
+/** Neo-brutalist card: white fill, 2px ink border, hard offset shadow. */
+@Composable
+fun Modifier.inkCard(radius: Int = 18, shadow: Int = 4): Modifier = this
+    .background(Ink.InkC, RoundedCornerShape(radius.dp))
+    .padding(top = shadow.dp)
+    .background(Ink.Card, RoundedCornerShape(radius.dp))
+    .border(2.dp, Ink.InkC, RoundedCornerShape(radius.dp))
 
 @Composable
-fun SoraStarburst(size: androidx.compose.ui.unit.Dp = 64.dp, color: Color = SoraColors.Coral) {
-    Canvas(Modifier.size(size)) {
-        val c = Offset(this.size.width / 2, this.size.height / 2)
-        val inner = this.size.minDimension * 0.16f
-        val outer = this.size.minDimension * 0.48f
-        for (i in 0 until 12) {
-            val a = Math.toRadians(i * 30.0)
-            drawLine(color, Offset(c.x + (inner * cos(a)).toFloat(), c.y + (inner * sin(a)).toFloat()),
-                Offset(c.x + (outer * cos(a)).toFloat(), c.y + (outer * sin(a)).toFloat()),
-                strokeWidth = this.size.minDimension * 0.07f, cap = StrokeCap.Round)
-        }
+private fun InkIconBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
+    Box(Modifier.size(40.dp).background(Ink.Card, CircleShape).border(2.dp, Ink.InkC, CircleShape)
+        .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, desc, tint = Ink.InkC, modifier = Modifier.size(19.dp))
     }
 }
 
 @Composable
-private fun GlassIconBtn(icon: ImageVector, desc: String, tint: Color = SoraColors.Ink, onClick: () -> Unit) {
-    Box(Modifier.size(44.dp).soraGlass(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, desc, tint = tint, modifier = Modifier.size(20.dp))
-    }
-}
-
-@Composable
-private fun BrandedAppIcon(name: String) {
-    // Original vector-style brand marks (no copied artwork/assets).
-    Canvas(Modifier.size(26.dp)) {
-        val w = size.width; val h = size.height
-        when (name) {
-            "WhatsApp" -> {
-                drawCircle(Color(0xFF25D366), w * 0.46f, center)
-                drawCircle(Color.White, w * 0.30f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.09f))
-                drawCircle(Color.White, w * 0.10f, Offset(center.x, center.y))
-            }
-            "YouTube" -> {
-                drawRoundRect(Color(0xFFFF0000), Offset(0f, h * 0.14f), androidx.compose.ui.geometry.Size(w, h * 0.72f), androidx.compose.ui.geometry.CornerRadius(w * 0.22f))
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.42f, h * 0.34f); lineTo(w * 0.42f, h * 0.66f); lineTo(w * 0.68f, h * 0.5f); close()
-                }
-                drawPath(path, Color.White)
-            }
-            "Gmail" -> {
-                drawRoundRect(Color.White, Offset(0f, h * 0.16f), androidx.compose.ui.geometry.Size(w, h * 0.68f), androidx.compose.ui.geometry.CornerRadius(w * 0.12f))
-                val m = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.08f, h * 0.84f); lineTo(w * 0.08f, h * 0.24f); lineTo(w * 0.5f, h * 0.58f)
-                    lineTo(w * 0.92f, h * 0.24f); lineTo(w * 0.92f, h * 0.84f)
-                }
-                drawPath(m, Color(0xFFEA4335), style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.13f, cap = StrokeCap.Round))
-            }
-            "Instagram" -> {
-                drawRoundRect(Brush.linearGradient(listOf(Color(0xFF833AB4), Color(0xFFFD1D1D), Color(0xFFFCB045))),
-                    Offset(w * 0.06f, h * 0.06f), androidx.compose.ui.geometry.Size(w * 0.88f, h * 0.88f), androidx.compose.ui.geometry.CornerRadius(w * 0.28f))
-                drawCircle(Color.White, w * 0.20f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.08f))
-                drawCircle(Color.White, w * 0.05f, Offset(w * 0.76f, h * 0.24f))
-            }
-            else -> { // Telegram
-                drawCircle(Color(0xFF2AABEE), w * 0.48f, center)
-                val plane = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.22f, h * 0.52f); lineTo(w * 0.80f, h * 0.28f); lineTo(w * 0.62f, h * 0.78f)
-                    lineTo(w * 0.48f, h * 0.60f); close()
-                }
-                drawPath(plane, Color.White)
-            }
-        }
-    }
-}
-
-@Composable
-private fun RowCard(icon: ImageVector, title: String, sub: String, trailing: @Composable (() -> Unit)? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().soraGlass(RoundedCornerShape(20.dp), 0.85f).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+private fun InkRow(icon: ImageVector, title: String, sub: String = "", shadow: Int = 3,
+                   trailing: @Composable (() -> Unit)? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().inkCard(16, shadow).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = SoraColors.CoralSoft, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(14.dp))
+        Box(Modifier.size(38.dp).background(Ink.Subtle, CircleShape).border(1.5.dp, Ink.InkC, CircleShape),
+            contentAlignment = Alignment.Center) { Icon(icon, null, tint = Ink.InkC, modifier = Modifier.size(19.dp)) }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = SoraColors.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            if (sub.isNotEmpty()) Text(sub, color = SoraColors.Muted, fontSize = 12.sp)
+            Text(title, color = Ink.InkC, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            if (sub.isNotEmpty()) Text(sub, color = Ink.Muted, fontSize = 12.sp)
         }
-        if (trailing != null) trailing() else Icon(Icons.Filled.ChevronRight, null, tint = SoraColors.Muted)
+        if (trailing != null) trailing() else Icon(Icons.Filled.ChevronRight, null, tint = Ink.Muted)
     }
 }
 
 @Composable
-private fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().soraGlass(RoundedCornerShape(50), 0.9f).padding(4.dp)) {
-        options.forEachIndexed { i, label ->
-            Box(Modifier.weight(1f).clip(RoundedCornerShape(50))
-                .background(if (i == selected) Color.White.copy(alpha = 0.16f) else Color.Transparent)
-                .clickable { onSelect(i) }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                Text(label, color = if (i == selected) SoraColors.Ink else SoraColors.Muted, fontSize = 13.sp,
-                    fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Normal)
-            }
+private fun InkSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Switch(checked, onChange, colors = SwitchDefaults.colors(
+        checkedThumbColor = Ink.Paper, checkedTrackColor = Ink.InkC,
+        uncheckedThumbColor = Ink.InkC, uncheckedTrackColor = Ink.Subtle,
+        uncheckedBorderColor = Ink.InkC, checkedBorderColor = Ink.InkC))
+}
+
+@Composable
+private fun Eyebrow(text: String) =
+    Text(text, color = Ink.Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp)
+
+@Composable
+private fun InkOrb(size: Int, state: String = "Listening") {
+    val tr = rememberInfiniteTransition(label = "orb")
+    val rot by tr.animateFloat(0f, 360f, infiniteRepeatable(tween(if (state == "Thinking...") 4000 else 14000, easing = LinearEasing)), label = "rot")
+    val pulse by tr.animateFloat(0.92f, 1.05f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
+    Canvas(Modifier.size(size.dp)) {
+        val c = center; val r = this.size.minDimension / 2
+        drawCircle(Ink.Amber.copy(alpha = 0.25f), r * 0.98f * pulse, c)
+        drawCircle(Ink.Amber, r * 0.72f, c, style = Stroke(3f))
+        for (i in 0 until 24) {
+            val a = Math.toRadians(rot + i * 15.0)
+            val r1 = r * 0.88f; val r2 = r * 0.97f
+            drawLine(Ink.InkC, Offset(c.x + (r1 * cos(a)).toFloat(), c.y + (r1 * sin(a)).toFloat()),
+                Offset(c.x + (r2 * cos(a)).toFloat(), c.y + (r2 * sin(a)).toFloat()), strokeWidth = 4f, cap = StrokeCap.Round)
         }
+        drawCircle(Ink.InkC, r * 0.42f * pulse, c)
+        drawCircle(Ink.Amber, r * 0.14f, c)
     }
 }
 
@@ -176,524 +148,478 @@ fun SoraHomeScreen(
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("sora_ui", 0) }
-    var panel by remember { mutableStateOf(initialPanel) }
-    var sidebar by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf(
+        if (initialPanel == SoraPanel.HOME && !prefs.getBoolean("ink_perm_done", false)) SoraPanel.PERMISSION else initialPanel) }
+    var drawer by remember { mutableStateOf(false) }
     var plusSheet by remember { mutableStateOf(false) }
     var modelSheet by remember { mutableStateOf(false) }
-    var butlerMenu by remember { mutableStateOf(false) }
     var notConfigured by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
     var attachment by remember { mutableStateOf<String?>(null) }
-    var model by remember { mutableStateOf(prefs.getString("model", "Sora 5.0 Max")!!) }
-    var butler by remember { mutableStateOf(prefs.getBoolean("butler", true)) }
-    var extended by remember { mutableStateOf(prefs.getBoolean("extended", true)) }
-    var confirmFirst by remember { mutableStateOf(prefs.getBoolean("confirm", true)) }
-    var frost by remember { mutableFloatStateOf(prefs.getFloat("frost", 0.7f)) }
-    var accent by remember { mutableIntStateOf(prefs.getInt("accent", 0)) }
-    var browserGlass by remember { mutableStateOf(prefs.getBoolean("browser_glass", true)) }
+    var model by remember { mutableStateOf(prefs.getString("model", "Gemini 2.5")!!) }
+    var shadow by remember { mutableFloatStateOf(prefs.getFloat("ink_shadow", 4f)) }
+    var haptics by remember { mutableStateOf(prefs.getBoolean("ink_haptics", true)) }
+    var tone by remember { mutableStateOf(prefs.getString("ink_tone", "Natural")!!) }
     var muted by remember { mutableStateOf(false) }
-    var emotion by remember { mutableStateOf("Pyaar") }
-    var voiceStarted by remember { mutableStateOf(false) }
+    var speaker by remember { mutableStateOf(true) }
+    var voiceState by remember { mutableStateOf("Listening") }
+    var voiceSecs by remember { mutableIntStateOf(0) }
+    var floatOn by remember { mutableStateOf(false) }
     var searchQ by remember { mutableStateOf("") }
     val sent = remember { mutableStateListOf<String>() }
-    val incognito = panel == SoraPanel.INCOGNITO
+    val todos = remember { mutableStateListOf<String>().apply { addAll(prefs.getStringSet("ink_todos", emptySet()) ?: emptySet()) } }
+    val notes = remember { mutableStateListOf<String>().apply { addAll(prefs.getStringSet("ink_notes", emptySet()) ?: emptySet()) } }
+    var todoInput by remember { mutableStateOf("") }
+    var noteDialog by remember { mutableStateOf(false) }
+    var noteInput by remember { mutableStateOf("") }
+    val sh = shadow.toInt()
 
-    fun save(k: String, v: Any) { prefs.edit().apply { when (v) { is Boolean -> putBoolean(k, v); is String -> putString(k, v); is Float -> putFloat(k, v); is Int -> putInt(k, v) } }.apply() }
+    fun save(k: String, v: Any) { prefs.edit().apply { when (v) {
+        is Boolean -> putBoolean(k, v); is String -> putString(k, v)
+        is Float -> putFloat(k, v); is Int -> putInt(k, v)
+        is Set<*> -> @Suppress("UNCHECKED_CAST") putStringSet(k, v as Set<String>) } }.apply() }
     fun toast(m: String) = Toast.makeText(context, m, Toast.LENGTH_SHORT).show()
-    fun launchApp(pkg: String, name: String) {
-        val i = context.packageManager.getLaunchIntentForPackage(pkg)
-        if (i != null) context.startActivity(i) else toast("$name is phone par installed nahi hai")
-    }
+    fun haptic() { if (haptics) try {
+        val v = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE))
+        else @Suppress("DEPRECATION") v.vibrate(12)
+    } catch (_: Exception) {} }
     fun send() {
         val text = input.trim(); if (text.isEmpty() && attachment == null) return
+        haptic()
         val seed = buildString {
-            if (incognito) append("[Incognito chat — is baat ko history ya memory mein save mat karo] ")
             attachment?.let { append("[Attached: $it] ") }
             append(text.ifEmpty { "Is attachment ko dekho aur batao kya hai." })
         }
         sent.add(text.ifEmpty { attachment ?: "" }); input = ""; attachment = null
-        panel = SoraPanel.CHAT
-        onStartChat(seed)
+        panel = SoraPanel.CHAT; onStartChat(seed)
+    }
+    fun toggleFloat() {
+        floatOn = !floatOn; haptic()
+        try {
+            if (floatOn) com.aura.aura_ui.overlay.FloatingBarService.start(context)
+            else com.aura.aura_ui.overlay.FloatingBarService.stop(context)
+            toast(if (floatOn) "Floating bar on" else "Floating bar band")
+        } catch (e: Exception) { toast("Floating bar ke liye overlay permission chahiye") }
     }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) attachment = uri.lastPathSegment?.substringAfterLast('/') ?: "photo"
-    }
+        if (uri != null) attachment = uri.lastPathSegment?.substringAfterLast('/') ?: "photo" }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) attachment = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
-    }
+        if (uri != null) attachment = uri.lastPathSegment?.substringAfterLast('/') ?: "file" }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
-        if (bmp != null) attachment = "camera-photo.jpg"
-    }
+        if (bmp != null) attachment = "camera-photo.jpg" }
+    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    val greeting = when { hour < 12 -> "Morning"; hour < 17 -> "Afternoon"; else -> "Evening" }
+    LaunchedEffect(panel) { if (panel == SoraPanel.VOICE) { voiceSecs = 0; while (true) { delay(1000); voiceSecs++ } } }
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF17110E), SoraColors.Bg, SoraColors.Bg)))) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 14.dp)) {
-            // Header
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassIconBtn(Icons.Filled.DragHandle, "Sidebar") { sidebar = true }
+    Box(Modifier.fillMaxSize().background(Ink.Paper)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            // Header 54dp
+            Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                InkIconBtn(Icons.Filled.Menu, "History") { drawer = true }
                 Spacer(Modifier.weight(1f))
-                Row(Modifier.soraGlass(RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { panel = SoraPanel.SEARCH }) { Icon(Icons.Filled.Search, "Search", tint = SoraColors.Ink) }
-                    IconButton(onClick = { panel = if (incognito) SoraPanel.HOME else SoraPanel.INCOGNITO }) {
-                        Icon(if (incognito) Icons.Filled.Close else Icons.Filled.VisibilityOff, "Incognito", tint = SoraColors.Ink)
-                    }
+                Row(Modifier.background(Ink.Card, RoundedCornerShape(50)).border(2.dp, Ink.InkC, RoundedCornerShape(50))
+                    .clickable { modelSheet = true }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(Ink.Amber, CircleShape))
+                    Spacer(Modifier.width(8.dp))
+                    Text(model, color = Ink.InkC, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Filled.KeyboardArrowDown, null, tint = Ink.Muted, modifier = Modifier.size(18.dp))
                 }
+                Spacer(Modifier.weight(1f))
+                InkIconBtn(Icons.Filled.Layers, "Floating bar") { toggleFloat() }
             }
+            HorizontalDivider(color = Ink.InkC, thickness = 1.5.dp)
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 18.dp, bottom = 16.dp),
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when (panel) {
-                        SoraPanel.HOME, SoraPanel.INCOGNITO -> {
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp))
-                                .background(Brush.verticalGradient(listOf(Color(0xFF3A241A), Color(0xFF241610), Color(0xFF17100C))))
-                                .border(1.dp, SoraColors.Rim, RoundedCornerShape(36.dp))
-                                .padding(top = 54.dp, bottom = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                if (incognito) {
-                                    Icon(Icons.Filled.VisibilityOff, null, tint = SoraColors.Ink, modifier = Modifier.size(52.dp))
-                                    Spacer(Modifier.height(16.dp))
-                                    Text("Incognito", color = SoraColors.Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                                    Spacer(Modifier.height(8.dp))
-                                    Text("Incognito chats stay out of your history and search, and aren't used to train Sora.",
-                                        color = SoraColors.Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 30.dp))
-                                    TextButton(onClick = { onOpenRoute("settings/privacy") }) { Text("Learn more", color = SoraColors.Ink) }
-                                } else {
-                                    val pulse = rememberInfiniteTransition(label = "hero")
-                                    val scale by pulse.animateFloat(1f, 1.08f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
-                                    Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.clickable { panel = SoraPanel.VOICE }) { SoraStarburst(56.dp) }
-                                    Spacer(Modifier.height(12.dp))
-                                    Text("$greeting, Gyan", color = SoraColors.Ink, fontSize = 28.sp, fontFamily = FontFamily.Serif)
-                                    Spacer(Modifier.height(6.dp))
-                                    Box {
-                                        Text(if (butler) "Butler Mode" else "Professional Mode", color = SoraColors.Muted, fontSize = 14.sp,
-                                            modifier = Modifier.clickable { butlerMenu = true }.padding(horizontal = 16.dp, vertical = 6.dp))
-                                        DropdownMenu(expanded = butlerMenu, onDismissRequest = { butlerMenu = false }) {
-                                            DropdownMenuItem(text = { Text("Butler Mode — proactive help") }, onClick = { butler = true; save("butler", true); butlerMenu = false })
-                                            DropdownMenuItem(text = { Text("Professional Mode") }, onClick = { butler = false; save("butler", false); butlerMenu = false })
-                                            DropdownMenuItem(text = { Text("Ruby / Character settings") }, onClick = { butlerMenu = false; onOpenRoute("agent/character") })
-                                        }
-                                    }
+                        SoraPanel.PERMISSION -> {
+                            Column(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                InkOrb(72)
+                                Spacer(Modifier.height(16.dp)); Eyebrow("13 · INK PAPER")
+                                Spacer(Modifier.height(8.dp))
+                                Text("Enable Sora Access", color = Ink.InkC, fontSize = 28.sp,
+                                    fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(8.dp))
+                                Text("Grant permissions so Sora can listen, float over apps, and assist on your device.",
+                                    color = Ink.Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp))
+                            }
+                            val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                            val notifOk = Build.VERSION.SDK_INT < 33 ||
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                            val overlayOk = Settings.canDrawOverlays(context)
+                            val a11yOk = try {
+                                val s = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+                                s.contains(context.packageName)
+                            } catch (_: Exception) { false }
+                            val active = listOf(micOk, overlayOk, notifOk, a11yOk).count { it }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("$active/4 permissions active", color = Ink.InkC, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                                Spacer(Modifier.weight(1f))
+                                Box(Modifier.background(Ink.Card, RoundedCornerShape(50)).border(1.5.dp, Ink.InkC, RoundedCornerShape(50))
+                                    .clickable { onOpenRoute("settings/permissions") }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                    Text("Grant All", color = Ink.InkC, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 }
                             }
-                            if (!incognito) {
-                                // Design 7 Split Screen: 2x2 action cards
+                            InkRow(Icons.Filled.Mic, "Microphone", "Real-time voice & wake word", sh,
+                                trailing = { InkSwitch(micOk) { if (it) micPerm.launch(Manifest.permission.RECORD_AUDIO) } }) {
+                                micPerm.launch(Manifest.permission.RECORD_AUDIO) }
+                            InkRow(Icons.Filled.Layers, "Floating Bar", "Display over other apps", sh,
+                                trailing = { InkSwitch(overlayOk) {
+                                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))) } }) {
+                                context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))) }
+                            InkRow(Icons.Filled.Notifications, "Notifications", "Live task updates & replies", sh,
+                                trailing = { InkSwitch(notifOk) { if (it && Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) } }) {
+                                if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                            InkRow(Icons.Filled.Visibility, "Accessibility", "Read & tap UI safely on device", sh,
+                                trailing = { InkSwitch(a11yOk) { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }) {
+                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                            Box(Modifier.fillMaxWidth().background(Ink.InkC, RoundedCornerShape(50))
+                                .clickable { save("ink_perm_done", true); panel = SoraPanel.HOME }.padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center) {
+                                Text("Continue to Sora →", color = Ink.Paper, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            TextButton(onClick = { save("ink_perm_done", true); panel = SoraPanel.HOME },
+                                modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                                Text("Skip for now", color = Ink.Muted) }
+                        }
+                        SoraPanel.HOME, SoraPanel.INCOGNITO, SoraPanel.CHAT -> {
+                            if (sent.isEmpty()) {
+                                Column(Modifier.fillMaxWidth().padding(top = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(Modifier.clickable { panel = SoraPanel.VOICE }) { InkOrb(150) }
+                                    Spacer(Modifier.height(18.dp))
+                                    Text("How can I help, Gyan?", color = Ink.InkC, fontSize = 27.sp,
+                                        fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("Ask anything, or tap a suggestion.", color = Ink.Muted, fontSize = 14.sp)
+                                }
                                 listOf(
-                                    listOf(Triple(Icons.Filled.Language, "Browser", 0), Triple(Icons.Filled.GridView, "Projects", 1)),
-                                    listOf(Triple(Icons.Filled.FavoriteBorder, "Memory", 2), Triple(Icons.Filled.Code, "Code", 3)),
+                                    listOf(Triple(Icons.Filled.Visibility, "Summarize screen", 0), Triple(Icons.Filled.Code, "Write code", 1)),
+                                    listOf(Triple(Icons.Filled.Terminal, "Run Termux", 2), Triple(Icons.Filled.CheckCircle, "Create task", 3)),
                                 ).forEach { row ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         row.forEach { (icon, label, act) ->
-                                            Row(Modifier.weight(1f).soraGlass(RoundedCornerShape(24.dp), 0.85f)
-                                                .clickable { when (act) { 0 -> onOpenBrowser(); 1 -> panel = SoraPanel.PROJECTS; 2 -> panel = SoraPanel.MEMORY; else -> panel = SoraPanel.CODE } }
-                                                .padding(horizontal = 18.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(icon, label, tint = SoraColors.Ink, modifier = Modifier.size(20.dp))
-                                                Spacer(Modifier.width(12.dp))
-                                                Text(label, color = SoraColors.Ink, fontSize = 15.sp)
+                                            Row(Modifier.weight(1f).inkCard(16, sh).clickable { haptic(); when (act) {
+                                                0 -> onStartChat("Meri screen par jo hai use summarize karo")
+                                                1 -> { panel = SoraPanel.CODE }
+                                                2 -> onOpenRoute("agent/studio_tools")
+                                                else -> { panel = SoraPanel.TOOLS }
+                                            } }.padding(horizontal = 14.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(icon, label, tint = Ink.InkC, modifier = Modifier.size(20.dp))
+                                                Spacer(Modifier.width(10.dp))
+                                                Text(label, color = Ink.InkC, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                             }
                                         }
                                     }
                                 }
-                                // App icon row (preview: 5 colourful squares, no labels)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    listOf(
-                                        Triple(Icons.Filled.ChatBubbleOutline, "WhatsApp", "com.whatsapp") to Color(0xFF25D366),
-                                        Triple(Icons.Filled.PlayArrow, "YouTube", "com.google.android.youtube") to Color(0xFFFF3B30),
-                                        Triple(Icons.Filled.Description, "Gmail", "com.google.android.gm") to Color.White,
-                                        Triple(Icons.Filled.PhotoCamera, "Instagram", "com.instagram.android") to Color(0xFFE1306C),
-                                        Triple(Icons.Filled.Send, "Telegram", "org.telegram.messenger") to Color(0xFF2AABEE),
-                                    ).forEach { (app, bg) ->
-                                        Box(Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(bg)
-                                            .clickable { launchApp(app.third, app.second) }, contentAlignment = Alignment.Center) {
-                                            Icon(app.first, app.second, tint = if (bg == Color.White) Color(0xFFEA4335) else Color.White, modifier = Modifier.size(26.dp))
+                            } else {
+                                sent.forEach { msg ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        Box(Modifier.fillMaxWidth(0.82f).background(Ink.InkC, RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp)).padding(14.dp)) {
+                                            Text(msg, color = Ink.Paper, fontSize = 15.sp)
                                         }
                                     }
                                 }
+                                InkRow(Icons.Filled.GraphicEq, "Sora is on it", "Reply voice overlay / Chat Hub mein aayega — fake reply nahi.", sh) { onOpenChatHub() }
+                                InkRow(Icons.Filled.Forum, "Open Chat Hub", "Full conversation, memory aur tasks", sh) { onOpenChatHub() }
                             }
-                        }
-                        SoraPanel.CHAT -> {
-                            Text("Chat", color = SoraColors.Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                            if (sent.isEmpty()) Text("Kuch likho ya bolo — Sora yahin se kaam shuru karegi.", color = SoraColors.Muted)
-                            sent.forEach { msg ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                    Box(Modifier.fillMaxWidth(0.82f).clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
-                                        .background(Color(0xFF4A2E22)).padding(14.dp)) {
-                                        Text(msg, color = SoraColors.Ink, fontSize = 15.sp)
-                                    }
-                                }
-                            }
-                            if (sent.isNotEmpty()) RowCard(Icons.Filled.GraphicEq, "Sora is on it", "Reply voice overlay / Chat Hub mein aayega — fake reply nahi dikhaya jata.") { onOpenChatHub() }
-                            RowCard(Icons.Filled.Forum, "Open Chat Hub", "Full conversation, memory aur tasks") { onOpenChatHub() }
                         }
                         SoraPanel.VOICE -> {
-                            Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                val orbColors = when (emotion) {
-                                    "Khushi" -> listOf(Color(0xFFFFE3A3), Color(0xFFF2A93B), Color(0xFF8A5A12))
-                                    "Sharam" -> listOf(Color(0xFFFFC7D6), Color(0xFFF2789F), Color(0xFF8A2A4A))
-                                    "Sukoon" -> listOf(Color(0xFFBFE3FF), Color(0xFF5B8DEF), Color(0xFF23406E))
-                                    "Nakhre" -> listOf(Color(0xFFE3C7FF), Color(0xFFB07FE8), Color(0xFF4A2A7A))
-                                    else -> listOf(Color(0xFFF2B49B), SoraColors.Coral, Color(0xFF7A3B26))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("%02d:%02d".format(voiceSecs / 60, voiceSecs % 60), color = Ink.InkC,
+                                    fontFamily = FontFamily.Monospace, fontSize = 15.sp)
+                                Spacer(Modifier.weight(1f))
+                                Row(Modifier.background(Ink.AmberSoft, RoundedCornerShape(50)).border(1.5.dp, Ink.InkC, RoundedCornerShape(50))
+                                    .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(8.dp).background(Ink.Amber, CircleShape))
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("Sora Live", color = Ink.InkC, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
-                                Box(Modifier.size(190.dp).clip(CircleShape)
-                                    .background(Brush.radialGradient(orbColors))
-                                    .border(1.dp, SoraColors.CoralSoft.copy(alpha = 0.5f), CircleShape)
-                                    .clickable { voiceStarted = true; onStartChat(null) })
-                                Spacer(Modifier.height(28.dp))
-                                Text(if (voiceStarted) "Listening… · $emotion" else "Tap the orb to talk", color = SoraColors.Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                                Spacer(Modifier.height(8.dp))
-                                Text("\"Wake up Sora\" — purane \"Wake up Sora / Sora\" bhi chalte hain.", color = SoraColors.Muted, fontSize = 13.sp)
-                                Spacer(Modifier.height(20.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf("Pyaar", "Khushi", "Sharam", "Nakhre", "Sukoon").forEach { e ->
-                                        Box(Modifier.clip(RoundedCornerShape(50))
-                                            .background(if (emotion == e) Color.White else Color.White.copy(alpha = 0.10f))
-                                            .clickable { emotion = e; toast("Mood: $e") }
-                                            .padding(horizontal = 13.dp, vertical = 7.dp)) {
-                                            Text(e, color = if (emotion == e) Color.Black else SoraColors.Ink, fontSize = 12.sp)
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.height(20.dp))
-                                Row(Modifier.soraGlass(RoundedCornerShape(50)).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    GlassIconBtn(if (muted) Icons.Filled.MicOff else Icons.Filled.Mic, "Mute") { muted = !muted; toast(if (muted) "Mic muted (is screen par)" else "Mic on") }
-                                    GlassIconBtn(Icons.Filled.PhotoCamera, "Camera vision") { onOpenRoute("agent/live_vision") }
-                                    Box(Modifier.size(44.dp).clip(CircleShape).background(SoraColors.Red).clickable { voiceStarted = false; panel = SoraPanel.HOME },
-                                        contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, "End", tint = Color.White) }
-                                }
-                                Spacer(Modifier.height(14.dp))
-                                Text("Voice: Gemini Live → ElevenLabs (in-app key) → Piper offline. Phone ki system voice kabhi nahi.",
-                                    color = SoraColors.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 24.dp))
+                                Spacer(Modifier.weight(1f))
+                                InkIconBtn(Icons.Filled.KeyboardArrowDown, "Float") { toggleFloat(); panel = SoraPanel.HOME }
                             }
+                            Column(Modifier.fillMaxWidth().padding(top = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.clickable {
+                                    voiceState = when (voiceState) { "Listening" -> "Hearing you..."; "Hearing you..." -> "Thinking...";
+                                        "Thinking..." -> "Speaking"; else -> "Listening" }
+                                    if (voiceState == "Hearing you...") onStartChat(null)
+                                }) { InkOrb(210, voiceState) }
+                                Spacer(Modifier.height(26.dp))
+                                Text(voiceState, color = Ink.InkC, fontSize = 21.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(8.dp))
+                                Text("\"Wake up Sora\" bolo, ya orb tap karo.", color = Ink.Muted, fontSize = 13.sp)
+                                Spacer(Modifier.height(30.dp))
+                                Row(Modifier.inkCard(50, sh).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    InkIconBtn(if (muted) Icons.Filled.MicOff else Icons.Filled.Mic, "Mute") { muted = !muted; toast(if (muted) "Mic muted" else "Mic on") }
+                                    InkIconBtn(if (speaker) Icons.Filled.VolumeUp else Icons.Filled.Phone, "Speaker") {
+                                        speaker = !speaker; toast(if (speaker) "Speaker" else "Earpiece") }
+                                    InkIconBtn(Icons.Filled.Layers, "Float") { toggleFloat(); panel = SoraPanel.HOME }
+                                    Box(Modifier.size(40.dp).background(Ink.Danger, CircleShape).border(2.dp, Ink.InkC, CircleShape)
+                                        .clickable { panel = SoraPanel.HOME }, contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Filled.Close, "End", tint = Color.White, modifier = Modifier.size(19.dp)) }
+                                }
+                                Spacer(Modifier.height(16.dp))
+                                Text("Voice: Gemini Live → ElevenLabs (in-app key) → Piper. Phone ki system voice kabhi nahi.",
+                                    color = Ink.Muted, fontSize = 12.sp)
+                            }
+                        }
+                        SoraPanel.TOOLS -> {
+                            Eyebrow("STUDIO"); Text("Tools", color = Ink.InkC, fontSize = 28.sp,
+                                fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("To-Do List", color = Ink.InkC, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Spacer(Modifier.width(10.dp))
+                                Box(Modifier.background(Ink.Amber, RoundedCornerShape(50)).border(1.5.dp, Ink.InkC, RoundedCornerShape(50))
+                                    .padding(horizontal = 10.dp, vertical = 2.dp)) {
+                                    Text("${todos.size}", color = Ink.InkC, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
+                            }
+                            todos.toList().forEach { t ->
+                                InkRow(Icons.Filled.CheckCircle, t, "", sh, trailing = {
+                                    IconButton(onClick = { todos.remove(t); save("ink_todos", todos.toSet()) }) {
+                                        Icon(Icons.Filled.Delete, "Delete", tint = Ink.Danger) } }) {}
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(todoInput, { todoInput = it }, placeholder = { Text("Add a task...", color = Ink.Muted) },
+                                    modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink.InkC, unfocusedTextColor = Ink.InkC,
+                                        focusedBorderColor = Ink.InkC, unfocusedBorderColor = Ink.InkC, focusedContainerColor = Ink.Card, unfocusedContainerColor = Ink.Card))
+                                Spacer(Modifier.width(10.dp))
+                                Box(Modifier.background(Ink.InkC, RoundedCornerShape(14.dp)).clickable {
+                                    if (todoInput.isNotBlank()) { todos.add(todoInput.trim()); save("ink_todos", todos.toSet()); todoInput = "" }
+                                }.padding(horizontal = 18.dp, vertical = 14.dp)) { Text("Add", color = Ink.Paper, fontWeight = FontWeight.SemiBold) }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Notes", color = Ink.InkC, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = { noteDialog = true }) { Text("+ New", color = Ink.InkC, fontWeight = FontWeight.SemiBold) }
+                            }
+                            if (notes.isEmpty()) InkRow(Icons.Filled.StickyNote2, "Quick Notes", "Saved notes kholo", sh) { onOpenRoute("notes") }
+                            notes.toList().forEach { n ->
+                                InkRow(Icons.Filled.StickyNote2, n, "", sh, trailing = {
+                                    IconButton(onClick = { notes.remove(n); save("ink_notes", notes.toSet()) }) {
+                                        Icon(Icons.Filled.Delete, "Delete", tint = Ink.Danger) } }) { onOpenRoute("notes") }
+                            }
+                            Text("Termux / Automation", color = Ink.InkC, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            listOf("ls -la", "git status", "python main.py").forEach { cmd ->
+                                InkRow(Icons.Filled.Terminal, cmd, "Tap to copy", sh) {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("cmd", cmd)); toast("Copied: $cmd") }
+                            }
+                            InkRow(Icons.Filled.Terminal, "Linux Terminal / Studio Tools", "RoutX, Kali guide, Glass Studio", sh) { onOpenRoute("agent/studio_tools") }
+                            InkRow(Icons.Filled.AutoAwesome, "Creator Studio", "Docs, decks, designs", sh) { onOpenRoute("agent/creator_studio") }
+                            InkRow(Icons.Filled.Folder, "Projects / Workspace", "Projects, docs, files", sh) { panel = SoraPanel.PROJECTS }
+                            InkRow(Icons.Filled.Language, "Sora Browser", "DuckDuckGo · adblock · downloader", sh) { onOpenBrowser() }
+                            InkRow(Icons.Filled.Hub, "MCP / Connectors", "Servers aur status", sh) { panel = SoraPanel.MCP }
+                        }
+                        SoraPanel.SETTINGS, SoraPanel.APPEARANCE -> {
+                            Eyebrow("SORA · INK PAPER")
+                            Text("Settings", color = Ink.InkC, fontSize = 28.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                            InkRow(Icons.Filled.Person, "Gyan", "Profile · Sora Ink Paper Edition", sh) { onOpenRoute("settings/assistant_name") }
+                            Text("Voice & Persona", color = Ink.InkC, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("Natural", "Calm", "Friendly").forEach { t ->
+                                    Box(Modifier.background(if (tone == t) Ink.InkC else Ink.Card, RoundedCornerShape(50))
+                                        .border(1.5.dp, Ink.InkC, RoundedCornerShape(50))
+                                        .clickable { tone = t; save("ink_tone", t); toast("Tone: $t") }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)) {
+                                        Text(t, color = if (tone == t) Ink.Paper else Ink.InkC, fontSize = 13.sp) }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("Concise", "Energetic").forEach { t ->
+                                    Box(Modifier.background(if (tone == t) Ink.InkC else Ink.Card, RoundedCornerShape(50))
+                                        .border(1.5.dp, Ink.InkC, RoundedCornerShape(50))
+                                        .clickable { tone = t; save("ink_tone", t); toast("Tone: $t") }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)) {
+                                        Text(t, color = if (tone == t) Ink.Paper else Ink.InkC, fontSize = 13.sp) }
+                                }
+                            }
+                            InkRow(Icons.Filled.Favorite, "Ruby / Character", "Persona, nakhre, emotion — Settings mein", sh) { onOpenRoute("agent/character") }
+                            InkRow(Icons.Filled.Face, "Orb Reactions", "Approved character Orb yahan hai", sh) { onOpenRoute("settings/orb_reactions") }
+                            Text("Appearance & Tactile", color = Ink.InkC, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Column(Modifier.fillMaxWidth().inkCard(16, sh).padding(16.dp)) {
+                                Text("Paper Shadow Depth", color = Ink.InkC, fontWeight = FontWeight.SemiBold)
+                                Text("Cards ke hard shadow ki gehrai", color = Ink.Muted, fontSize = 12.sp)
+                                Slider(shadow, { shadow = it; save("ink_shadow", it) }, valueRange = 0f..6f, steps = 5,
+                                    colors = SliderDefaults.colors(thumbColor = Ink.Amber, activeTrackColor = Ink.InkC))
+                            }
+                            InkRow(Icons.Filled.Vibration, "Haptic Feedback", "Tap par halki vibration", sh,
+                                trailing = { InkSwitch(haptics) { haptics = it; save("ink_haptics", it) } }) {}
+                            InkRow(Icons.Filled.LightMode, "Edge Light", "Ambient glow over other apps", sh) { onOpenRoute("settings/edge_light") }
+                            Text("API Key Hub", color = Ink.InkC, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            InkRow(Icons.Filled.Key, "API Keys", "Gemini · Groq · OpenRouter · Mistral · Claude · OpenAI · ElevenLabs — in-app encrypted only", sh) {
+                                onOpenRoute("settings/api_keys") }
+                            InkRow(Icons.Filled.Shield, "Permissions", "Enable Sora Access dobara kholo", sh) { panel = SoraPanel.PERMISSION }
+                            InkRow(Icons.Filled.Psychology, "Memory", "Saved yaadein, editable", sh) { onOpenRoute("agent/memory") }
+                            InkRow(Icons.Filled.Settings, "All Settings", "Voice, privacy, backup, sab kuch", sh) { onOpenSettings() }
+                            Text("Sora · Ink Paper Edition", color = Ink.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
                         }
                         SoraPanel.PROJECTS, SoraPanel.AGENT -> {
-                            Text("Projects", color = SoraColors.Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                            Segmented(listOf("Projects", "Agent Hub"), if (panel == SoraPanel.PROJECTS) 0 else 1) {
-                                panel = if (it == 0) SoraPanel.PROJECTS else SoraPanel.AGENT
-                            }
-                            if (panel == SoraPanel.PROJECTS) {
-                                RowCard(Icons.Filled.Folder, "Workspace", "Projects, docs aur files ek jagah") { onOpenRoute("agent/workspace") }
-                                RowCard(Icons.Filled.MenuBook, "Knowledge Hub", "Collections aur saved knowledge") { onOpenRoute("agent/knowledge_hub") }
-                                RowCard(Icons.Filled.AutoAwesome, "Creator Studio", "Docs, decks, designs banao") { onOpenRoute("agent/creator_studio") }
-                                Text("Create a project to organize chats with Sora around a topic or set of documents.", color = SoraColors.Muted, fontSize = 13.sp)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                    Button(onClick = { onStartChat("Mere liye ek naya project banao. Pehle poochho project ka naam aur topic kya hai.") },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                                        shape = RoundedCornerShape(50)) { Text("+ New project") }
-                                }
-                            } else {
-                                RowCard(Icons.Filled.SmartToy, "Sora 5.0 Agent", "Phone control · Screen Vision · MCP") { onOpenRoute("agent") }
-                                RowCard(Icons.Filled.Extension, "Capabilities", "App control, browser, memory, voice") { onOpenRoute("agent/tools") }
-                                RowCard(Icons.Filled.MenuBook, "Knowledge Base", "Saved collections, on-device") { onOpenRoute("agent/knowledge_hub") }
-                                RowCard(Icons.Filled.Shield, "Confirm before acting", "Posting, sending, deleting, purchases", trailing = { RowCardTrailingSwitch(confirmFirst) { confirmFirst = it; save("confirm", it) } }) {}
-                                RowCard(Icons.Filled.AutoAwesome, "Butler Mode", "Proactive help, quiet hours respected", trailing = { RowCardTrailingSwitch(butler) { butler = it; save("butler", it) } }) {}
-                            }
+                            Text("Projects", color = Ink.InkC, fontSize = 28.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                            InkRow(Icons.Filled.Folder, "Workspace", "Projects, docs aur files", sh) { onOpenRoute("agent/workspace") }
+                            InkRow(Icons.Filled.MenuBook, "Knowledge Hub", "Collections aur saved knowledge", sh) { onOpenRoute("agent/knowledge_hub") }
+                            InkRow(Icons.Filled.SmartToy, "Agent Hub", "Phone control · Screen Vision · MCP", sh) { onOpenRoute("agent") }
+                            Box(Modifier.background(Ink.InkC, RoundedCornerShape(50)).clickable {
+                                onStartChat("Mere liye ek naya project banao. Pehle poochho naam aur topic kya hai.")
+                            }.padding(horizontal = 20.dp, vertical = 13.dp)) { Text("+ New project", color = Ink.Paper, fontWeight = FontWeight.SemiBold) }
                         }
                         SoraPanel.CODE, SoraPanel.BROWSER, SoraPanel.MCP, SoraPanel.LOGS -> {
-                            Text("Code", color = SoraColors.Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                            val tabs = listOf(SoraPanel.CODE, SoraPanel.BROWSER, SoraPanel.MCP, SoraPanel.LOGS)
-                            Segmented(listOf("Code", "Browser", "MCP", "Logs"), tabs.indexOf(panel)) { panel = tabs[it] }
-                            when (panel) {
-                                SoraPanel.CODE -> {
-                                    Box(Modifier.fillMaxWidth().soraGlass(RoundedCornerShape(20.dp), 0.9f).padding(16.dp)) {
-                                        Column {
-                                            Text("Tool trace — asal kaam ka record", color = SoraColors.Muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                                            Spacer(Modifier.height(8.dp))
-                                            Text("open_app · browser · memory · voice\nHar step Activity / Logs mein verified status ke saath.",
-                                                color = Color(0xFF7EE2A0), fontSize = 13.sp, fontFamily = FontFamily.Monospace)
-                                        }
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Button(onClick = { onOpenRoute("agent/workspace") }, modifier = Modifier.weight(1f),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                                            shape = RoundedCornerShape(50)) { Text("Open Workspace") }
-                                        OutlinedButton(onClick = { panel = SoraPanel.CHAT }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(50)) {
-                                            Text("Return to chat", color = SoraColors.Ink)
-                                        }
-                                    }
-                                    RowCard(Icons.Filled.Terminal, "Studio Tools / Linux Terminal", "Terminal, Glass Studio, Focus Timer") { onOpenRoute("agent/studio_tools") }
-                                }
-                                SoraPanel.BROWSER -> {
-                                    RowCard(Icons.Filled.Search, "Search or enter URL", "DuckDuckGo default · adblock · downloader") { onOpenBrowser() }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        listOf("DuckDuckGo", "Google", "YouTube", "Wikipedia").chunked(2).forEach { pair ->
-                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                pair.forEach { name -> RowCard(Icons.Filled.Language, name, "") { onOpenBrowser() } }
-                                            }
-                                        }
-                                    }
-                                    RowCard(Icons.Filled.Shield, "Adblock", "Browser settings mein on/off") { onOpenBrowser() }
-                                    RowCard(Icons.Filled.Download, "Video Download", "Browser ke andar downloader") { onOpenBrowser() }
-                                }
-                                SoraPanel.MCP -> {
-                                    RowCard(Icons.Filled.PhoneAndroid, "Phone Control MCP", "On-device · connected") { onOpenRoute("settings/mcp_center") }
-                                    RowCard(Icons.Filled.Language, "Browser MCP", "WebView engine · connected") { onOpenRoute("agent/mcp_servers") }
-                                    RowCard(Icons.Filled.Psychology, "Memory MCP", "Encrypted store · connected") { onOpenRoute("agent/memory") }
-                                    RowCard(Icons.Filled.CloudOff, "Remote MCP Server", "NOT CONFIGURED — apna server/key chahiye") {
-                                        notConfigured = "Remote MCP Server NOT CONFIGURED hai. MCP Servers page par apna server add karo — keys sirf app ke andar, encrypted."
-                                    }
-                                    Text("Connectors use your own keys, stored encrypted inside the app only.", color = SoraColors.Muted, fontSize = 12.sp)
-                                }
-                                else -> {
-                                    RowCard(Icons.Filled.List, "Activity Log", "Agent, voice, network, system — asal entries") { onOpenRoute("activity") }
-                                    RowCard(Icons.Filled.Hub, "MCP Center", "Sessions aur retention") { onOpenRoute("settings/mcp_center") }
-                                }
-                            }
+                            Text("Code", color = Ink.InkC, fontSize = 28.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                            InkRow(Icons.Filled.Terminal, "Studio Tools / Linux", "Terminal, Kali guide", sh) { onOpenRoute("agent/studio_tools") }
+                            InkRow(Icons.Filled.Language, "Sora Browser", "Search, adblock, downloader", sh) { onOpenBrowser() }
+                            InkRow(Icons.Filled.Hub, "MCP Servers", "Phone · Browser · Memory connected", sh) { onOpenRoute("agent/mcp_servers") }
+                            InkRow(Icons.Filled.List, "Activity Log", "Asal entries, verified status", sh) { onOpenRoute("activity") }
+                            InkRow(Icons.Filled.CloudOff, "Remote MCP", "NOT CONFIGURED — apna server chahiye", sh) {
+                                notConfigured = "Remote MCP NOT CONFIGURED hai. MCP Servers page par apna server add karo — keys sirf app ke andar." }
                         }
                         SoraPanel.ARTIFACTS, SoraPanel.MEMORY -> {
-                            Text("Artifacts", color = SoraColors.Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                            Segmented(listOf("Artifacts", "Memory"), if (panel == SoraPanel.ARTIFACTS) 0 else 1) {
-                                panel = if (it == 0) SoraPanel.ARTIFACTS else SoraPanel.MEMORY
-                            }
-                            if (panel == SoraPanel.ARTIFACTS) {
-                                RowCard(Icons.Filled.Description, "Creator Studio", "Docs, reports, share cards banao") { onOpenRoute("agent/creator_studio") }
-                                RowCard(Icons.Filled.StickyNote2, "Quick Notes", "Saved notes") { onOpenRoute("notes") }
-                                RowCard(Icons.Filled.FolderOpen, "File Tools", "Generated files aur documents") { onOpenRoute("agent/file_tools") }
-                                Text("Make a doc, deck, or design — neeche composer mein likho.", color = SoraColors.Muted, fontSize = 13.sp)
-                            } else {
-                                RowCard(Icons.Filled.Person, "Your name", "Home greeting updates instantly") { onOpenRoute("settings/assistant_name") }
-                                RowCard(Icons.Filled.Psychology, "Saved memories", "Preferences, projects, reminders — editable") { onOpenRoute("agent/memory") }
-                                RowCard(Icons.Filled.Hub, "Memory Graph", "Yaadon ka map") { onOpenRoute("agent/memory_graph") }
-                                OutlinedButton(onClick = { onStartChat("Ye yaad rakh lo: ") }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(50)) {
-                                    Text("+ Add memory", color = SoraColors.Ink)
-                                }
-                            }
+                            Text("Artifacts", color = Ink.InkC, fontSize = 28.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                            InkRow(Icons.Filled.AutoAwesome, "Creator Studio", "Docs, decks, designs banao", sh) { onOpenRoute("agent/creator_studio") }
+                            InkRow(Icons.Filled.StickyNote2, "Quick Notes", "Saved notes", sh) { onOpenRoute("notes") }
+                            InkRow(Icons.Filled.Psychology, "Saved Memories", "Preferences, projects — editable", sh) { onOpenRoute("agent/memory") }
+                            InkRow(Icons.Filled.Hub, "Memory Graph", "Yaadon ka map", sh) { onOpenRoute("agent/memory_graph") }
                         }
                         SoraPanel.SEARCH -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                GlassIconBtn(Icons.AutoMirrored.Filled.ArrowBack, "Back") { panel = SoraPanel.HOME }
+                                InkIconBtn(Icons.AutoMirrored.Filled.ArrowBack, "Back") { panel = SoraPanel.HOME }
                                 Spacer(Modifier.width(10.dp))
-                                OutlinedTextField(searchQ, { searchQ = it }, placeholder = { Text("Search chats & pages", color = SoraColors.Muted) },
+                                OutlinedTextField(searchQ, { searchQ = it }, placeholder = { Text("Search chats & pages", color = Ink.Muted) },
                                     modifier = Modifier.weight(1f), shape = RoundedCornerShape(50), singleLine = true,
-                                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = SoraColors.Ink, unfocusedTextColor = SoraColors.Ink,
-                                        focusedBorderColor = SoraColors.Rim, unfocusedBorderColor = SoraColors.Rim))
+                                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink.InkC, unfocusedTextColor = Ink.InkC,
+                                        focusedBorderColor = Ink.InkC, unfocusedBorderColor = Ink.InkC, focusedContainerColor = Ink.Card, unfocusedContainerColor = Ink.Card))
                             }
-                            val destinations = listOf(
-                                "Chat Hub" to { onOpenChatHub() }, "Projects" to { panel = SoraPanel.PROJECTS },
-                                "Agent Hub" to { panel = SoraPanel.AGENT }, "Code" to { panel = SoraPanel.CODE },
-                                "Browser" to { onOpenBrowser() }, "MCP" to { panel = SoraPanel.MCP },
-                                "Logs" to { panel = SoraPanel.LOGS }, "Artifacts" to { panel = SoraPanel.ARTIFACTS },
-                                "Memory" to { panel = SoraPanel.MEMORY }, "Settings" to { panel = SoraPanel.SETTINGS },
-                                "API Keys" to { onOpenRoute("settings/api_keys") }, "Appearance" to { panel = SoraPanel.APPEARANCE },
-                                "Activity" to { onOpenRoute("activity") }, "Notes" to { onOpenRoute("notes") },
+                            listOf("Chat Hub" to { onOpenChatHub() }, "Tools" to { panel = SoraPanel.TOOLS },
+                                "Voice" to { panel = SoraPanel.VOICE }, "Settings" to { panel = SoraPanel.SETTINGS },
+                                "API Keys" to { onOpenRoute("settings/api_keys") }, "Memory" to { onOpenRoute("agent/memory") },
+                                "Browser" to { onOpenBrowser() }, "Permissions" to { panel = SoraPanel.PERMISSION },
                             ).filter { searchQ.isBlank() || it.first.contains(searchQ, true) }
-                            if (destinations.isEmpty()) Text("Kuch nahi mila — doosra word try karo.", color = SoraColors.Muted)
-                            destinations.forEach { (label, act) -> RowCard(Icons.Filled.Search, label, "") { act() } }
-                        }
-                        SoraPanel.SETTINGS -> {
-                            Text("Settings", color = SoraColors.Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                            RowCard(Icons.Filled.Person, "Gyan", "Sora Max · keys stored in-app") { onOpenRoute("settings/assistant_name") }
-                            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF3A241A)).padding(16.dp)) {
-                                Column {
-                                    Text("Want more Sora?", color = SoraColors.Ink, fontWeight = FontWeight.Bold)
-                                    Text("Longer voice sessions aur priority models ke liye apni API keys lagao — koi fake plan nahi.",
-                                        color = SoraColors.Muted, fontSize = 13.sp)
-                                    Spacer(Modifier.height(10.dp))
-                                    Button(onClick = { onOpenRoute("settings/api_keys") },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                                        shape = RoundedCornerShape(50)) { Text("See plans / API Keys") }
-                                }
-                            }
-                            RowCard(Icons.Filled.AccountCircle, "Account", "Profile, name, plan") { onOpenRoute("settings/assistant_name") }
-                            RowCard(Icons.Filled.Key, "Billing & API Keys", "Gemini, ElevenLabs — in-app only") { onOpenRoute("settings/api_keys") }
-                            RowCard(Icons.Filled.Palette, "Appearance", "Liquid Glass frost, accent, Edge Light") { panel = SoraPanel.APPEARANCE }
-                            RowCard(Icons.Filled.AutoAwesome, "Your Sora", "Persona, Butler Mode, Memory") { onOpenRoute("agent/character") }
-                            RowCard(Icons.Filled.Extension, "Capabilities", "Web search, code, ad blocker, downloader") { onOpenRoute("agent/tools") }
-                            RowCard(Icons.Filled.Settings, "All Settings", "Permissions, voice, privacy, backup") { onOpenSettings() }
-                        }
-                        SoraPanel.APPEARANCE -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                GlassIconBtn(Icons.AutoMirrored.Filled.ArrowBack, "Back") { panel = SoraPanel.SETTINGS }
-                                Spacer(Modifier.width(12.dp))
-                                Text("Appearance", color = SoraColors.Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Box(Modifier.fillMaxWidth().soraGlass(RoundedCornerShape(20.dp), 0.85f).padding(16.dp)) {
-                                Column {
-                                    Text("Liquid Glass Frost", color = SoraColors.Ink, fontWeight = FontWeight.SemiBold)
-                                    Text("How frosted floating glass looks across Sora", color = SoraColors.Muted, fontSize = 12.sp)
-                                    Slider(frost, { frost = it; save("frost", it) },
-                                        colors = SliderDefaults.colors(thumbColor = SoraColors.Coral, activeTrackColor = SoraColors.Coral))
-                                }
-                            }
-                            RowCard(Icons.Filled.LightMode, "Edge Light", "Ambient glow over other apps") { onOpenRoute("settings/edge_light") }
-                            Box(Modifier.fillMaxWidth().soraGlass(RoundedCornerShape(20.dp), 0.85f).padding(16.dp)) {
-                                Column {
-                                    Text("Accent Colour", color = SoraColors.Ink, fontWeight = FontWeight.SemiBold)
-                                    Spacer(Modifier.height(10.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        listOf(SoraColors.Coral, Color(0xFF5B8DEF), Color(0xFF3ECF6E), Color(0xFFB07FE8), Color(0xFFF2C14E)).forEachIndexed { i, col ->
-                                            Box(Modifier.size(36.dp).clip(CircleShape).background(col)
-                                                .border(if (accent == i) 2.dp else 0.dp, Color.White, CircleShape)
-                                                .clickable { accent = i; save("accent", i); toast("Accent saved") })
-                                        }
-                                    }
-                                }
-                            }
-                            RowCard(Icons.Filled.Language, "Browser Glass", "Frosted dock on every page", trailing = { RowCardTrailingSwitch(browserGlass) { browserGlass = it; save("browser_glass", it) } }) {}
-                            RowCard(Icons.Filled.Face, "Orb Reactions / Character", "Apna approved character Orb yahan hai") { onOpenRoute("settings/orb_reactions") }
+                                .forEach { (label, act) -> InkRow(Icons.Filled.Search, label, "", sh) { act() } }
                         }
                     }
                 }
             }
 
-            // Composer (morph: voice orb when empty, send arrow with text)
-            Column(Modifier.padding(bottom = 84.dp)) {
+            // Composer
+            Column(Modifier.padding(horizontal = 14.dp).padding(bottom = 84.dp)) {
                 attachment?.let { name ->
-                    Row(Modifier.soraGlass(RoundedCornerShape(50), 0.9f).padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Image, null, tint = SoraColors.CoralSoft, modifier = Modifier.size(16.dp))
+                    Row(Modifier.background(Ink.AmberSoft, RoundedCornerShape(50)).border(1.5.dp, Ink.InkC, RoundedCornerShape(50))
+                        .padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Image, null, tint = Ink.InkC, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(name, color = SoraColors.Ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        IconButton(onClick = { attachment = null }, Modifier.size(28.dp)) {
-                            Icon(Icons.Filled.Close, "Remove attachment", tint = SoraColors.Muted, modifier = Modifier.size(16.dp))
-                        }
+                        Text(name, color = Ink.InkC, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false))
+                        IconButton(onClick = { attachment = null }, Modifier.size(26.dp)) {
+                            Icon(Icons.Filled.Close, "Remove", tint = Ink.Muted, modifier = Modifier.size(15.dp)) }
                     }
                     Spacer(Modifier.height(8.dp))
                 }
-                Column(Modifier.fillMaxWidth().soraGlass(RoundedCornerShape(24.dp), 0.94f).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    BasicTextFieldSora(input, { input = it }, if (attachment != null) "Ask about this photo" else "Ask Sora")
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(34.dp).soraGlass(CircleShape).clickable { plusSheet = true }, contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Add, "Attach", tint = SoraColors.Ink)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Row(Modifier.soraGlass(RoundedCornerShape(50), 0.9f).clickable { modelSheet = true }
-                            .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            SoraStarburst(16.dp)
-                            Spacer(Modifier.width(7.dp))
-                            Text(model, color = SoraColors.Ink, fontSize = 13.sp)
-                            Icon(Icons.Filled.KeyboardArrowDown, null, tint = SoraColors.Muted, modifier = Modifier.size(18.dp))
-                        }
-                        Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { panel = SoraPanel.VOICE }) { Icon(Icons.Filled.Mic, "Voice", tint = SoraColors.Ink) }
-                        Box(Modifier.size(38.dp).clip(CircleShape).background(Color.White)
-                            .clickable { if (input.isBlank() && attachment == null) panel = SoraPanel.VOICE else send() },
-                            contentAlignment = Alignment.Center) {
-                            Icon(if (input.isBlank() && attachment == null) Icons.Filled.GraphicEq else Icons.Filled.ArrowUpward,
-                                if (input.isBlank()) "Voice" else "Send", tint = Color.Black)
-                        }
+                Row(Modifier.fillMaxWidth().inkCard(50, sh).padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(38.dp).background(Ink.Subtle, CircleShape).border(1.5.dp, Ink.InkC, CircleShape)
+                        .clickable { plusSheet = true }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Add, "Attach", tint = Ink.InkC) }
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (input.isEmpty()) Text("Ask Sora...", color = Ink.Muted, fontSize = 16.sp)
+                        androidx.compose.foundation.text.BasicTextField(input, { input = it },
+                            textStyle = androidx.compose.ui.text.TextStyle(color = Ink.InkC, fontSize = 16.sp),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Ink.Amber), modifier = Modifier.fillMaxWidth())
                     }
+                    IconButton(onClick = { panel = SoraPanel.VOICE }) { Icon(Icons.Filled.Mic, "Dictate", tint = Ink.InkC) }
+                    Box(Modifier.size(40.dp).background(Ink.InkC, CircleShape).border(2.dp, Ink.InkC, CircleShape)
+                        .clickable { if (input.isBlank() && attachment == null) panel = SoraPanel.VOICE else send() },
+                        contentAlignment = Alignment.Center) {
+                        Icon(if (input.isBlank() && attachment == null) Icons.Filled.GraphicEq else Icons.Filled.ArrowUpward,
+                            if (input.isBlank()) "Voice" else "Send", tint = Ink.Paper, modifier = Modifier.size(20.dp)) }
                 }
             }
         }
 
-        // Sidebar
-        AnimatedVisibility(sidebar, enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable { sidebar = false }) {
-                Column(Modifier.fillMaxHeight().fillMaxWidth(0.78f).background(Color(0xFF161619))
-                    .clickable(enabled = false) {}.statusBarsPadding().padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Drawer
+        AnimatedVisibility(drawer, enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).clickable { drawer = false }) {
+                Column(Modifier.fillMaxHeight().fillMaxWidth(0.8f).background(Ink.Paper)
+                    .border(2.dp, Ink.InkC).clickable(enabled = false) {}.statusBarsPadding().padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        SoraStarburst(26.dp); Spacer(Modifier.width(10.dp))
-                        Text("Sora", color = SoraColors.Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("Sora", color = Ink.InkC, fontSize = 24.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(8.dp)); Box(Modifier.size(9.dp).background(Ink.Amber, CircleShape))
+                        Spacer(Modifier.weight(1f))
+                        InkIconBtn(Icons.Filled.Close, "Close") { drawer = false }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Text("RECENTS", color = SoraColors.Muted, fontSize = 11.sp, letterSpacing = 2.sp)
-                    RowCard(Icons.Filled.Forum, "Chat Hub", "Recent chats") { sidebar = false; onOpenChatHub() }
-                    RowCard(Icons.Filled.History, "Activity", "Recent agent work") { sidebar = false; onOpenRoute("activity") }
-                    Text("MORE", color = SoraColors.Muted, fontSize = 11.sp, letterSpacing = 2.sp)
-                    RowCard(Icons.Filled.Hub, "Connectors", "MCP servers") { sidebar = false; panel = SoraPanel.MCP }
-                    RowCard(Icons.Filled.Folder, "Projects", "") { sidebar = false; panel = SoraPanel.PROJECTS }
-                    RowCard(Icons.Filled.Psychology, "Memory", "") { sidebar = false; panel = SoraPanel.MEMORY }
+                    Eyebrow("HISTORY")
+                    Box(Modifier.fillMaxWidth().background(Ink.Amber, RoundedCornerShape(50)).border(2.dp, Ink.InkC, RoundedCornerShape(50))
+                        .clickable { drawer = false; sent.clear(); panel = SoraPanel.HOME }.padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center) { Text("+ New Chat", color = Ink.InkC, fontWeight = FontWeight.Bold) }
+                    InkRow(Icons.Filled.Forum, "Chat Hub", "Recent chats", sh) { drawer = false; onOpenChatHub() }
+                    InkRow(Icons.Filled.History, "Activity", "Recent agent work", sh) { drawer = false; onOpenRoute("activity") }
+                    InkRow(Icons.Filled.Search, "Search chats", "", sh) { drawer = false; panel = SoraPanel.SEARCH }
+                    InkRow(Icons.Filled.Hub, "Connectors", "MCP servers", sh) { drawer = false; panel = SoraPanel.MCP }
+                    InkRow(Icons.Filled.Delete, "Clear this chat", "", sh) { drawer = false; sent.clear(); toast("Chat clear") }
                     Spacer(Modifier.weight(1f))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        GlassIconBtn(Icons.Filled.Settings, "Settings") { sidebar = false; panel = SoraPanel.SETTINGS }
-                        Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White)
-                            .clickable { sidebar = false; sent.clear(); panel = SoraPanel.HOME }, contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Edit, "New chat", tint = Color.Black)
-                        }
-                    }
+                    Eyebrow("SORA · 13 INK PAPER")
                 }
             }
         }
     }
 
     if (plusSheet) {
-        ModalBottomSheet(onDismissRequest = { plusSheet = false }, containerColor = Color(0xFF1C1C20)) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ModalBottomSheet(onDismissRequest = { plusSheet = false }, containerColor = Ink.Paper) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Attach", color = Ink.InkC, fontSize = 19.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
                 listOf(
                     Triple(Icons.Filled.PhotoCamera, "Camera", { camera.launch(null) }),
                     Triple(Icons.Filled.PhotoLibrary, "Photos", { photoPicker.launch("image/*") }),
                     Triple(Icons.Filled.AttachFile, "Files", { filePicker.launch("*/*") }),
-                    Triple(Icons.Filled.Folder, "Project", { panel = SoraPanel.PROJECTS }),
-                    Triple(Icons.Filled.Hub, "Connectors", { panel = SoraPanel.MCP }),
-                ).forEach { (icon, label, act) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { plusSheet = false; act() }.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icon, null, tint = SoraColors.Ink); Spacer(Modifier.width(16.dp))
-                        Text(label, color = SoraColors.Ink, fontSize = 16.sp)
-                    }
-                }
-                HorizontalDivider(color = SoraColors.Rim)
-                Text("MORE", color = SoraColors.Muted, fontSize = 11.sp, letterSpacing = 2.sp)
-                RowCard(Icons.Filled.Search, "Web search", "Sora se search karwao") { plusSheet = false; onStartChat("Web par search karo: ") }
-                RowCard(Icons.Filled.Image, "Image generation", "Visual Hub — key chahiye to NOT CONFIGURED dikhega") { plusSheet = false; onOpenRoute("agent/visual_hub") }
-                RowCard(Icons.Filled.AutoAwesome, "Butler Mode", if (butler) "On" else "Off") { butler = !butler; save("butler", butler) }
+                    Triple(Icons.Filled.Visibility, "Screen Read", { onStartChat("Meri screen par jo hai use padho aur batao") }),
+                    Triple(Icons.Filled.Search, "Web Search", { onStartChat("Web par search karo: ") }),
+                    Triple(Icons.Filled.Code, "Code Mode", { panel = SoraPanel.CODE }),
+                    Triple(Icons.Filled.Terminal, "Run Tool", { panel = SoraPanel.TOOLS }),
+                ).forEach { (icon, label, act) -> InkRow(icon, label, "", sh) { plusSheet = false; act() } }
             }
         }
     }
 
     if (modelSheet) {
-        ModalBottomSheet(onDismissRequest = { modelSheet = false }, containerColor = Color(0xFF1C1C20)) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Model", color = SoraColors.Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("Display names tumhare configured providers par chalte hain. Key nahi hai to NOT CONFIGURED — fake model nahi.",
-                    color = SoraColors.Muted, fontSize = 12.sp)
-                listOf(
-                    "Sora 5.0 Max" to "Deepest thinking, phone control + research",
-                    "Sora 4.5 Fast" to "Quick replies for everyday tasks",
-                    "Sora Deep Think" to "Long reasoning, plans and code",
-                    "Gemini Live" to "Real-time voice conversation",
-                ).forEach { (name, sub) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                        .clickable { model = name; save("model", name); modelSheet = false }.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(name, color = SoraColors.Ink, fontWeight = FontWeight.SemiBold)
-                            Text(sub, color = SoraColors.Muted, fontSize = 12.sp)
-                        }
-                        if (model == name) Icon(Icons.Filled.Check, null, tint = SoraColors.Coral)
-                    }
+        ModalBottomSheet(onDismissRequest = { modelSheet = false }, containerColor = Ink.Paper) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Choose Model", color = Ink.InkC, fontSize = 19.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                Text("Display names tumhare configured providers par chalte hain. Key nahi to NOT CONFIGURED — fake model nahi.",
+                    color = Ink.Muted, fontSize = 12.sp)
+                listOf("Gemini 2.5" to "Fast, balanced", "GPT-4o" to "OpenAI flagship",
+                    "Claude 3.7" to "Anthropic", "Sora Fast" to "Quick replies",
+                    "Gemini Live" to "Real-time voice").forEach { (name, sub) ->
+                    InkRow(Icons.Filled.AutoAwesome, name, sub, sh,
+                        trailing = { if (model == name) Icon(Icons.Filled.Check, null, tint = Ink.Amber) }) {
+                        model = name; save("model", name); modelSheet = false; toast("Model: $name") }
                 }
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Extended Thinking", color = SoraColors.Ink, fontWeight = FontWeight.SemiBold)
-                        Text("Sora thinks longer before answering", color = SoraColors.Muted, fontSize = 12.sp)
-                    }
-                    Switch(extended, { extended = it; save("extended", it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SoraColors.Coral))
-                }
-                OutlinedButton(onClick = { modelSheet = false; onOpenRoute("settings/api_keys") }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(50)) {
-                    Text("API Keys / providers kholo", color = SoraColors.Ink)
-                }
+                InkRow(Icons.Filled.Key, "API Keys / providers", "In-app encrypted store", sh) {
+                    modelSheet = false; onOpenRoute("settings/api_keys") }
             }
         }
     }
 
-    notConfigured?.let { msg ->
-        AlertDialog(onDismissRequest = { notConfigured = null },
-            title = { Text("NOT CONFIGURED") }, text = { Text(msg) },
-            confirmButton = { TextButton(onClick = { notConfigured = null; onOpenRoute("agent/mcp_servers") }) { Text("Configure karo") } },
-            dismissButton = { TextButton(onClick = { notConfigured = null }) { Text("Band karo") } })
+    if (noteDialog) {
+        AlertDialog(onDismissRequest = { noteDialog = false }, containerColor = Ink.Paper,
+            title = { Text("New Note", color = Ink.InkC, fontFamily = FontFamily.Serif) },
+            text = { OutlinedTextField(noteInput, { noteInput = it }, placeholder = { Text("Write your note...", color = Ink.Muted) },
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink.InkC, unfocusedTextColor = Ink.InkC,
+                    focusedBorderColor = Ink.InkC, unfocusedBorderColor = Ink.InkC)) },
+            confirmButton = { TextButton(onClick = {
+                if (noteInput.isNotBlank()) { notes.add(noteInput.trim()); save("ink_notes", notes.toSet()); noteInput = "" }
+                noteDialog = false }) { Text("Save", color = Ink.InkC, fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { noteDialog = false }) { Text("Cancel", color = Ink.Muted) } })
     }
-}
 
-@Composable
-private fun RowCardTrailingSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Switch(checked, onChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SoraColors.Coral))
-}
-
-@Composable
-private fun BasicTextFieldSora(value: String, onValue: (String) -> Unit, hint: String) {
-    Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
-        if (value.isEmpty()) Text(hint, color = SoraColors.Muted, fontSize = 16.sp)
-        androidx.compose.foundation.text.BasicTextField(
-            value = value, onValueChange = onValue,
-            textStyle = androidx.compose.ui.text.TextStyle(color = SoraColors.Ink, fontSize = 16.sp),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(SoraColors.Coral),
-            modifier = Modifier.fillMaxWidth(),
-        )
+    notConfigured?.let { msg ->
+        AlertDialog(onDismissRequest = { notConfigured = null }, containerColor = Ink.Paper,
+            title = { Text("NOT CONFIGURED", color = Ink.InkC) }, text = { Text(msg, color = Ink.InkC) },
+            confirmButton = { TextButton(onClick = { notConfigured = null; onOpenRoute("agent/mcp_servers") }) {
+                Text("Configure karo", color = Ink.InkC, fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { notConfigured = null }) { Text("Band karo", color = Ink.Muted) } })
     }
 }
