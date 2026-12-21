@@ -377,6 +377,8 @@ fun AuraAppShell(
     // ghosting). Recording pauses on Chat Hub, where the dock hides.
     val dockBackdrop = rememberGraphicsLayer()
     var navOrigin by remember { mutableStateOf(Offset.Zero) }
+    // Sora permission onboarding is standalone full-screen: dock hides.
+    var soraPermissionFull by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().ambientGlow()) {
     // Floating dock (preview v2): the capsule OVERLAYS the content instead
     // of reserving a Scaffold bottom bar, so screens scroll behind its
@@ -482,6 +484,7 @@ fun AuraAppShell(
                     onOpenSettings = { onSelectTab(AuraRoutes.SETTINGS) },
                     onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
                     onOpenRoute = { route -> navController.navigate(route) },
+                    onPermissionFullScreen = { soraPermissionFull = it },
                 )
             }
             composable(AuraRoutes.SORA_PROJECTS) {
@@ -490,6 +493,7 @@ fun AuraAppShell(
                     onOpenSettings = { onSelectTab(AuraRoutes.SETTINGS) },
                     onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
                     onOpenRoute = { route -> navController.navigate(route) },
+                    onPermissionFullScreen = { soraPermissionFull = it },
                     initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.VOICE,
                 )
             }
@@ -499,6 +503,7 @@ fun AuraAppShell(
                     onOpenSettings = { onSelectTab(AuraRoutes.SETTINGS) },
                     onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
                     onOpenRoute = { route -> navController.navigate(route) },
+                    onPermissionFullScreen = { soraPermissionFull = it },
                     initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.TOOLS,
                 )
             }
@@ -508,6 +513,7 @@ fun AuraAppShell(
                     onOpenSettings = { onSelectTab(AuraRoutes.SETTINGS) },
                     onOpenChatHub = { navController.navigate(AuraRoutes.CHAT_HUB) },
                     onOpenRoute = { route -> navController.navigate(route) },
+                    onPermissionFullScreen = { soraPermissionFull = it },
                     initialPanel = com.aura.aura_ui.presentation.screens.home.SoraPanel.SETTINGS,
                 )
             }
@@ -971,7 +977,7 @@ fun AuraAppShell(
         }
     // Chat Hub is a full page with its own message bar — the dock would
     // sit on top of it, so it stays hidden there.
-    if (currentRoute != AuraRoutes.CHAT_HUB) {
+    if (currentRoute != AuraRoutes.CHAT_HUB && !soraPermissionFull) {
     Box(modifier = Modifier.align(Alignment.BottomCenter)) {
         MonoBottomBar(
             currentRoute = currentRoute,
