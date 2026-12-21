@@ -100,7 +100,7 @@ object ExploreLogic {
     fun addressedToIris(text: String, assistantName: String = "Sora"): Boolean {
         val lower = text.lowercase()
         val name = assistantName.lowercase()
-        return name in lower || "wake up" in lower || "hey iris" in lower ||
+        return name in lower || "wake up" in lower || "iris" in lower || "aura" in lower || "hey iris" in lower ||
             "sunno iris" in lower || "suno iris" in lower
     }
 
