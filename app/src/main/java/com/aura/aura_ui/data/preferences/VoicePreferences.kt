@@ -105,7 +105,7 @@ object VoicePreferences {
      * (Settings shows the saved copy), so without a version an upgraded character would never
      * reach existing installs until the user happened to move a slider.
      */
-    private const val PERSONA_PROMPT_VERSION = 7 // v40: Emotion Pad tone dial
+    private const val PERSONA_PROMPT_VERSION = 8 // v46: emotional Hinglish core + khas romantic Ruby
     // Owned by VoiceSettingsScreen / CompanionConfig; written here only to keep engines in sync.
     private const val KEY_SELECTED_VOICE = "selected_voice_id"
     private const val KEY_GEMINI_VOICE = "gemini_live_voice"
