@@ -91,8 +91,52 @@ private fun GlassIconBtn(icon: ImageVector, desc: String, tint: Color = SoraColo
 }
 
 @Composable
+private fun BrandedAppIcon(name: String) {
+    // Original vector-style brand marks (no copied artwork/assets).
+    Canvas(Modifier.size(26.dp)) {
+        val w = size.width; val h = size.height
+        when (name) {
+            "WhatsApp" -> {
+                drawCircle(Color(0xFF25D366), w * 0.46f, center)
+                drawCircle(Color.White, w * 0.30f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.09f))
+                drawCircle(Color.White, w * 0.10f, Offset(center.x, center.y))
+            }
+            "YouTube" -> {
+                drawRoundRect(Color(0xFFFF0000), Offset(0f, h * 0.14f), androidx.compose.ui.geometry.Size(w, h * 0.72f), androidx.compose.ui.geometry.CornerRadius(w * 0.22f))
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.42f, h * 0.34f); lineTo(w * 0.42f, h * 0.66f); lineTo(w * 0.68f, h * 0.5f); close()
+                }
+                drawPath(path, Color.White)
+            }
+            "Gmail" -> {
+                drawRoundRect(Color.White, Offset(0f, h * 0.16f), androidx.compose.ui.geometry.Size(w, h * 0.68f), androidx.compose.ui.geometry.CornerRadius(w * 0.12f))
+                val m = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.08f, h * 0.84f); lineTo(w * 0.08f, h * 0.24f); lineTo(w * 0.5f, h * 0.58f)
+                    lineTo(w * 0.92f, h * 0.24f); lineTo(w * 0.92f, h * 0.84f)
+                }
+                drawPath(m, Color(0xFFEA4335), style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.13f, cap = StrokeCap.Round))
+            }
+            "Instagram" -> {
+                drawRoundRect(Brush.linearGradient(listOf(Color(0xFF833AB4), Color(0xFFFD1D1D), Color(0xFFFCB045))),
+                    Offset(w * 0.06f, h * 0.06f), androidx.compose.ui.geometry.Size(w * 0.88f, h * 0.88f), androidx.compose.ui.geometry.CornerRadius(w * 0.28f))
+                drawCircle(Color.White, w * 0.20f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.08f))
+                drawCircle(Color.White, w * 0.05f, Offset(w * 0.76f, h * 0.24f))
+            }
+            else -> { // Telegram
+                drawCircle(Color(0xFF2AABEE), w * 0.48f, center)
+                val plane = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.22f, h * 0.52f); lineTo(w * 0.80f, h * 0.28f); lineTo(w * 0.62f, h * 0.78f)
+                    lineTo(w * 0.48f, h * 0.60f); close()
+                }
+                drawPath(plane, Color.White)
+            }
+        }
+    }
+}
+
+@Composable
 private fun RowCard(icon: ImageVector, title: String, sub: String, trailing: @Composable (() -> Unit)? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().soraGlass(RoundedCornerShape(20.dp), 0.85f).clickable(onClick = onClick).padding(16.dp),
+    Row(Modifier.fillMaxWidth().soraGlass(RoundedCornerShape(20.dp), 0.85f).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = SoraColors.CoralSoft, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(14.dp))
@@ -183,10 +227,10 @@ fun SoraHomeScreen(
     val greeting = when { hour < 12 -> "Morning"; hour < 17 -> "Afternoon"; else -> "Evening" }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF17110E), SoraColors.Bg, SoraColors.Bg)))) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 18.dp)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 14.dp)) {
             // Header
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassIconBtn(Icons.Filled.Menu, "Sidebar") { sidebar = true }
+                GlassIconBtn(Icons.Filled.DragHandle, "Sidebar") { sidebar = true }
                 Spacer(Modifier.weight(1f))
                 Row(Modifier.soraGlass(RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { panel = SoraPanel.SEARCH }) { Icon(Icons.Filled.Search, "Search", tint = SoraColors.Ink) }
@@ -201,7 +245,7 @@ fun SoraHomeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when (panel) {
                         SoraPanel.HOME, SoraPanel.INCOGNITO -> {
-                            Column(Modifier.fillMaxWidth().padding(top = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 if (incognito) {
                                     Icon(Icons.Filled.VisibilityOff, null, tint = SoraColors.Ink, modifier = Modifier.size(52.dp))
                                     Spacer(Modifier.height(16.dp))
@@ -211,9 +255,9 @@ fun SoraHomeScreen(
                                         color = SoraColors.Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 30.dp))
                                     TextButton(onClick = { onOpenRoute("settings/privacy") }) { Text("Learn more", color = SoraColors.Ink) }
                                 } else {
-                                    SoraStarburst(72.dp)
-                                    Spacer(Modifier.height(18.dp))
-                                    Text("$greeting, Gyan", color = SoraColors.Ink, fontSize = 32.sp, fontFamily = FontFamily.Serif)
+                                    SoraStarburst(56.dp)
+                                    Spacer(Modifier.height(12.dp))
+                                    Text("$greeting, Gyan", color = SoraColors.Ink, fontSize = 28.sp, fontFamily = FontFamily.Serif)
                                     Spacer(Modifier.height(14.dp))
                                     Box {
                                         Row(Modifier.soraGlass(RoundedCornerShape(50)).clickable { butlerMenu = true }.padding(horizontal = 16.dp, vertical = 9.dp),
@@ -237,7 +281,7 @@ fun SoraHomeScreen(
                             if (!incognito) {
                                 Spacer(Modifier.height(10.dp))
                                 Text("YOUR APPS", color = SoraColors.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                     listOf(
                                         Triple("WhatsApp", "com.whatsapp", Color(0xFF25D366)),
                                         Triple("YouTube", "com.google.android.youtube", Color(0xFFFF3B30)),
@@ -245,20 +289,18 @@ fun SoraHomeScreen(
                                         Triple("Instagram", "com.instagram.android", Color(0xFFE1306C)),
                                         Triple("Telegram", "org.telegram.messenger", Color(0xFF2AABEE)),
                                     ).forEach { (name, pkg, col) ->
-                                        Column(Modifier.width(72.dp).soraGlass(RoundedCornerShape(20.dp), 0.85f)
-                                            .clickable { launchApp(pkg, name) }.padding(vertical = 14.dp),
+                                        Column(Modifier.width(56.dp).soraGlass(RoundedCornerShape(20.dp), 0.85f)
+                                            .clickable { launchApp(pkg, name) }.padding(vertical = 10.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Box(Modifier.size(30.dp).clip(CircleShape).background(col), contentAlignment = Alignment.Center) {
-                                                Text(name.take(1), color = Color.White, fontWeight = FontWeight.Bold)
-                                            }
+BrandedAppIcon(name)
                                             Spacer(Modifier.height(7.dp))
                                             Text(name, color = SoraColors.Ink, fontSize = 11.sp, maxLines = 1)
                                         }
                                     }
-                                    Column(Modifier.width(72.dp).soraGlass(RoundedCornerShape(20.dp), 0.85f)
-                                        .clickable { onOpenBrowser() }.padding(vertical = 14.dp),
+                                    Column(Modifier.width(56.dp).soraGlass(RoundedCornerShape(20.dp), 0.85f)
+                                        .clickable { onOpenBrowser() }.padding(vertical = 10.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally) {
-                                        SoraStarburst(30.dp)
+                                        SoraStarburst(26.dp)
                                         Spacer(Modifier.height(7.dp))
                                         Text("Browser", color = SoraColors.Ink, fontSize = 11.sp)
                                     }
@@ -472,7 +514,7 @@ fun SoraHomeScreen(
             }
 
             // Composer (morph: voice orb when empty, send arrow with text)
-            Column(Modifier.padding(bottom = 92.dp)) {
+            Column(Modifier.padding(bottom = 84.dp)) {
                 attachment?.let { name ->
                     Row(Modifier.soraGlass(RoundedCornerShape(50), 0.9f).padding(horizontal = 14.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -485,11 +527,11 @@ fun SoraHomeScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                 }
-                Column(Modifier.fillMaxWidth().soraGlass(RoundedCornerShape(28.dp), 0.94f).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Column(Modifier.fillMaxWidth().soraGlass(RoundedCornerShape(24.dp), 0.94f).padding(horizontal = 12.dp, vertical = 8.dp)) {
                     BasicTextFieldSora(input, { input = it }, if (attachment != null) "Ask about this photo" else "Ask Sora")
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(38.dp).soraGlass(CircleShape).clickable { plusSheet = true }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(34.dp).soraGlass(CircleShape).clickable { plusSheet = true }, contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.Add, "Attach", tint = SoraColors.Ink)
                         }
                         Spacer(Modifier.width(10.dp))
@@ -502,7 +544,7 @@ fun SoraHomeScreen(
                         }
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = { panel = SoraPanel.VOICE }) { Icon(Icons.Filled.Mic, "Voice", tint = SoraColors.Ink) }
-                        Box(Modifier.size(42.dp).clip(CircleShape).background(Color.White)
+                        Box(Modifier.size(38.dp).clip(CircleShape).background(Color.White)
                             .clickable { if (input.isBlank() && attachment == null) panel = SoraPanel.VOICE else send() },
                             contentAlignment = Alignment.Center) {
                             Icon(if (input.isBlank() && attachment == null) Icons.Filled.GraphicEq else Icons.Filled.ArrowUpward,
@@ -611,6 +653,50 @@ fun SoraHomeScreen(
             title = { Text("NOT CONFIGURED") }, text = { Text(msg) },
             confirmButton = { TextButton(onClick = { notConfigured = null; onOpenRoute("agent/mcp_servers") }) { Text("Configure karo") } },
             dismissButton = { TextButton(onClick = { notConfigured = null }) { Text("Band karo") } })
+    }
+}
+
+@Composable
+private fun BrandedAppIcon(name: String) {
+    // Original vector-style brand marks (no copied artwork/assets).
+    Canvas(Modifier.size(26.dp)) {
+        val w = size.width; val h = size.height
+        when (name) {
+            "WhatsApp" -> {
+                drawCircle(Color(0xFF25D366), w * 0.46f, center)
+                drawCircle(Color.White, w * 0.30f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.09f))
+                drawCircle(Color.White, w * 0.10f, Offset(center.x, center.y))
+            }
+            "YouTube" -> {
+                drawRoundRect(Color(0xFFFF0000), Offset(0f, h * 0.14f), androidx.compose.ui.geometry.Size(w, h * 0.72f), androidx.compose.ui.geometry.CornerRadius(w * 0.22f))
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.42f, h * 0.34f); lineTo(w * 0.42f, h * 0.66f); lineTo(w * 0.68f, h * 0.5f); close()
+                }
+                drawPath(path, Color.White)
+            }
+            "Gmail" -> {
+                drawRoundRect(Color.White, Offset(0f, h * 0.16f), androidx.compose.ui.geometry.Size(w, h * 0.68f), androidx.compose.ui.geometry.CornerRadius(w * 0.12f))
+                val m = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.08f, h * 0.84f); lineTo(w * 0.08f, h * 0.24f); lineTo(w * 0.5f, h * 0.58f)
+                    lineTo(w * 0.92f, h * 0.24f); lineTo(w * 0.92f, h * 0.84f)
+                }
+                drawPath(m, Color(0xFFEA4335), style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.13f, cap = StrokeCap.Round))
+            }
+            "Instagram" -> {
+                drawRoundRect(Brush.linearGradient(listOf(Color(0xFF833AB4), Color(0xFFFD1D1D), Color(0xFFFCB045))),
+                    Offset(w * 0.06f, h * 0.06f), androidx.compose.ui.geometry.Size(w * 0.88f, h * 0.88f), androidx.compose.ui.geometry.CornerRadius(w * 0.28f))
+                drawCircle(Color.White, w * 0.20f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.08f))
+                drawCircle(Color.White, w * 0.05f, Offset(w * 0.76f, h * 0.24f))
+            }
+            else -> { // Telegram
+                drawCircle(Color(0xFF2AABEE), w * 0.48f, center)
+                val plane = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.22f, h * 0.52f); lineTo(w * 0.80f, h * 0.28f); lineTo(w * 0.62f, h * 0.78f)
+                    lineTo(w * 0.48f, h * 0.60f); close()
+                }
+                drawPath(plane, Color.White)
+            }
+        }
     }
 }
 
