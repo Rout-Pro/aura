@@ -45,6 +45,9 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ripple
@@ -283,8 +286,8 @@ private val tabRoutes: Set<String?> = setOf(
 // Sora preview dock: Chat · Projects · Code · Artifacts (single dark glass pill look).
 private val bottomTabs = listOf(
     BottomTab(AuraRoutes.HOME, "Chat", Icons.Outlined.Forum, Icons.Filled.Forum),
-    BottomTab(AuraRoutes.SORA_PROJECTS, "Voice", Icons.Outlined.GraphicEq, Icons.Filled.GraphicEq),
-    BottomTab(AuraRoutes.SORA_CODE, "Tools", Icons.Outlined.Build, Icons.Filled.Build),
+    BottomTab(AuraRoutes.SORA_PROJECTS, "Voice", Icons.Outlined.Mic, Icons.Filled.Mic),
+    BottomTab(AuraRoutes.SORA_CODE, "Tools", Icons.Outlined.Code, Icons.Filled.Code),
     BottomTab(AuraRoutes.SORA_ARTIFACTS, "Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
