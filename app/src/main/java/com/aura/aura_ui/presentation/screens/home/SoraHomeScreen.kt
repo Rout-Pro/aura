@@ -330,7 +330,11 @@ fun SoraHomeScreen(
                         SoraPanel.VOICE -> {
                             Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.size(190.dp).clip(CircleShape)
-                                    .background(Brush.radialGradient(when (emotion) { "Khushi" -> listOf(Color(0xFFFFE3A3), Color(0xFFF2A93B), Color(0xFF8A5A12)); "Sharam" -> listOf(Color(0xFFFFC7D6), Color(0xFFF2789F), Color(0xFF8A2A4A)); "Sukoon" -> listOf(Color(0xFFBFE3FF), Color(0xFF5B8DEF), Color(0xFF23406E)); "Nakhre" -> listOf(Color(0xFFE3C7FF), Color(0xFFB07FE8), Color(0xFF4A2A7A)); else -> listOf(Color(0xFFF2B49B), SoraColors.Coral, Color(0xFF7A3B26)) })))
+                                    .background(Brush.radialGradient(when (emotion) { "Khushi" -> listOf(Color(0xFFFFE3A3), Color(0xFFF2A93B), Color(0xFF8A5A12));
+"Sharam" -> listOf(Color(0xFFFFC7D6), Color(0xFFF2789F), Color(0xFF8A2A4A));
+"Sukoon" -> listOf(Color(0xFFBFE3FF), Color(0xFF5B8DEF), Color(0xFF23406E));
+"Nakhre" -> listOf(Color(0xFFE3C7FF), Color(0xFFB07FE8), Color(0xFF4A2A7A));
+else -> listOf(Color(0xFFF2B49B), SoraColors.Coral, Color(0xFF7A3B26)) })))
                                     .border(1.dp, SoraColors.CoralSoft.copy(alpha = 0.5f), CircleShape)
                                     .clickable { voiceStarted = true; onStartChat(null) })
                                 Spacer(Modifier.height(28.dp))
