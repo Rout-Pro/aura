@@ -553,7 +553,7 @@ class MainActivity : FragmentActivity() {
 
         // Only start wake word service if user has previously enabled it
         val prefs = getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("wake_word_enabled", false)) {
+        if (prefs.getBoolean("wake_word_enabled", true)) {
             WakeWordListeningService.start(this)
         }
 
@@ -596,6 +596,15 @@ class MainActivity : FragmentActivity() {
     ) {
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        // Wake word on by default (user can turn off in Settings): Sora
+        // must not "so rahi" — "Wake up Sora" works after mic permission.
+        runCatching {
+            val wakePrefs = getSharedPreferences("aura_settings", Context.MODE_PRIVATE)
+            if (wakePrefs.getBoolean("wake_word_enabled", true) &&
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) WakeWordListeningService.start(this)
+        }
         setContent {
             AuraUITheme {
                 Surface(
