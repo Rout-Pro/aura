@@ -192,6 +192,7 @@ fun SoraHomeScreen(
     var accent by remember { mutableIntStateOf(prefs.getInt("accent", 0)) }
     var browserGlass by remember { mutableStateOf(prefs.getBoolean("browser_glass", true)) }
     var muted by remember { mutableStateOf(false) }
+    var emotion by remember { mutableStateOf("Pyaar") }
     var voiceStarted by remember { mutableStateOf(false) }
     var searchQ by remember { mutableStateOf("") }
     val sent = remember { mutableStateListOf<String>() }
@@ -329,14 +330,25 @@ fun SoraHomeScreen(
                         SoraPanel.VOICE -> {
                             Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.size(190.dp).clip(CircleShape)
-                                    .background(Brush.radialGradient(listOf(Color(0xFFF2B49B), SoraColors.Coral, Color(0xFF7A3B26))))
+                                    .background(Brush.radialGradient(when (emotion) { "Khushi" -> listOf(Color(0xFFFFE3A3), Color(0xFFF2A93B), Color(0xFF8A5A12)); "Sharam" -> listOf(Color(0xFFFFC7D6), Color(0xFFF2789F), Color(0xFF8A2A4A)); "Sukoon" -> listOf(Color(0xFFBFE3FF), Color(0xFF5B8DEF), Color(0xFF23406E)); "Nakhre" -> listOf(Color(0xFFE3C7FF), Color(0xFFB07FE8), Color(0xFF4A2A7A)); else -> listOf(Color(0xFFF2B49B), SoraColors.Coral, Color(0xFF7A3B26)) })))
                                     .border(1.dp, SoraColors.CoralSoft.copy(alpha = 0.5f), CircleShape)
                                     .clickable { voiceStarted = true; onStartChat(null) })
                                 Spacer(Modifier.height(28.dp))
-                                Text(if (voiceStarted) "Listening…" else "Tap the orb to talk", color = SoraColors.Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                                Text(if (voiceStarted) "Listening… · $emotion" else "Tap the orb to talk", color = SoraColors.Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.height(8.dp))
                                 Text("\"Wake up Sora\" — purane \"Wake up Sora / Sora\" bhi chalte hain.", color = SoraColors.Muted, fontSize = 13.sp)
-                                Spacer(Modifier.height(36.dp))
+                                Spacer(Modifier.height(20.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("Pyaar", "Khushi", "Sharam", "Nakhre", "Sukoon").forEach { e ->
+                                        Box(Modifier.clip(RoundedCornerShape(50))
+                                            .background(if (emotion == e) Color.White else Color.White.copy(alpha = 0.10f))
+                                            .clickable { emotion = e; toast("Mood: $e") }
+                                            .padding(horizontal = 13.dp, vertical = 7.dp)) {
+                                            Text(e, color = if (emotion == e) Color.Black else SoraColors.Ink, fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(20.dp))
                                 Row(Modifier.soraGlass(RoundedCornerShape(50)).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     GlassIconBtn(if (muted) Icons.Filled.MicOff else Icons.Filled.Mic, "Mute") { muted = !muted; toast(if (muted) "Mic muted (is screen par)" else "Mic on") }
                                     GlassIconBtn(Icons.Filled.PhotoCamera, "Camera vision") { onOpenRoute("agent/live_vision") }
