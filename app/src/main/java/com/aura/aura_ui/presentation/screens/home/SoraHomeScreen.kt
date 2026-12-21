@@ -146,6 +146,7 @@ fun SoraHomeScreen(
     onOpenRoute: (String) -> Unit,
     initialPanel: SoraPanel = SoraPanel.HOME,
     onPermissionFullScreen: (Boolean) -> Unit = {},
+    onDrawerOpen: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("sora_ui", 0) }
@@ -167,6 +168,8 @@ fun SoraHomeScreen(
     var voiceSecs by remember { mutableIntStateOf(0) }
     var floatOn by remember { mutableStateOf(false) }
     var searchQ by remember { mutableStateOf("") }
+    var permTick by remember { mutableIntStateOf(0) }
+    var grantStep by remember { mutableIntStateOf(-1) }
     val sent = remember { mutableStateListOf<String>() }
     val todos = remember { mutableStateListOf<String>().apply { addAll(prefs.getStringSet("ink_todos", emptySet()) ?: emptySet()) } }
     val notes = remember { mutableStateListOf<String>().apply { addAll(prefs.getStringSet("ink_notes", emptySet()) ?: emptySet()) } }
@@ -208,7 +211,7 @@ fun SoraHomeScreen(
         // Real listening, not a fake state cycle: overlay voice session
         // (Gemini Live -> ElevenLabs -> Piper, never device voice).
         val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (!micOk) { toast("Microphone permission do, phir Sora sunegi"); return }
+        if (!micOk) { voiceState = "Microphone permission chahiye"; micPerm.launch(Manifest.permission.RECORD_AUDIO); return }
         if (!Settings.canDrawOverlays(context)) {
             toast("Floating Bar permission do, phir Sora bolegi")
             context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName)))
@@ -224,13 +227,48 @@ fun SoraHomeScreen(
         if (uri != null) attachment = uri.lastPathSegment?.substringAfterLast('/') ?: "file" }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
         if (bmp != null) attachment = "camera-photo.jpg" }
-    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) permTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    // Grant All: sequential real intents inside Ink Paper, counter refreshes
+    // on every resume/result. Steps: mic, notifications, overlay, accessibility.
+    LaunchedEffect(grantStep, permTick) {
+        if (grantStep < 0) return@LaunchedEffect
+        delay(350)
+        when (grantStep) {
+            0 -> if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                    micPerm.launch(Manifest.permission.RECORD_AUDIO) else grantStep = 1
+            1 -> if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                    notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) else grantStep = 2
+            2 -> if (!Settings.canDrawOverlays(context))
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName)))
+                    .also { grantStep = 3 } else grantStep = 3
+            3 -> {
+                val svc = try { Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "" } catch (_: Exception) { "" }
+                if (!svc.contains(context.packageName)) context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                grantStep = -1
+            }
+            else -> grantStep = -1
+        }
+        // Runtime-permission steps advance when the result returns (permTick).
+        if (grantStep == 0 && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) grantStep = 1
+        if (grantStep == 1 && (Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)) grantStep = 2
+    }
 
     LaunchedEffect(panel) { if (panel == SoraPanel.VOICE) { startVoice(); voiceSecs = 0; while (true) { delay(1000); voiceSecs++ } } }
     // Permission onboarding is a standalone full screen: shell hides its dock.
     LaunchedEffect(panel) { onPermissionFullScreen(panel == SoraPanel.PERMISSION) }
-    DisposableEffect(Unit) { onDispose { onPermissionFullScreen(false) } }
+    LaunchedEffect(drawer) { onDrawerOpen(drawer) }
+    DisposableEffect(Unit) { onDispose { onPermissionFullScreen(false); onDrawerOpen(false) } }
 
     Box(Modifier.fillMaxSize().background(Ink.Paper)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -253,7 +291,7 @@ fun SoraHomeScreen(
             }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 16.dp).padding(bottom = if (panel == SoraPanel.PERMISSION) 24.dp else 0.dp),
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 16.dp).padding(bottom = if (panel == SoraPanel.PERMISSION) 24.dp else 176.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when (panel) {
                         SoraPanel.PERMISSION -> {
@@ -267,6 +305,7 @@ fun SoraHomeScreen(
                                 Text("Grant permissions so Sora can listen, float over apps, and assist on your device.",
                                     color = Ink.Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp))
                             }
+                            @Suppress("UNUSED_EXPRESSION") permTick
                             val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                             val notifOk = Build.VERSION.SDK_INT < 33 ||
                                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -280,8 +319,8 @@ fun SoraHomeScreen(
                                 Text("$active/4 permissions active", color = Ink.InkC, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
                                 Spacer(Modifier.weight(1f))
                                 Box(Modifier.background(Ink.Card, RoundedCornerShape(50)).border(1.5.dp, Ink.InkC, RoundedCornerShape(50))
-                                    .clickable { onOpenRoute("settings/permissions") }.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                    Text("Grant All", color = Ink.InkC, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    .clickable { grantStep = 0; permTick++ }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                    Text(if (grantStep >= 0) "Granting…" else "Grant All", color = Ink.InkC, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 }
                             }
                             InkRow(Icons.Filled.Mic, "Microphone", "Real-time voice & wake word", sh,
@@ -520,8 +559,8 @@ Box(Modifier.clickable { startVoice() }) { InkOrb(210, voiceState) }
             }
 
             // Composer (hidden on the standalone permission screen)
-            if (panel != SoraPanel.PERMISSION)
-            Column(Modifier.padding(horizontal = 14.dp).padding(bottom = 84.dp)) {
+            if (panel != SoraPanel.PERMISSION && !drawer)
+            Column(Modifier.imePadding().padding(horizontal = 14.dp).padding(bottom = 80.dp)) {
                 attachment?.let { name ->
                     Row(Modifier.background(Ink.AmberSoft, RoundedCornerShape(50)).border(1.5.dp, Ink.InkC, RoundedCornerShape(50))
                         .padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
