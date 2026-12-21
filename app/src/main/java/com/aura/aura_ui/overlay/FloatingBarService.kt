@@ -189,7 +189,7 @@ class FloatingBarService : Service() {
                 fromColor = if (phase() == PodVoicePhase.SPEAKING) {
                     Color.rgb(94, 234, 212)
                 } else {
-                    Color.rgb(52, 255, 170)
+                    Color.rgb(229, 142, 38)
                 }
                 toColor = fromColor
                 midColor = null
@@ -248,12 +248,12 @@ class FloatingBarService : Service() {
 
     private fun stateColor(state: PodLiveState): Int = when (state) {
         // Plasma Core idle is emerald (preview orb #10B981), not blue.
-        PodLiveState.IDLE -> Color.rgb(16, 185, 129)
-        PodLiveState.LISTENING -> Color.rgb(52, 255, 170)
+        PodLiveState.IDLE -> Color.rgb(229, 142, 38)
+        PodLiveState.LISTENING -> Color.rgb(229, 142, 38)
         PodLiveState.THINKING -> Color.rgb(245, 158, 11)
-        PodLiveState.SPEAKING -> Color.rgb(45, 212, 191)
+        PodLiveState.SPEAKING -> Color.rgb(229, 142, 38)
         PodLiveState.PAUSE -> Color.rgb(229, 231, 235)
-        PodLiveState.SCREEN -> Color.rgb(34, 197, 94)
+        PodLiveState.SCREEN -> Color.rgb(229, 142, 38)
         PodLiveState.CAMERA -> Color.rgb(244, 63, 94)
     }
 
@@ -268,8 +268,8 @@ class FloatingBarService : Service() {
                 )
             } else {
                 intArrayOf(
-                    Color.rgb(52, 211, 153), Color.rgb(16, 185, 129),
-                    Color.rgb(11, 138, 99),
+                    Color.rgb(229, 142, 38), Color.rgb(229, 142, 38),
+                    Color.rgb(21, 21, 19),
                 )
             },
         ).apply {
@@ -287,18 +287,18 @@ class FloatingBarService : Service() {
             if (stroke != Color.TRANSPARENT) setStroke(dp(1), stroke)
         }
 
-    private fun pillBg(color: Int, stroke: Int = Color.argb(61, 255, 255, 255)): GradientDrawable =
+    private fun pillBg(color: Int, stroke: Int = Color.rgb(21, 21, 19)): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(999).toFloat()
             setColor(color)
-            setStroke(dp(1), stroke)
+            setStroke(dp(2), stroke)
         }
 
     private fun tileBg(tint: Int): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(16).toFloat()
-        setColor(Color.rgb(17, 36, 28))
+        setColor(Color.rgb(237, 232, 220))
         setStroke(dp(1), Color.argb(90, Color.red(tint), Color.green(tint), Color.blue(tint)))
     }
 
@@ -314,7 +314,7 @@ class FloatingBarService : Service() {
             setImageResource(iconRes)
             contentDescription = desc
             setBackgroundColor(Color.TRANSPARENT)
-            if (tint) setColorFilter(Color.rgb(217, 255, 236))
+            if (tint) setColorFilter(Color.rgb(21, 21, 19))
             // Borderless ripple over the plasma, clipped to the button.
             val ripple = android.util.TypedValue()
             if (theme.resolveAttribute(
@@ -360,7 +360,7 @@ class FloatingBarService : Service() {
         toastText?.text = text
         toastView?.apply {
             background = pillBg(
-                Color.argb(235, 13, 31, 24),
+                Color.rgb(255, 255, 255),
                 Color.argb(165, Color.red(stateColor(liveState())),
                     Color.green(stateColor(liveState())), Color.blue(stateColor(liveState()))),
             )
@@ -393,7 +393,7 @@ class FloatingBarService : Service() {
         toastView = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = pillBg(Color.argb(235, 13, 31, 24))
+            background = pillBg(Color.rgb(255, 255, 255))
             setPadding(dp(15), dp(9), dp(15), dp(9))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
@@ -403,11 +403,11 @@ class FloatingBarService : Service() {
         }
         toastView?.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_check)
-            setColorFilter(Color.rgb(52, 255, 170))
+            setColorFilter(Color.rgb(229, 142, 38))
             layoutParams = LinearLayout.LayoutParams(dp(15), dp(15))
         })
         toastText = TextView(this).apply {
-            setTextColor(Color.rgb(233, 255, 244))
+            setTextColor(Color.rgb(21, 21, 19))
             textSize = 12.5f
             maxLines = 1
             setPadding(dp(6), 0, 0, 0)
@@ -416,7 +416,7 @@ class FloatingBarService : Service() {
         root.addView(toastView)
 
         captionView = TextView(this).apply {
-            setTextColor(Color.rgb(245, 227, 122))
+            setTextColor(Color.rgb(21, 21, 19))
             textSize = 14f
             setTypeface(typeface, Typeface.ITALIC)
             setPadding(dp(22), dp(2), dp(22), dp(4))
@@ -531,7 +531,7 @@ class FloatingBarService : Service() {
         }
         barLabel = TextView(this).apply {
             text = "Ask Sora…"
-            setTextColor(Color.rgb(217, 255, 236)) // #D9FFEC
+            setTextColor(Color.rgb(21, 21, 19)) // #D9FFEC
             textSize = 13.5f
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 1
@@ -540,7 +540,7 @@ class FloatingBarService : Service() {
         labelColumn.addView(barLabel)
         barSubLabel = TextView(this).apply {
             text = "Tap mic, or type here"
-            setTextColor(Color.argb(184, 217, 255, 236))
+            setTextColor(Color.argb(184, 110, 106, 97))
             textSize = 10.5f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -810,8 +810,8 @@ class FloatingBarService : Service() {
         if (expanded) buildContent(next)
         refreshActiveIcons()
         barLabel?.setTextColor(
-            if (next == PodMode.COMPACT) Color.rgb(217, 255, 236)
-            else Color.rgb(233, 255, 244),
+            if (next == PodMode.COMPACT) Color.rgb(21, 21, 19)
+            else Color.rgb(21, 21, 19),
         )
 
         // Spring the pod height between compact and the state face.
@@ -1030,7 +1030,7 @@ class FloatingBarService : Service() {
         }
         col.addView(TextView(this).apply {
             text = "Ask Sora"
-            setTextColor(Color.rgb(233, 255, 244))
+            setTextColor(Color.rgb(21, 21, 19))
             textSize = 17f
             setTypeface(null, Typeface.BOLD)
         })
@@ -1045,12 +1045,12 @@ class FloatingBarService : Service() {
         inputField = EditText(this).apply {
             hint = "Ask Sora anything..."
             setHintTextColor(DIM)
-            setTextColor(Color.WHITE)
+            setTextColor(Color.rgb(21, 21, 19))
             textSize = 15f
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(14).toFloat()
-                setColor(Color.rgb(15, 34, 26))
+                setColor(Color.rgb(237, 232, 220))
                 setStroke(dp(1), Color.argb(51, 255, 255, 255))
             }
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -1073,7 +1073,7 @@ class FloatingBarService : Service() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(12).toFloat()
-                setColor(Color.rgb(52, 255, 170))
+                setColor(Color.rgb(229, 142, 38))
             }
             setPadding(dp(12), dp(12), dp(12), dp(12))
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
@@ -1090,7 +1090,7 @@ class FloatingBarService : Service() {
         fun chip(label: String, action: () -> Unit) {
             chips.addView(TextView(this).apply {
                 text = label
-                setTextColor(Color.rgb(233, 255, 244))
+                setTextColor(Color.rgb(21, 21, 19))
                 textSize = 13f
                 background = pillBg(Color.rgb(20, 42, 33))
                 setPadding(dp(14), dp(8), dp(14), dp(8))
@@ -1136,7 +1136,7 @@ class FloatingBarService : Service() {
         })
         col.addView(TextView(this).apply {
             text = label
-            setTextColor(Color.rgb(233, 255, 244))
+            setTextColor(Color.rgb(21, 21, 19))
             textSize = 11.5f
             gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, 0)
@@ -1262,7 +1262,7 @@ class FloatingBarService : Service() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
-                setColor(Color.rgb(11, 26, 18))
+                setColor(Color.rgb(247, 244, 236))
                 setStroke(dp(1), Color.argb(128, 34, 197, 94))
             }
             setPadding(dp(14), dp(9), dp(14), dp(6))
@@ -1296,7 +1296,7 @@ class FloatingBarService : Service() {
                     0L
                 },
             )
-            setTextColor(Color.rgb(233, 255, 244))
+            setTextColor(Color.rgb(21, 21, 19))
             textSize = 14f
             typeface = Typeface.MONOSPACE
             setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
@@ -1386,7 +1386,7 @@ class FloatingBarService : Service() {
                 }
                 texts.addView(TextView(this).apply {
                     text = "Session Paused"
-                    setTextColor(Color.rgb(233, 255, 244))
+                    setTextColor(Color.rgb(21, 21, 19))
                     textSize = 16f
                     setTypeface(null, Typeface.BOLD)
                 })
@@ -1463,7 +1463,7 @@ class FloatingBarService : Service() {
                     } else {
                         "Sora is speaking..."
                     }
-                    setTextColor(Color.rgb(233, 255, 244))
+                    setTextColor(Color.rgb(21, 21, 19))
                     textSize = 13f
                     gravity = Gravity.CENTER
                     maxLines = 2
@@ -1630,7 +1630,7 @@ class FloatingBarService : Service() {
         private const val PREFS = "aura_settings"
         private const val KEY_Y = "floating_bar_y"
         const val KEY_ENABLED = "floating_bar_enabled"
-        private val DIM = Color.rgb(168, 199, 186) // muted mint on Plasma Core
+        private val DIM = Color.rgb(110, 106, 97) // muted ink on Ink Paper
 
         fun start(context: Context) {
             if (!Settings.canDrawOverlays(context)) return
@@ -1688,7 +1688,7 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
     private val points = FloatArray(2 * 97)
     private var phase = 0f
     private var smoothedLevel = 0f
-    private var shownColor: Int = Color.rgb(16, 185, 129)
+    private var shownColor: Int = Color.rgb(229, 142, 38)
     private var animating = false
     private var lastFrameNs = 0L
 
@@ -1771,12 +1771,12 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
     }
 
     private fun stateArgb(state: PodLiveState): Int = when (state) {
-        PodLiveState.IDLE -> Color.rgb(16, 185, 129) // Plasma Core emerald
-        PodLiveState.LISTENING -> Color.rgb(52, 255, 170)
+        PodLiveState.IDLE -> Color.rgb(229, 142, 38) // Plasma Core emerald
+        PodLiveState.LISTENING -> Color.rgb(229, 142, 38)
         PodLiveState.THINKING -> Color.rgb(245, 158, 11)
-        PodLiveState.SPEAKING -> Color.rgb(45, 212, 191)
+        PodLiveState.SPEAKING -> Color.rgb(229, 142, 38)
         PodLiveState.PAUSE -> Color.rgb(203, 213, 225)
-        PodLiveState.SCREEN -> Color.rgb(52, 211, 153)
+        PodLiveState.SCREEN -> Color.rgb(229, 142, 38)
         PodLiveState.CAMERA -> Color.rgb(244, 63, 94)
     }
 
@@ -1808,9 +1808,9 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
         fillPaint.shader = LinearGradient(
             0f, 0f, 0f, h,
             intArrayOf(
-                Color.argb(248, 18, 42, 32),
-                Color.argb(248, 13, 31, 24),
-                Color.argb(248, 8, 22, 17),
+                Color.rgb(255, 255, 255),
+                Color.rgb(255, 255, 255),
+                Color.rgb(247, 244, 236),
             ),
             null, Shader.TileMode.CLAMP,
         )
@@ -1894,7 +1894,7 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
                     path.close()
                 }
             }
-            val mid = blend(shownColor, Color.rgb(217, 255, 236), 0.42f)
+            val mid = blend(shownColor, Color.rgb(21, 21, 19), 0.42f)
             smoothPath(closeToBottom = true)
             wavePaint.shader = LinearGradient(
                 0f, baseY - amp, 0f, h,
@@ -1902,7 +1902,7 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
                     argb(10f * alpha, shownColor),
                     argb(120f * alpha, shownColor),
                     argb(205f * alpha, mid),
-                    argb(225f * alpha, Color.rgb(217, 255, 236)),
+                    argb(225f * alpha, Color.rgb(21, 21, 19)),
                 ),
                 floatArrayOf(0f, 0.45f, 0.82f, 1f), Shader.TileMode.CLAMP,
             )
@@ -1952,8 +1952,8 @@ private class FlowPillView(context: Context) : FrameLayout(context) {
         // Plasma border (preview rgba(52,255,170,.35) at idle, state
         // colour while live), brighter as the voice level rises.
         crestPaint.shader = null
-        crestPaint.color = argb(96f + 84f * a, shownColor)
-        crestPaint.strokeWidth = 1f * density
+        crestPaint.color = Color.rgb(21, 21, 19)
+        crestPaint.strokeWidth = 2f * density
         canvas.drawRoundRect(
             0.5f * density, 0.5f * density,
             w - 0.5f * density, h - 0.5f * density,
@@ -1976,7 +1976,7 @@ private class MicRingView(context: Context) : View(context) {
             if (value) ensureAnimating()
             else if (changed) { stopAnimating(); invalidate() }
         }
-    var ringColor: Int = Color.rgb(52, 255, 170)
+    var ringColor: Int = Color.rgb(229, 142, 38)
     var level: Float = 0f
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -2067,9 +2067,9 @@ private class MicRingView(context: Context) : View(context) {
 /** ~17 waveform bars, centre tallest, real level, colour ramp across bars. */
 private class PodWaveView(context: Context) : View(context) {
     var podPhase: PodVoicePhase = PodVoicePhase.LISTENING
-    var fromColor: Int = Color.rgb(52, 255, 170)
+    var fromColor: Int = Color.rgb(229, 142, 38)
     var midColor: Int? = null
-    var toColor: Int = Color.rgb(16, 185, 129)
+    var toColor: Int = Color.rgb(229, 142, 38)
     var bars: Int = 17
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var tick = 0f
@@ -2369,7 +2369,7 @@ private class PodOrbView(context: Context) : View(context) {
             lightX, cy - r * 0.34f, r * 0.92f,
             intArrayOf(
                 Color.rgb(110, 231, 183),
-                Color.rgb(16, 185, 129),
+                Color.rgb(229, 142, 38),
                 Color.rgb(6, 78, 59),
             ),
             floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
